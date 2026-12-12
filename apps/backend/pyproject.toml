@@ -1,0 +1,25 @@
+[project]
+name = "tradeguard-backend"
+version = "1.0.0"
+description = "TradeGuard AI - deterministic pre-payment checks (E01-E04) and Core Agent V1 orchestration (F01)"
+requires-python = ">=3.11"
+dependencies = ["pydantic>=2.6"]
+
+[project.optional-dependencies]
+docs = ["pdfplumber>=0.11", "pytesseract>=0.3.10", "Pillow>=10", "openpyxl>=3.1", "reportlab>=4"]
+web = ["fastapi>=0.110", "uvicorn>=0.27", "python-multipart>=0.0.9",
+       "pdfplumber>=0.11", "pytesseract>=0.3.10", "Pillow>=10", "openpyxl>=3.1", "reportlab>=4"]
+postgres = ["psycopg[binary]>=3.1"]
+dev = ["pytest>=8", "httpx>=0.27", "pypdf>=4", "fastapi>=0.110", "uvicorn>=0.27", "python-multipart>=0.0.9",
+       "pdfplumber>=0.11", "pytesseract>=0.3.10", "Pillow>=10", "openpyxl>=3.1", "reportlab>=4"]
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["app*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
