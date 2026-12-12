@@ -1,0 +1,39 @@
+name: backend-ci
+
+on:
+  pull_request:
+    paths: ["apps/backend/**", "apps/frontend/static/**", "datasets/**", ".github/workflows/backend-ci.yml"]
+  push:
+    branches: [main, develop]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: tg
+          POSTGRES_PASSWORD: tg
+          POSTGRES_DB: tg
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U tg" --health-interval 5s --health-timeout 3s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install Tesseract
+        run: sudo apt-get update && sudo apt-get install -y tesseract-ocr
+      - name: Install backend
+        working-directory: apps/backend
+        run: pip install -e ".[dev,postgres]"
+      - name: Tests (SQLite + PostgreSQL)
+        working-directory: apps/backend
+        env:
+          TG_PG_URL: postgresql://tg:tg@localhost:5432/tg
+        run: pytest -q
+      - name: Benchmark gate (dev split, must have zero critical misses)
+        working-directory: apps/backend
+        run: python -m app benchmark --split dev
