@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>TradeGuard AI</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M16 3l11 4v8c0 7-4.7 12-11 14C9.7 27 5 22 5 15V7z' fill='%230e5f55'/%3E%3Cpath d='M11 16l4 4 7-8' stroke='white' stroke-width='2.6' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="#/">
+      <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 3l11 4v8c0 7-4.7 12-11 14C9.7 27 5 22 5 15V7z"/><path class="tick" d="M11 16l4 4 7-8"/></svg>
+      <span>TradeGuard<b>AI</b></span>
+    </a>
+    <span class="tagline">Pre-payment control for T/T</span>
+    <div class="topbar-right">
+      <label class="who">
+        <span>Reviewer</span>
+        <input id="reviewer" placeholder="Your name" autocomplete="name">
+      </label>
+      <span class="tenant" title="Tenant (X-Tenant-Id)">t-harbourline</span>
+    </div>
+  </header>
+
+  <main id="app" aria-live="polite"></main>
+
+  <div id="toast" role="status" hidden></div>
+  <input type="file" id="filepick" accept=".pdf,.png,.jpg,.jpeg,.xlsx,.json" multiple hidden>
+  <script src="app.js"></script>
+</body>
+</html>
