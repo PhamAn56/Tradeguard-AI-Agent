@@ -50,7 +50,7 @@
   const fmtTime = (iso) => {
     if (!iso) return "";
     const d = new Date(iso);
-    return d.toLocaleString("en-GB", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
+    return d.toLocaleString(window.TG_LOCALE || "en-GB", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
   };
   const fmtMoney = (v, cur) => {
     if (v === null || v === undefined || v === "") return "—";
