@@ -1,47 +1,92 @@
 # TradeGuard AI
 
-**Cross-border Transaction & Payment Risk Agent** — hệ thống AI Agent hỗ trợ doanh nghiệp xuất nhập khẩu giữa Việt Nam và Hong Kong kiểm tra chứng từ thương mại, phát hiện sai lệch và xác minh rủi ro trước khi phê duyệt thanh toán xuyên biên giới (Hong Kong AI Agents Challenge).
+**Cross-border Transaction & Payment Risk Agent** for pre-payment verification of international T/T payments between Hong Kong buyers and Vietnamese suppliers (Hong Kong AI Agents Challenge).
 
-## Kiến trúc dự kiến
+## Current Implementation Status
 
-- **Monorepo** & **Modular Monolith** (không dùng Microservices / Kubernetes ở giai đoạn MVP).
-- **Hybrid Agentic Architecture**: Kết hợp LLM (trích xuất, tổng hợp, đề xuất xử lý) với Deterministic Rule Engine (đối chiếu và kiểm tra rủi ro thanh toán).
-- **Transaction-centric Data Model**, **Stateful Agent Workflow**, **Human-in-the-Loop**, **Evidence-based Decision Making**.
+- **Implemented (MVP V1 Baseline)**: End-to-end deterministic stateful workflow (`core-agent-v1.0`), merged into `main` at commit `6ddf323` (`PR #1: feature/core-end-to-end-mvp`). Includes PDF/OCR/Excel extraction, transaction assembly, deterministic verification engines (E01–E04), tool allowlist, resolution task & email draft templates, human review service, SQLite/PostgreSQL persistence, interim HTML/JS review UI, synthetic datasets, and benchmark harness.
+- **Scaffolded Only (Target Agent V2 — Not Yet Implemented)**: Primary V2 architectural boundaries (`domain/`, `harness/`, `skills/`, `tools/registry/`, `policies/`, `memory/`, `agents/{runtime,providers}/`, `configs/`, `evaluation/baselines/`), plus five draft `SKILL.md` templates (`SKILL-001`, `SKILL-003`, `SKILL-007`, `SKILL-008`, `SKILL-011`). Detailed subpackages will be created only when their functionality is implemented.
 
-## Cấu trúc thư mục & trách nhiệm từng module
+## Target Agent V2 Architecture
 
-| Thư mục | Trách nhiệm chính | Nhóm phụ trách |
+**Goal-driven Skill-based AI Agent with Controlled Harness and Continuous Improvement** (`TradeGuard_AI_BRD_v1.3.md`):
+
+> **Core Principle:** *Harness verifies — Agent investigates — Human decides.*
+
+- **Modular Monolith** inside a single **Monorepo** (no microservices, Kubernetes, or distributed brokers).
+- **Single Agent with Dynamic Skill Selection & Progressive Loading** (`apps/backend/app/agents/`, `apps/backend/app/skills/`).
+- **Controlled Agent Harness** (`apps/backend/app/harness/`): permissions, execution control, budgets, state/recovery, validation, guardrails, observability, and mandatory verification orchestration.
+- **Deterministic Business Engines** (`apps/backend/app/engines/`) & **Independent Policy Gate** (`apps/backend/app/policies/`): Payment Readiness is computed deterministically from valid verification obligations, never by an LLM.
+- **Human Control**: Trusted data confirmation, exception waiver, master data updates, payment approval, and feedback validation remain strictly human-controlled.
+
+## Repository Structure
+
+```text
+tradeguard-ai/
+├── .github/workflows/          # [V1 Implemented] Backend CI (SQLite + PostgreSQL + dev benchmark gate)
+├── apps/
+│   ├── backend/
+│   │   ├── app/
+│   │   │   ├── api/            # [V1 Implemented] FastAPI REST endpoints & UI serving
+│   │   │   ├── core/           # [V1 Implemented] Paths & shared runtime config
+│   │   │   ├── domain/         # [V2 Scaffold] Business entities & domain behavior
+│   │   │   ├── schemas/        # [V1 Implemented] Input/output contracts & validation
+│   │   │   ├── documents/      # [V1 Implemented] Parsers, extraction, normalization
+│   │   │   ├── engines/        # [V1 Implemented] Deterministic verification engines (E01–E04)
+│   │   │   ├── agents/         # [V1 Implemented + V2 Scaffold] V1 orchestrator/tools/resolution + V2 runtime/providers
+│   │   │   ├── harness/        # [V2 Scaffold] Execution control, permissions, budgets, guardrails, observability
+│   │   │   ├── skills/         # [V2 Scaffold] registry/ + SKILL-001/003/007/008/011 SKILL.md templates
+│   │   │   ├── tools/          # [V2 Scaffold] registry/ (future V2 Tool Registry)
+│   │   │   ├── policies/       # [V2 Scaffold] Obligation definitions, applicability & Policy Gate
+│   │   │   ├── memory/         # [V2 Scaffold] Transaction, experience & feedback memory
+│   │   │   ├── services/       # [V1 Implemented] Review & batch upload services
+│   │   │   ├── repositories/   # [V1 Implemented] SQLite / PostgreSQL persistence
+│   │   │   ├── integrations/   # [Scaffold] External service integrations
+│   │   │   └── evaluation/     # [V1 Implemented] Benchmark & synthetic dataset generators
+│   │   ├── migrations/         # [Scaffold] Database schema migrations
+│   │   ├── tests/              # [V1 Implemented] unit/ & smoke/ (including test_safety.py)
+│   │   └── pyproject.toml
+│   └── frontend/
+│       ├── static/             # [V1 Implemented] Interim Vietnamese/English review dashboard
+│       └── src/                # [Scaffold] Future Next.js frontend
+├── configs/                    # [V2 Scaffold] Shared runtime configuration (separate from Skill instructions)
+├── datasets/                   # [V1 Implemented] synthetic/, evaluation/v1/, ground_truth/
+├── evaluation/                 # [V1 Docs + V2 Scaffold] baselines/{v1_workflow,v1_5_hybrid_workflow,v1_75_rule_scheduler}/, benchmarks/, metrics/, reports/, scripts/
+├── docs/                       # [V1 + V2 Docs] architecture/, business/, api/, decisions/, competition/
+├── infrastructure/             # [V1 Implemented] docker/ (Dockerfile, docker-compose.yml), nginx/
+└── scripts/                    # Utility scripts
+```
+
+## Development Scopes
+
+| Scope | Owner | Architectural Ownership |
 | :--- | :--- | :--- |
-| `apps/frontend/` | Giao diện người dùng (Next.js, TypeScript, Tailwind CSS, shadcn/ui) cho quy trình rà soát và phê duyệt dựa trên bằng chứng. | Frontend |
-| `apps/backend/app/api/` | Định nghĩa REST API endpoints, routing và request/response contracts (FastAPI). | Backend & Infra |
-| `apps/backend/app/core/` | Cấu hình ứng dụng, kết nối DB/Redis/S3, bảo mật và logging. | Backend & Infra |
-| `apps/backend/app/models/` | ORM models theo mô hình dữ liệu Transaction-centric (SQLAlchemy). | Data Engineering |
-| `apps/backend/app/schemas/` | Shared data contracts (Pydantic) thống nhất giữa các module. | Core / Shared |
-| `apps/backend/app/repositories/` | Lớp truy cập và lưu trữ dữ liệu (PostgreSQL / pgvector). | Data Engineering |
-| `apps/backend/app/services/` | Điều phối nghiệp vụ ứng dụng giữa API, Repositories và Agents. | Backend & Infra |
-| `apps/backend/app/documents/` | Đọc/parse (`parsers/`), trích xuất đa phương thức (`extraction/`) và chuẩn hóa (`normalization/`) chứng từ thương mại. | Document Intelligence |
-| `apps/backend/app/agents/` | Điều phối trạng thái Agent (`orchestrator/`, `state/`), các agent chuyên trách (`document_agent/`, `payment_risk_agent/`, `resolution_agent/`), `tools/` và `prompts/`. | Agent Orchestration |
-| `apps/backend/app/engines/` | Bộ quy tắc tất định: đối chiếu (`matching/`), xác minh chứng từ (`verification/`), rủi ro thanh toán (`payment_risk/`), tổng hợp điểm rủi ro (`risk_scoring/`). | Core Algorithm |
-| `apps/backend/app/integrations/` | Tích hợp nhà cung cấp LLM (OpenAI / Gemini) và các dịch vụ ngoài. | Agent Orchestration |
-| `apps/backend/migrations/` | Quản lý database schema migrations (Alembic). | Data Engineering |
-| `apps/backend/tests/` | Unit tests (`unit/`) và smoke/integration tests (`smoke/`). | Evaluation & Testing |
-| `datasets/` | Dữ liệu giả lập (`synthetic/`), nhãn chuẩn (`ground_truth/`) và tập đánh giá (`evaluation/`). | Data Engineering |
-| `evaluation/` | Chỉ số đánh giá (`metrics/`), bộ benchmark (`benchmarks/`) và script chạy đánh giá (`scripts/`). | Evaluation & Testing |
-| `docs/` | Tài liệu kiến trúc (`architecture/`), nghiệp vụ (`business/`) và đặc tả API (`api/`). | All |
-| `infrastructure/` | Cấu hình Docker (`docker/`) và reverse proxy (`nginx/`). | Backend & Infra |
-| `scripts/` | Các script tiện ích dùng chung cho phát triển và vận hành. | Backend & Infra |
-| `.github/` | GitHub Actions workflows và templates cho Pull Request / Issue. | Backend & Infra |
+| **S1** | Hợp | Data, document processing, trusted data, extraction, `SKILL-001` & `SKILL-003` |
+| **S2** | Hiệp | Harness, permissions, approval, review UI, API & infrastructure |
+| **S3** | Thành | Agent runtime, Skills (`SKILL-007/008/011`), Experience Memory & V1.75 baseline |
+| **S4** | An | Business rules, Obligation Ledger, Policy Gate, engines & evaluation |
+| **S5** | Trân | Business and competition documentation |
 
-## Chạy thử bản MVP
+See [docs/architecture/module-ownership.md](docs/architecture/module-ownership.md) and [docs/decisions/ADR-001-agent-v2-repository-structure.md](docs/decisions/ADR-001-agent-v2-repository-structure.md) for details.
+
+## Running the Existing MVP V1
 
 ```bash
 cd apps/backend
 pip install -e ".[dev]"
-python -m app serve --seed        # http://127.0.0.1:8000
+python -m app serve --seed          # http://127.0.0.1:8000
 ```
 
-Kịch bản demo, bản đồ code theo task và danh sách những điểm **chưa đảm bảo**: xem [docs/architecture/tradeguard-core.md](docs/architecture/tradeguard-core.md).
+Run V1 tests and benchmark:
 
-## Quy ước cộng tác
+```bash
+cd apps/backend
+pytest
+python -m app benchmark --split dev
+```
 
-Xem [AGENTS.md](AGENTS.md) để nắm rõ ranh giới module, quy tắc nhánh Git (`main`, `develop`, `feature/*`, `fix/*`), Conventional Commits và các nguyên tắc bảo mật bắt buộc.
+For full V1 demo walkthroughs, Docker Compose setup, and known V1 limitations, see [docs/architecture/tradeguard-core.md](docs/architecture/tradeguard-core.md).
+
+## Contribution & Safety Rules
+
+See [AGENTS.md](AGENTS.md) for architecture constraints, Git branching rules, shared-contract governance, and mandatory financial safety invariants.
