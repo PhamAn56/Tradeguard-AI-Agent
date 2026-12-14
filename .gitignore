@@ -45,3 +45,6 @@ datasets/raw/
 uploads/
 *.pdf
 !docs/**/*.pdf
+# synthetic demo documents (invented data, see datasets/synthetic/README.md)
+!datasets/synthetic/pdf/**/*.pdf
+*.sqlite

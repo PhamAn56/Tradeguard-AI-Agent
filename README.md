@@ -32,6 +32,16 @@
 | `scripts/` | Các script tiện ích dùng chung cho phát triển và vận hành. | Backend & Infra |
 | `.github/` | GitHub Actions workflows và templates cho Pull Request / Issue. | Backend & Infra |
 
+## Chạy thử bản MVP
+
+```bash
+cd apps/backend
+pip install -e ".[dev]"
+python -m app serve --seed        # http://127.0.0.1:8000
+```
+
+Kịch bản demo, bản đồ code theo task và danh sách những điểm **chưa đảm bảo**: xem [docs/architecture/tradeguard-core.md](docs/architecture/tradeguard-core.md).
+
 ## Quy ước cộng tác
 
 Xem [AGENTS.md](AGENTS.md) để nắm rõ ranh giới module, quy tắc nhánh Git (`main`, `develop`, `feature/*`, `fix/*`), Conventional Commits và các nguyên tắc bảo mật bắt buộc.

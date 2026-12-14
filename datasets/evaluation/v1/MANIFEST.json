@@ -1,0 +1,49 @@
+{
+  "dev": {
+    "file": "dev.jsonl",
+    "cases": 68,
+    "sha256": "4c00a1c58cdd47f2aaef27399e6ddfec4f1224d3b97751a011377d37e0e2f0ae"
+  },
+  "holdout": {
+    "file": "holdout.jsonl",
+    "cases": 34,
+    "sha256": "2ada7453058aeef9f3d5261ad6a1e09211c8f8789f2bf47254ce418bba8fb7c0"
+  },
+  "scenarios": [
+    "account_changed_no_request",
+    "bec_unverified_change_lookalike",
+    "beneficiary_name_mismatch",
+    "clean",
+    "combo_price_and_account",
+    "consignee_legal_form_variant",
+    "consignee_other_entity",
+    "currency_mismatch",
+    "deposit_not_confirmed",
+    "draft_bl",
+    "full_amount_despite_deposit",
+    "gross_weight_mismatch",
+    "incoterms_mismatch",
+    "line_amount_arithmetic",
+    "line_not_on_po",
+    "low_confidence_price",
+    "missing_beneficiary_baseline",
+    "missing_bl",
+    "missing_invoice_currency",
+    "missing_required_co",
+    "packages_mismatch",
+    "partial_shipment_allowed",
+    "pl_qty_mismatch",
+    "price_above_po",
+    "price_below_po",
+    "qty_above_po",
+    "sender_unknown_domain",
+    "shipment_ref_mismatch",
+    "swift_11_char_equivalent",
+    "total_not_sum_of_lines",
+    "unapproved_po",
+    "unit_dozen_equivalent",
+    "verified_change",
+    "wrong_po_reference"
+  ],
+  "note": "SYNTHETIC data. Holdout is locked: do not tune rules on it. Add masked real sets with source='real' to dev/holdout by transaction."
+}

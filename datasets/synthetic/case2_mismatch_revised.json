@@ -1,0 +1,667 @@
+{
+  "tenant_id": "t-harbourline",
+  "transaction_id": "TX-2026-0002",
+  "supplier_id": "SUP-VN-ANPHU",
+  "po": {
+    "doc_id": "doc-po-118",
+    "tenant_id": "t-harbourline",
+    "version": 2,
+    "approved": true,
+    "approved_by": "merch.lead@harbourline.hk",
+    "supplier_id": "SUP-VN-ANPHU",
+    "po_number": {
+      "value": "PO-HL-2026-118",
+      "source": {
+        "doc_id": "doc-po-118",
+        "doc_version": 2,
+        "page": 1,
+        "field": "po_number"
+      },
+      "confidence": 0.97
+    },
+    "currency": {
+      "value": "USD",
+      "source": {
+        "doc_id": "doc-po-118",
+        "doc_version": 2,
+        "page": 1,
+        "field": "currency"
+      },
+      "confidence": 0.97
+    },
+    "incoterms": {
+      "value": "FOB Hai Phong",
+      "source": {
+        "doc_id": "doc-po-118",
+        "doc_version": 2,
+        "page": 1,
+        "field": "incoterms"
+      },
+      "confidence": 0.97
+    },
+    "lines": [
+      {
+        "line_id": "1",
+        "sku": "TS-100",
+        "description": "Cotton T-shirt",
+        "qty": {
+          "value": "2000",
+          "source": {
+            "doc_id": "doc-po-118",
+            "doc_version": 2,
+            "page": 1,
+            "field": "TS-100.qty"
+          },
+          "confidence": 0.97
+        },
+        "unit": {
+          "value": "PCS",
+          "source": {
+            "doc_id": "doc-po-118",
+            "doc_version": 2,
+            "page": 1,
+            "field": "TS-100.unit"
+          },
+          "confidence": 0.97
+        },
+        "unit_price": {
+          "value": "3.20",
+          "source": {
+            "doc_id": "doc-po-118",
+            "doc_version": 2,
+            "page": 1,
+            "field": "TS-100.unit_price"
+          },
+          "confidence": 0.97
+        },
+        "amount": {
+          "value": "6400.00",
+          "source": {
+            "doc_id": "doc-po-118",
+            "doc_version": 2,
+            "page": 1,
+            "field": "TS-100.amount"
+          },
+          "confidence": 0.97
+        }
+      },
+      {
+        "line_id": "2",
+        "sku": "PL-220",
+        "description": "Pique polo",
+        "qty": {
+          "value": "1200",
+          "source": {
+            "doc_id": "doc-po-118",
+            "doc_version": 2,
+            "page": 1,
+            "field": "PL-220.qty"
+          },
+          "confidence": 0.97
+        },
+        "unit": {
+          "value": "PCS",
+          "source": {
+            "doc_id": "doc-po-118",
+            "doc_version": 2,
+            "page": 1,
+            "field": "PL-220.unit"
+          },
+          "confidence": 0.97
+        },
+        "unit_price": {
+          "value": "5.75",
+          "source": {
+            "doc_id": "doc-po-118",
+            "doc_version": 2,
+            "page": 1,
+            "field": "PL-220.unit_price"
+          },
+          "confidence": 0.97
+        },
+        "amount": {
+          "value": "6900.00",
+          "source": {
+            "doc_id": "doc-po-118",
+            "doc_version": 2,
+            "page": 1,
+            "field": "PL-220.amount"
+          },
+          "confidence": 0.97
+        }
+      },
+      {
+        "line_id": "3",
+        "sku": "JK-310",
+        "description": "Padded jacket",
+        "qty": {
+          "value": "300",
+          "source": {
+            "doc_id": "doc-po-118",
+            "doc_version": 2,
+            "page": 1,
+            "field": "JK-310.qty"
+          },
+          "confidence": 0.97
+        },
+        "unit": {
+          "value": "PCS",
+          "source": {
+            "doc_id": "doc-po-118",
+            "doc_version": 2,
+            "page": 1,
+            "field": "JK-310.unit"
+          },
+          "confidence": 0.97
+        },
+        "unit_price": {
+          "value": "18.50",
+          "source": {
+            "doc_id": "doc-po-118",
+            "doc_version": 2,
+            "page": 1,
+            "field": "JK-310.unit_price"
+          },
+          "confidence": 0.97
+        },
+        "amount": {
+          "value": "5550.00",
+          "source": {
+            "doc_id": "doc-po-118",
+            "doc_version": 2,
+            "page": 1,
+            "field": "JK-310.amount"
+          },
+          "confidence": 0.97
+        }
+      }
+    ],
+    "total": {
+      "value": "18850.00",
+      "source": {
+        "doc_id": "doc-po-118",
+        "doc_version": 2,
+        "page": 1,
+        "field": "total"
+      },
+      "confidence": 0.97
+    }
+  },
+  "invoice": {
+    "doc_id": "doc-inv-2611",
+    "tenant_id": "t-harbourline",
+    "invoice_number": {
+      "value": "INV-APG-2611",
+      "source": {
+        "doc_id": "doc-inv-2611",
+        "doc_version": 2,
+        "page": 1,
+        "field": "invoice_number"
+      },
+      "confidence": 0.97
+    },
+    "po_refs": [
+      "PO-HL-2026-118"
+    ],
+    "shipment_ref": {
+      "value": "HPH-HKG-2611",
+      "source": {
+        "doc_id": "doc-inv-2611",
+        "doc_version": 2,
+        "page": 1,
+        "field": "shipment_ref"
+      },
+      "confidence": 0.97
+    },
+    "currency": {
+      "value": "USD",
+      "source": {
+        "doc_id": "doc-inv-2611",
+        "doc_version": 2,
+        "page": 1,
+        "field": "currency"
+      },
+      "confidence": 0.97
+    },
+    "incoterms": {
+      "value": "FOB HAIPHONG",
+      "source": {
+        "doc_id": "doc-inv-2611",
+        "doc_version": 2,
+        "page": 1,
+        "field": "incoterms"
+      },
+      "confidence": 0.97
+    },
+    "lines": [
+      {
+        "line_id": "1",
+        "sku": "TS-100",
+        "description": "Cotton T-shirt",
+        "qty": {
+          "value": "2000",
+          "source": {
+            "doc_id": "doc-inv-2611",
+            "doc_version": 2,
+            "page": 1,
+            "field": "TS-100.qty"
+          },
+          "confidence": 0.97
+        },
+        "unit": {
+          "value": "PCS",
+          "source": {
+            "doc_id": "doc-inv-2611",
+            "doc_version": 2,
+            "page": 1,
+            "field": "TS-100.unit"
+          },
+          "confidence": 0.97
+        },
+        "unit_price": {
+          "value": "3.20",
+          "source": {
+            "doc_id": "doc-inv-2611",
+            "doc_version": 2,
+            "page": 1,
+            "field": "TS-100.unit_price"
+          },
+          "confidence": 0.97
+        },
+        "amount": {
+          "value": "6400.00",
+          "source": {
+            "doc_id": "doc-inv-2611",
+            "doc_version": 2,
+            "page": 1,
+            "field": "TS-100.amount"
+          },
+          "confidence": 0.97
+        }
+      },
+      {
+        "line_id": "2",
+        "sku": "PL-220",
+        "description": "Pique polo",
+        "qty": {
+          "value": "1200",
+          "source": {
+            "doc_id": "doc-inv-2611",
+            "doc_version": 2,
+            "page": 1,
+            "field": "PL-220.qty"
+          },
+          "confidence": 0.97
+        },
+        "unit": {
+          "value": "PCS",
+          "source": {
+            "doc_id": "doc-inv-2611",
+            "doc_version": 2,
+            "page": 1,
+            "field": "PL-220.unit"
+          },
+          "confidence": 0.97
+        },
+        "unit_price": {
+          "value": "5.75",
+          "source": {
+            "doc_id": "doc-inv-2611",
+            "doc_version": 2,
+            "page": 1,
+            "field": "PL-220.unit_price"
+          },
+          "confidence": 0.97
+        },
+        "amount": {
+          "value": "6900.00",
+          "source": {
+            "doc_id": "doc-inv-2611",
+            "doc_version": 2,
+            "page": 1,
+            "field": "PL-220.amount"
+          },
+          "confidence": 0.97
+        }
+      },
+      {
+        "line_id": "3",
+        "sku": "JK-310",
+        "description": "Padded jacket",
+        "qty": {
+          "value": "300",
+          "source": {
+            "doc_id": "doc-inv-2611",
+            "doc_version": 2,
+            "page": 1,
+            "field": "JK-310.qty"
+          },
+          "confidence": 0.97
+        },
+        "unit": {
+          "value": "PCS",
+          "source": {
+            "doc_id": "doc-inv-2611",
+            "doc_version": 2,
+            "page": 1,
+            "field": "JK-310.unit"
+          },
+          "confidence": 0.97
+        },
+        "unit_price": {
+          "value": "18.50",
+          "source": {
+            "doc_id": "doc-inv-2611",
+            "doc_version": 2,
+            "page": 1,
+            "field": "JK-310.unit_price"
+          },
+          "confidence": 0.97
+        },
+        "amount": {
+          "value": "5550.00",
+          "source": {
+            "doc_id": "doc-inv-2611",
+            "doc_version": 2,
+            "page": 1,
+            "field": "JK-310.amount"
+          },
+          "confidence": 0.97
+        }
+      }
+    ],
+    "total": {
+      "value": "18850.00",
+      "source": {
+        "doc_id": "doc-inv-2611",
+        "doc_version": 2,
+        "page": 1,
+        "field": "total"
+      },
+      "confidence": 0.97
+    },
+    "version": 2
+  },
+  "packing_list": {
+    "doc_id": "doc-pl-2611",
+    "tenant_id": "t-harbourline",
+    "invoice_ref": {
+      "value": "INV-APG-2611",
+      "source": {
+        "doc_id": "doc-pl-2611",
+        "doc_version": 1,
+        "page": 1,
+        "field": "invoice_ref"
+      },
+      "confidence": 0.97
+    },
+    "shipment_ref": {
+      "value": "HPH-HKG-2611",
+      "source": {
+        "doc_id": "doc-pl-2611",
+        "doc_version": 1,
+        "page": 1,
+        "field": "shipment_ref"
+      },
+      "confidence": 0.97
+    },
+    "consignee": {
+      "value": "Harbour Line Trading Limited",
+      "source": {
+        "doc_id": "doc-pl-2611",
+        "doc_version": 1,
+        "page": 1,
+        "field": "consignee"
+      },
+      "confidence": 0.97
+    },
+    "packages": {
+      "value": 120,
+      "source": {
+        "doc_id": "doc-pl-2611",
+        "doc_version": 1,
+        "page": 1,
+        "field": "packages"
+      },
+      "confidence": 0.97
+    },
+    "net_weight_kg": {
+      "value": "1850.50",
+      "source": {
+        "doc_id": "doc-pl-2611",
+        "doc_version": 1,
+        "page": 1,
+        "field": "net_weight"
+      },
+      "confidence": 0.97
+    },
+    "gross_weight_kg": {
+      "value": "2010.00",
+      "source": {
+        "doc_id": "doc-pl-2611",
+        "doc_version": 1,
+        "page": 1,
+        "field": "gross_weight"
+      },
+      "confidence": 0.97
+    },
+    "lines": [
+      {
+        "line_id": "1",
+        "sku": "TS-100",
+        "description": "Cotton T-shirt",
+        "qty": {
+          "value": "2000",
+          "source": {
+            "doc_id": "doc-pl-2611",
+            "doc_version": 1,
+            "page": 1,
+            "field": "TS-100.qty"
+          },
+          "confidence": 0.97
+        },
+        "unit": {
+          "value": "PCS",
+          "source": {
+            "doc_id": "doc-pl-2611",
+            "doc_version": 1,
+            "page": 1,
+            "field": "TS-100.unit"
+          },
+          "confidence": 0.97
+        }
+      },
+      {
+        "line_id": "2",
+        "sku": "PL-220",
+        "description": "Pique polo",
+        "qty": {
+          "value": "1200",
+          "source": {
+            "doc_id": "doc-pl-2611",
+            "doc_version": 1,
+            "page": 1,
+            "field": "PL-220.qty"
+          },
+          "confidence": 0.97
+        },
+        "unit": {
+          "value": "PCS",
+          "source": {
+            "doc_id": "doc-pl-2611",
+            "doc_version": 1,
+            "page": 1,
+            "field": "PL-220.unit"
+          },
+          "confidence": 0.97
+        }
+      },
+      {
+        "line_id": "3",
+        "sku": "JK-310",
+        "description": "Padded jacket",
+        "qty": {
+          "value": "300",
+          "source": {
+            "doc_id": "doc-pl-2611",
+            "doc_version": 1,
+            "page": 1,
+            "field": "JK-310.qty"
+          },
+          "confidence": 0.97
+        },
+        "unit": {
+          "value": "PCS",
+          "source": {
+            "doc_id": "doc-pl-2611",
+            "doc_version": 1,
+            "page": 1,
+            "field": "JK-310.unit"
+          },
+          "confidence": 0.97
+        }
+      }
+    ]
+  },
+  "bill_of_lading": {
+    "doc_id": "doc-bl-2611",
+    "tenant_id": "t-harbourline",
+    "bl_number": {
+      "value": "HPHHKG2611001",
+      "source": {
+        "doc_id": "doc-bl-2611",
+        "doc_version": 2,
+        "page": 1,
+        "field": "bl_number"
+      },
+      "confidence": 0.97
+    },
+    "shipment_ref": {
+      "value": "HPH-HKG-2611",
+      "source": {
+        "doc_id": "doc-bl-2611",
+        "doc_version": 2,
+        "page": 1,
+        "field": "shipment_ref"
+      },
+      "confidence": 0.97
+    },
+    "consignee": {
+      "value": "HARBOUR LINE TRADING LTD.",
+      "source": {
+        "doc_id": "doc-bl-2611",
+        "doc_version": 2,
+        "page": 1,
+        "field": "consignee"
+      },
+      "confidence": 0.97
+    },
+    "packages": {
+      "value": 120,
+      "source": {
+        "doc_id": "doc-bl-2611",
+        "doc_version": 2,
+        "page": 1,
+        "field": "packages"
+      },
+      "confidence": 0.97
+    },
+    "gross_weight_kg": {
+      "value": "2010.0",
+      "source": {
+        "doc_id": "doc-bl-2611",
+        "doc_version": 2,
+        "page": 1,
+        "field": "gross_weight"
+      },
+      "confidence": 0.97
+    },
+    "is_draft": false,
+    "version": 2
+  },
+  "payment_instruction": {
+    "doc_id": "doc-pi-2611",
+    "tenant_id": "t-harbourline",
+    "beneficiary_name": {
+      "value": "An Phu Garment Co., Ltd",
+      "source": {
+        "doc_id": "doc-pi-2611",
+        "doc_version": 1,
+        "page": 1,
+        "field": "beneficiary_name"
+      },
+      "confidence": 0.97
+    },
+    "account_number": {
+      "value": "0071 0012 3456 7",
+      "source": {
+        "doc_id": "doc-pi-2611",
+        "doc_version": 1,
+        "page": 1,
+        "field": "account_number"
+      },
+      "confidence": 0.97
+    },
+    "bank_name": {
+      "value": "Vietcombank",
+      "source": {
+        "doc_id": "doc-pi-2611",
+        "doc_version": 1,
+        "page": 1,
+        "field": "bank_name"
+      },
+      "confidence": 0.97
+    },
+    "swift": {
+      "value": "BFTVVNVX",
+      "source": {
+        "doc_id": "doc-pi-2611",
+        "doc_version": 1,
+        "page": 1,
+        "field": "swift"
+      },
+      "confidence": 0.97
+    },
+    "currency": {
+      "value": "USD",
+      "source": {
+        "doc_id": "doc-pi-2611",
+        "doc_version": 1,
+        "page": 1,
+        "field": "currency"
+      },
+      "confidence": 0.97
+    },
+    "amount": {
+      "value": "13195.00",
+      "source": {
+        "doc_id": "doc-pi-2611",
+        "doc_version": 1,
+        "page": 1,
+        "field": "amount"
+      },
+      "confidence": 0.97
+    },
+    "channel": "email",
+    "sender_email": "accounts@anphugarment.com.vn"
+  },
+  "verified_beneficiary": {
+    "supplier_id": "SUP-VN-ANPHU",
+    "beneficiary_name": "AN PHU GARMENT COMPANY LIMITED",
+    "account_number": "0071001234567",
+    "swift": "BFTVVNVX",
+    "bank_name": "Vietcombank",
+    "currency": "USD",
+    "allowed_email_domains": [
+      "anphugarment.com.vn"
+    ],
+    "verified_by": "ap.lead@harbourline.hk",
+    "method": "callback to phone number on supplier master"
+  },
+  "payment_terms": {
+    "method": "TT",
+    "deposit_pct": "30",
+    "deposit_received": true,
+    "balance_condition": "against copy B/L"
+  }
+}

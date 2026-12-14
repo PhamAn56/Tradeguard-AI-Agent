@@ -1,0 +1,153 @@
+{
+  "tenant_id": "t-harbourline",
+  "note": "SYNTHETIC master data. In production this comes from the buyer's ERP / vendor master, maintained outside TradeGuard.",
+  "suppliers": [
+    {
+      "supplier_id": "SUP-VN-ANPHU",
+      "names": [
+        "AN PHU GARMENT COMPANY LIMITED",
+        "An Phu Garment Co., Ltd"
+      ],
+      "verified_beneficiary": {
+        "supplier_id": "SUP-VN-ANPHU",
+        "beneficiary_name": "AN PHU GARMENT COMPANY LIMITED",
+        "account_number": "0071001234567",
+        "swift": "BFTVVNVX",
+        "bank_name": "Vietcombank",
+        "currency": "USD",
+        "allowed_email_domains": [
+          "anphugarment.com.vn"
+        ],
+        "verified_by": "ap.lead@harbourline.hk",
+        "method": "callback to phone number on supplier master"
+      },
+      "payment_terms": {
+        "method": "TT",
+        "deposit_pct": "30",
+        "deposit_received": true,
+        "balance_condition": "against copy B/L"
+      }
+    },
+    {
+      "supplier_id": "SUP-VN-SONGHONG",
+      "names": [
+        "SONG HONG TEXTILE JOINT STOCK COMPANY",
+        "Song Hong Textile JSC"
+      ],
+      "payment_terms": {
+        "method": "TT",
+        "deposit_pct": "30",
+        "deposit_received": true,
+        "balance_condition": "against copy B/L"
+      },
+      "verified_beneficiary": {
+        "supplier_id": "SUP-VN-SONGHONG",
+        "beneficiary_name": "SONG HONG TEXTILE JOINT STOCK COMPANY",
+        "account_number": "12510000456789",
+        "swift": "BIDVVNVX",
+        "bank_name": "BIDV",
+        "currency": "USD",
+        "allowed_email_domains": [
+          "songhongtex.vn"
+        ],
+        "method": "callback to phone number on supplier master"
+      }
+    },
+    {
+      "supplier_id": "SUP-VN-MEKONG",
+      "names": [
+        "MEKONG HOMEWARE COMPANY LIMITED",
+        "Mekong Homeware Co., Ltd"
+      ],
+      "payment_terms": {
+        "method": "TT",
+        "deposit_pct": "30",
+        "deposit_received": true,
+        "balance_condition": "against copy B/L"
+      },
+      "verified_beneficiary": {
+        "supplier_id": "SUP-VN-MEKONG",
+        "beneficiary_name": "MEKONG HOMEWARE COMPANY LIMITED",
+        "account_number": "19033344556677",
+        "swift": "VTCBVNVX",
+        "bank_name": "Techcombank",
+        "currency": "USD",
+        "allowed_email_domains": [
+          "mekonghome.com.vn"
+        ],
+        "method": "callback to phone number on supplier master"
+      }
+    },
+    {
+      "supplier_id": "SUP-VN-TAYNGUYEN",
+      "names": [
+        "TAY NGUYEN WOOD PRODUCTS CO., LTD",
+        "Tay Nguyen Wood Products"
+      ],
+      "payment_terms": {
+        "method": "TT",
+        "deposit_pct": "30",
+        "deposit_received": true,
+        "balance_condition": "against copy B/L"
+      },
+      "verified_beneficiary": {
+        "supplier_id": "SUP-VN-TAYNGUYEN",
+        "beneficiary_name": "TAY NGUYEN WOOD PRODUCTS CO., LTD",
+        "account_number": "88001122334",
+        "swift": "ASCBVNVX",
+        "bank_name": "ACB",
+        "currency": "USD",
+        "allowed_email_domains": [
+          "tnwood.vn"
+        ],
+        "method": "callback to phone number on supplier master"
+      }
+    }
+  ],
+  "approved_pos": [
+    {
+      "po_number": "PO-HL-2026-118",
+      "version": 2,
+      "supplier_id": "SUP-VN-ANPHU",
+      "approved_by": "merch.lead@harbourline.hk",
+      "payment_terms": {
+        "method": "TT",
+        "deposit_pct": "30",
+        "deposit_received": true,
+        "balance_condition": "against copy B/L"
+      }
+    },
+    {
+      "po_number": "PO-HL-2026-119",
+      "version": 2,
+      "supplier_id": "SUP-VN-ANPHU",
+      "approved_by": "merch.lead@harbourline.hk",
+      "payment_terms": {
+        "method": "TT",
+        "deposit_pct": "30",
+        "deposit_received": true,
+        "balance_condition": "against copy B/L"
+      }
+    },
+    {
+      "po_number": "PO-HL-2026-120",
+      "version": 2,
+      "supplier_id": "SUP-VN-ANPHU",
+      "approved_by": "merch.lead@harbourline.hk",
+      "payment_terms": {
+        "method": "TT",
+        "deposit_pct": "30",
+        "deposit_received": true,
+        "balance_condition": "against copy B/L"
+      }
+    }
+  ],
+  "beneficiary_changes": [
+    {
+      "supplier_id": "SUP-VN-ANPHU",
+      "new_account_number": "19035566778899",
+      "new_swift": "VTCBVNVX",
+      "callback_done": false
+    }
+  ]
+}
