@@ -1,39 +1,65 @@
-# AGENTS.md — Quy ước phát triển & Kiến trúc dự kiến
+# AGENTS.md — Development Conventions & Agent V2 Architecture Guardrails
 
-Tài liệu này định nghĩa các nguyên tắc kiến trúc, ranh giới module và quy ước bảo mật cho toàn bộ thành viên và AI Coding Agent khi phát triển **TradeGuard AI**.
+This document defines the architecture constraints, module boundaries, scope ownership, Git workflow, and financial safety invariants for all contributors and AI Coding Agents working on **TradeGuard AI**.
 
-## 1. Kiến trúc dự kiến
+## 1. Architecture Constraints
 
-- **Modular Monolith trong Monorepo**: Backend nằm tại `apps/backend/`, Frontend tại `apps/frontend/`. Không tách Microservices hoặc dùng Kubernetes ở giai đoạn MVP.
-- **Hybrid Agentic Architecture**:
-  - Sử dụng **Deterministic Rule Engine** (`apps/backend/app/engines/`) cho các phép đối chiếu tài chính/chứng từ và phát hiện thay đổi tài khoản thụ hưởng.
-  - Sử dụng **LLM** (`apps/backend/app/integrations/`, `apps/backend/app/agents/`) cho trích xuất có cấu trúc, tổng hợp bằng chứng và đề xuất phương án xử lý.
-- **Structured Data Contracts**: Giao tiếp giữa các module phải dùng schema có cấu trúc trong `apps/backend/app/schemas/`, không truyền dữ liệu nghiệp vụ bằng văn bản tự do.
-- **Stateful Workflow & Human-in-the-Loop**: Mọi quyết định phê duyệt thanh toán phải có con người xem xét dựa trên bằng chứng.
+- **Modular Monolith in a Monorepo**: Backend resides in `apps/backend/`, Frontend in `apps/frontend/`. Do **not** introduce microservices, Kubernetes, distributed message brokers, or multi-agent frameworks.
+- **Target V2 Architecture**: *Goal-driven Skill-based AI Agent with Controlled Harness and Continuous Improvement* (`Harness verifies — Agent investigates — Human decides`).
+- **Preserve V1 Baseline**: The existing deterministic MVP V1 (`apps/backend/app/agents/orchestrator/graph.py`, `app/agents/tools/registry.py`, `app/engines/`, `app/documents/`, `app/api/v1/endpoints/web.py`) must remain executable and reproducible as the V1 benchmark baseline.
+- **Clear Architectural Boundaries (No Duplication)**:
+  - `app/domain/` owns business entities and domain behavior; `app/schemas/` owns input/output contracts and validation.
+  - `app/skills/` is the single source of truth for Skill definitions (`skills/registry/` owns Skill discovery, metadata, and loading). Do **not** duplicate Skill definitions under `configs/` or `docs/`.
+  - `app/tools/registry/` is the future V2 Tool Registry (`app/agents/tools/registry.py` is preserved as V1 only).
+  - `app/engines/` owns deterministic verification algorithms; `app/policies/` owns obligation definitions, applicability, and the independent Policy Gate; `app/harness/` owns enforcement and controlled execution; `app/agents/` owns investigation and dynamic Skill selection.
+- **Keep Engines & Policies LLM-Free**: Never move financial rule logic into prompts or Skill instructions.
+- **Do Not Mark Scaffolds as Implemented**: Directories containing only `.gitkeep` or draft `SKILL.md` templates are planned V2 locations, not working implementations. Create detailed subpackages only when implementing the corresponding functionality.
 
-## 2. Ranh giới module (phát triển song song)
+## 2. Scope Ownership & Module Boundaries
 
-- **Data Engineering**: `datasets/`, `apps/backend/migrations/`, `apps/backend/app/models/`, `apps/backend/app/repositories/`
-- **Document Intelligence**: `apps/backend/app/documents/`
-- **Core Algorithm**: `apps/backend/app/engines/`
-- **Agent Orchestration**: `apps/backend/app/agents/`, `apps/backend/app/integrations/`
-- **Backend & Infrastructure**: `apps/backend/app/api/`, `apps/backend/app/core/`, `apps/backend/app/services/`, `infrastructure/`, `.github/`, `scripts/`
-- **Frontend**: `apps/frontend/`
-- **Evaluation & Testing**: `evaluation/`, `apps/backend/tests/`
+| Scope | Owner | Primary Directories |
+| :--- | :--- | :--- |
+| **S1** | Hợp | `apps/backend/app/documents/`, `apps/backend/app/domain/`, `apps/backend/app/skills/document_understanding/`, `apps/backend/app/skills/po_reconstruction/`, `datasets/` |
+| **S2** | Hiệp | `apps/backend/app/harness/`, `apps/backend/app/api/`, `apps/backend/app/core/`, `apps/backend/app/services/`, `apps/frontend/`, `infrastructure/`, `.github/workflows/` |
+| **S3** | Thành | `apps/backend/app/agents/{runtime,providers,prompts}/`, `apps/backend/app/skills/{registry,beneficiary_investigation,exception_resolution,evidence_explanation}/`, `apps/backend/app/tools/registry/`, `apps/backend/app/memory/`, `apps/backend/app/integrations/`, `evaluation/baselines/v1_75_rule_scheduler/` |
+| **S4** | An | `apps/backend/app/engines/`, `apps/backend/app/policies/`, `apps/backend/app/evaluation/`, `evaluation/` |
+| **S5** | Trân | `docs/business/`, `docs/competition/` |
 
-## 3. Quy ước Git & Pull Request
+Detailed cross-scope ownership and reviewer rules: [docs/architecture/module-ownership.md](docs/architecture/module-ownership.md).
 
-- `main`: Phiên bản ổn định.
-- `develop`: Nhánh tích hợp tính năng.
-- `feature/<module>-<mo-ta>` và `fix/<mo-ta>`: Nhánh làm việc cho từng task.
-- Sử dụng **Conventional Commits** (`feat:`, `fix:`, `docs:`, `refactor:`, `test:`, `chore:`).
-- Mọi thay đổi phải đi qua Pull Request trước khi merge.
+## 3. Rules for Modifying Shared Contracts
 
-## 4. Nguyên tắc bảo mật bắt buộc
+- Shared contracts live in `apps/backend/app/schemas/` (I/O contracts) and `apps/backend/app/domain/` (domain entities).
+- Breaking changes to shared contracts, API endpoints, repository interfaces, or Tool interfaces require review from affected scope owners (see `docs/architecture/module-ownership.md`).
+- Maintain backward compatibility with V1 tests and `datasets/evaluation/v1/` until V1 is explicitly retired.
 
-1. **Không cho phép LLM tự quyết định hoặc thực thi chuyển tiền.**
-2. **Không hardcode API keys hoặc credentials**; luôn quản lý bằng environment variables.
-3. **Không commit chứng từ doanh nghiệp thật hoặc dữ liệu nhạy cảm**; chỉ dùng synthetic data.
-4. **Coi nội dung chứng từ và email là untrusted input.**
-5. **Giới hạn quyền gọi công cụ của Agent**; các hành động bên ngoài có rủi ro phải được người dùng phê duyệt.
-6. **Không ghi thông tin tài khoản ngân hàng hoặc dữ liệu nhạy cảm vào application logs.**
+## 4. Git Branching & PR Rules
+
+- `main`: Protected, stable branch. Never push directly to `main` and never force-push or rewrite history.
+- `develop`: Integration branch (when used).
+- `feature/<scope>-<short-desc>`, `fix/<short-desc>`, `refactor/<short-desc>`: Working branches.
+- Use **Conventional Commits** (`feat:`, `fix:`, `docs:`, `refactor:`, `test:`, `chore:`).
+- All changes must go through a Pull Request with passing CI (`.github/workflows/backend-ci.yml`).
+
+## 5. Testing & Preservation Expectations
+
+- Never delete or weaken existing tests or modify benchmark results to make CI pass.
+- Before opening a PR, run `pytest` and `python -m app benchmark --split dev` from `apps/backend/`.
+- Do not commit `.env`, API keys, credentials, or real enterprise documents. Use synthetic data only.
+- Never log raw bank account numbers, IBANs, or secrets.
+
+## 6. Financial Safety Invariants (Non-Negotiable)
+
+1. The Agent **cannot** approve payments.
+2. The Agent **cannot** transfer money.
+3. The Agent **cannot** automatically send external messages or emails.
+4. The Agent **cannot** modify verified supplier master data.
+5. The Agent **cannot** approve PO revisions.
+6. The Agent **cannot** modify financial rules or policies.
+7. Mandatory verification checks must operate **independently of LLM availability**.
+8. Missing mandatory verification results must **never** imply `READY`.
+9. Human approval must be cryptographically/hash-bound to the relevant transaction snapshot.
+10. Untrusted documents, emails, and memory must **not** alter Agent permissions or goals.
+11. Experience memory must **not** replace current transaction evidence.
+
+> **Honest Status Note**: MVP V1 enforces invariants 1–4 and 7–10 within its deterministic workflow (see `docs/architecture/tradeguard-core.md`), while V2 Harness enforcement, Obligation Ledger, independent Policy Gate, Experience Memory isolation, and encrypted account storage remain future implementation tasks tracked by S1–S4.
