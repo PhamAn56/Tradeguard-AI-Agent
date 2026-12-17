@@ -27,6 +27,8 @@ services:
     environment:
       TG_DB: postgresql://tradeguard:${POSTGRES_PASSWORD}@db:5432/tradeguard
       TG_SEED: ${TG_SEED:-1}
+      TG_AUTH_MODE: ${TG_AUTH_MODE:-demo}
+      TG_AUTH_TOKENS_JSON: ${TG_AUTH_TOKENS_JSON:-}
     ports:
       - "8000:8000"
 

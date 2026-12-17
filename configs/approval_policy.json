@@ -1,0 +1,74 @@
+{
+  "schema_version": "2.0",
+  "auth_mode": "demo",
+  "strict_tokens_env": "TG_AUTH_TOKENS_JSON",
+  "roles": {
+    "ap": {
+      "label_en": "Accounts Payable",
+      "label_vi": "Kế toán công nợ (AP)",
+      "can_approve": false,
+      "max_single_approval_usd": 0.0,
+      "can_step1_above_limit": false,
+      "can_step2": false,
+      "can_confirm_trusted_data": false,
+      "can_feedback": true,
+      "can_request_fix": true,
+      "can_reject": true,
+      "can_manage_tasks": true
+    },
+    "finance_manager": {
+      "label_en": "Finance Manager",
+      "label_vi": "Quản lý tài chính",
+      "can_approve": true,
+      "max_single_approval_usd": 50000.0,
+      "can_step1_above_limit": true,
+      "can_step2": false,
+      "can_confirm_trusted_data": false,
+      "can_feedback": true,
+      "can_request_fix": true,
+      "can_reject": true,
+      "can_manage_tasks": true
+    },
+    "cfo": {
+      "label_en": "CFO",
+      "label_vi": "Giám đốc tài chính (CFO)",
+      "can_approve": true,
+      "max_single_approval_usd": null,
+      "can_step1_above_limit": true,
+      "can_step2": true,
+      "can_confirm_trusted_data": false,
+      "can_feedback": true,
+      "can_request_fix": true,
+      "can_reject": true,
+      "can_manage_tasks": true
+    },
+    "controller": {
+      "label_en": "Finance Controller",
+      "label_vi": "Kiểm soát viên tài chính",
+      "can_approve": false,
+      "max_single_approval_usd": 0.0,
+      "can_step1_above_limit": false,
+      "can_step2": false,
+      "can_confirm_trusted_data": true,
+      "can_feedback": true,
+      "can_request_fix": true,
+      "can_reject": true,
+      "can_manage_tasks": true
+    }
+  },
+  "two_level_approval": {
+    "threshold_usd": 50000.0,
+    "step2_required_roles": ["cfo"],
+    "require_distinct_actor": true,
+    "unknown_currency_requires_two_level": true
+  },
+  "fx_rates_to_usd": {
+    "USD": 1.0,
+    "HKD": 0.128,
+    "EUR": 1.08,
+    "GBP": 1.27,
+    "VND": 0.000039,
+    "CNY": 0.138,
+    "SGD": 0.74
+  }
+}
