@@ -90,3 +90,15 @@ For full V1 demo walkthroughs, Docker Compose setup, and known V1 limitations, s
 ## Contribution & Safety Rules
 
 See [AGENTS.md](AGENTS.md) for architecture constraints, Git branching rules, shared-contract governance, and mandatory financial safety invariants.
+
+## Agent V2 (S3) — chạy thử
+
+```bash
+cd apps/backend
+python -m app agent ../../datasets/synthetic/case3_beneficiary_change.json --explain ap      # không có key → chạy V1.75
+pip install -e ".[agent]" && export ANTHROPIC_API_KEY=...                                      # bật Agent V2 (Claude)
+python -m app agent ../../datasets/synthetic/case2_mismatch.json --variant v2
+python ../../evaluation/baselines/v1_75_rule_scheduler/run.py --split dev                     # baseline V1.75
+```
+
+API: `POST /api/runs/{run_id}/evaluate` (`{"variant": "v2" | "v1_75"}`), `GET /api/runs/{run_id}/agent`, `GET /api/runs/{run_id}/explain?audience=ap|cfo`. Thiết kế: [ADR-002](docs/decisions/ADR-002-agent-runtime-and-llm.md).

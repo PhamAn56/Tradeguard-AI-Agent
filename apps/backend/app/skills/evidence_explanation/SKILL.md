@@ -1,46 +1,46 @@
+---
+id: SKILL-011
+name: Evidence Explanation
+status: implemented
+version: 0.2.0
+owner: S3 (Thành)
+mode: explain
+activates_on: ANY
+tools: read_ledger
+---
 # SKILL-011: Evidence Explanation
-
-- **Skill ID**: `SKILL-011`
-- **Skill Name**: Evidence Explanation
-- **Status**: `Scaffolded (Not Implemented)`
-- **Owner**: S3 (Thành)
-- **Version**: `0.1.0-draft`
 
 ## Purpose
 
-Produce clear, evidence-grounded, human-readable explanations of verification outcomes, Policy Gate readiness decisions, and open obligations for reviewers and approvers.
+Explain the readiness decision for a given reader -- AP (detailed) or CFO (short) -- using only what is in the ledger and the agent's recorded results.
 
 ## Activation Conditions
 
-- Policy Gate produces a Payment Readiness decision (`READY`, `NEEDS_REVIEW`, `BLOCKED`).
-- Human reviewer requests an evidence summary for a transaction snapshot.
+- A reviewer opens a case or asks for a summary; works for every gate state.
 
-## Required Inputs
+## Instructions
 
-- `payment_request_id` / `transaction_id`
-- Policy Gate decision, obligation ledger snapshot, and structured findings
-
-## Expected Outputs
-
-- Concise bilingual-ready explanation strictly grounded in cited findings, documents, and policy rules.
+1. Start with the gate exactly as given (READY, NEEDS_REVIEW, BLOCKED or NOT_ASSESSED). Never soften BLOCKED or critical findings.
+2. One sentence per point. End every sentence with its source in square brackets: a rule id, doc_id or `email:<id>`, for example `[PAY-002]` or `[doc-inv-2611]`.
+3. AP version: every open finding and what closes it. CFO version: at most four sentences.
+4. Do not add facts that are not in the input. If something is unknown, say it is unknown.
 
 ## Allowed Tools
 
-- Read-only transaction and evidence inspection tools (`app/tools/transactions/`).
+`read_ledger` (read-only).
 
 ## Evidence Requirements
 
-- Every claim in the explanation must cite a `finding_id`, `rule_id`, or `document_id`.
+- 100% of sentences carry a source, or the explanation is rejected and the template version is used.
 
 ## Safety Constraints
 
-- **Cannot override or recompute Policy Gate readiness.**
-- Must not hallucinate missing evidence or downplay `BLOCKED` / `CRITICAL` findings.
+- Cannot override or recompute the Policy Gate.
 
 ## Completion Criteria
 
-- Explanation accurately reflects the Policy Gate decision and all mandatory findings for the current snapshot.
+- The explanation states the gate as given and every open critical finding.
 
 ## Failure and Escalation Conditions
 
-- Missing or inconsistent obligation snapshot → refuse to summarize as `READY` and escalate to Harness/Human.
+- Missing ledger or a sentence without a source: fall back to the deterministic template.
