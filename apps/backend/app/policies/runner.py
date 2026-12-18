@@ -16,6 +16,10 @@ Server-side lookup (S4-04): ``payment_requests`` finds earlier Payment Requests 
 and invoice; the result is placed in the context before the checks run and is therefore part of the
 ``context_hash`` the ledger is bound to. Without it RULE-036 abstains (never "no duplicates").
 
+Reuse (RULE-037, ``policy/cache.py``): with a ``ResultCache`` and a ``policy_version`` the tool findings
+are reused only for the same context hash, rule versions and policy version; the ledger and the Gate are
+always recomputed, and a run with a failed tool is never cached.
+
 Isolation: the context and its hash are fixed, and the ledger (with its applicability) is created, before
 any tool runs; every tool gets a deep copy, so a tool cannot alter the snapshot the verdict is bound to.
 
@@ -30,13 +34,17 @@ import json
 from typing import Any, Callable, Optional, Union
 
 from app.engines import rules
+from app.engines import rules as v1_rules
 from app.engines.matching.document_check import document_check
 from app.engines.normalize import norm_code
 from app.engines.payment_risk.amount_check import amount_check, resolve_supplier
 from app.engines.payment_risk.beneficiary_check import beneficiary_check
 from app.engines.payment_risk.payment_check import payment_check
 from app.engines.verification.shipment_check import shipment_check
+from app.policies import catalog
 from app.policies import ledger as L
+from app.policies.cache import ResultCache, result_key
+from app.policies.catalog import MANDATORY_TOOLS
 from app.policies.gate import GateResult, gate, stop_reason_from_halt
 from app.schemas.transaction import (
     Finding, Outcome, PaymentRequest, ReadinessStatus, Severity, StopReason, TransactionContext,
@@ -44,6 +52,12 @@ from app.schemas.transaction import (
 
 ENGINE_NAME = "policy_gate_v1"
 CheckFn = Callable[[TransactionContext], Any]
+_DEFAULT_TOOLS: dict[str, CheckFn] = {
+    "document_check": document_check, "shipment_check": shipment_check, "payment_check": payment_check,
+    "amount_check": amount_check, "beneficiary_check": beneficiary_check,
+}
+assert set(_DEFAULT_TOOLS) == set(MANDATORY_TOOLS), "policy lists a mandatory tool the runner cannot run"
+
 # V1 findings that amount_check replaces on the V2 path (one place computes the amount due). They are
 # kept in raw_result["superseded_findings"] for audit but never reach the ledger.
 SUPERSEDED_V1 = {"payment_check": frozenset({"PAY-006"})}
@@ -86,15 +100,20 @@ class PolicyGateRunner:
 
     def __init__(self, *, document_check_fn: Optional[CheckFn] = None, shipment_check_fn: Optional[CheckFn] = None,
                  payment_check_fn: Optional[CheckFn] = None, amount_check_fn: Optional[CheckFn] = None,
-                 beneficiary_check_fn: Optional[CheckFn] = None, payment_requests: Optional[PaymentRequestLookup] = None) -> None:
+                 beneficiary_check_fn: Optional[CheckFn] = None,
+                 payment_requests: Optional[PaymentRequestLookup] = None,
+                 cache: Optional[ResultCache] = None, policy_version: Optional[str] = None) -> None:
+        """The tool functions can be replaced (tests, S3 wiring) but never dropped: the list of tools is
+        ``catalog.MANDATORY_TOOLS`` and ``None`` means "use the default". ``cache`` + ``policy_version``
+        enable RULE-037 reuse; without a ``policy_version`` nothing is cached."""
         self._lookup = payment_requests
-        self._checks: tuple[tuple[str, CheckFn], ...] = (
-            ("document_check", document_check_fn or document_check),
-            ("shipment_check", shipment_check_fn or shipment_check),
-            ("payment_check", payment_check_fn or payment_check),
-            ("amount_check", amount_check_fn or amount_check),
-            ("beneficiary_check", beneficiary_check_fn or beneficiary_check),
-        )
+        self._cache = cache
+        self._policy_version = policy_version
+        override = {"document_check": document_check_fn, "shipment_check": shipment_check_fn,
+                    "payment_check": payment_check_fn, "amount_check": amount_check_fn,
+                    "beneficiary_check": beneficiary_check_fn}
+        self._checks: tuple[tuple[str, CheckFn], ...] = tuple(
+            (name, override[name] or _DEFAULT_TOOLS[name]) for name in MANDATORY_TOOLS)
 
     def _with_lookup(self, ctx: TransactionContext) -> TransactionContext:
         """Fill ``other_payment_requests`` from the server-side lookup (RULE-036).
@@ -180,7 +199,15 @@ class PolicyGateRunner:
         except Exception as exc:  # noqa: BLE001 - the Gate must never be skipped by a ledger error
             f = _system_finding("ledger", "ledger_error", f"ledger could not be built ({type(exc).__name__})")
             return _result(ReadinessStatus.BLOCKED, [f], False, {"error": "ledger_error"})
-        findings, superseded, checks_ok = self._run_checks(ctx)
+        key = (result_key(base_ledger.context_hash, f"{catalog.CATALOG_VERSION}|{v1_rules.CATALOG_VERSION}",
+                          self._policy_version) if self._cache is not None else None)
+        cached = self._cache.get(key) if key is not None else None
+        if cached is not None:
+            findings, superseded, checks_ok = cached.findings, cached.superseded, True
+        else:
+            findings, superseded, checks_ok = self._run_checks(ctx)
+            if key is not None and checks_ok and not any(f.rule_id == "SYS-001" for f in findings):
+                self._cache.put(key, findings, superseded)
         try:
             ledger = L.apply_findings(base_ledger, findings)
         except Exception as exc:  # noqa: BLE001
@@ -192,6 +219,7 @@ class PolicyGateRunner:
             "gate": verdict.model_dump(mode="json"),
             "stop_reason": getattr(stop, "value", stop),
             "superseded_findings": [f.model_dump(mode="json") for f in superseded],
+            "cache": {"hit": cached is not None, "key": key._asdict() if key is not None else None},
             "ledger": ledger.model_dump(mode="json"),
         }
         return _result(verdict.status, findings, checks_ok and all_rules_reported, raw)
