@@ -2,7 +2,7 @@
 
 - **Status:** `candidate_pending_independent_review` *(NOT locked — do not report as locked independent holdout until signed off)*
 - **Baseline Preserved:** `datasets/evaluation/v1/` (102 synthetic cases) remains completely untouched.
-- **Total Candidate Cases:** 20 (`10 dev` + `10 holdout`) covering all 12 required investigation scenarios (including combined multi-issue cases).
+- **Total Candidate Cases:** 30 (`10 dev` + `20 holdout`) covering all 12 required investigation scenarios (including combined multi-issue cases). Meets the ≥20 holdout candidate case target while remaining unlocked for independent reviewer authoring/sign-off.
 
 ## Independent Locking Protocol (BRD v1.3 §18.1)
 
