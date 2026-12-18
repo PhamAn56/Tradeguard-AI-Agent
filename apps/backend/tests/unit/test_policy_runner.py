@@ -1,0 +1,127 @@
+"""S4-03: PolicyGateRunner -- V1 tools -> ledger -> Gate, returned in VerificationResult shape."""
+
+import json
+from pathlib import Path
+
+import pytest
+
+from app.agents.orchestrator.graph import canonical_hash
+from app.policies.catalog import Obligation
+from app.policies.runner import ENGINE_NAME, PolicyGateRunner
+from app.schemas.transaction import StopReason, TransactionContext
+
+DEV = Path(__file__).resolve().parents[4] / "datasets" / "evaluation" / "v1" / "dev.jsonl"
+KEYS = {"readiness", "decision", "findings", "engine_used", "complete", "raw_result"}
+
+
+def ok_tool(_ctx):
+    return []
+
+
+def boom(_ctx):
+    raise RuntimeError("tool crashed")
+
+
+@pytest.fixture
+def clean(raw):
+    return json.loads(TransactionContext.model_validate(raw).model_dump_json())
+
+
+def test_result_has_verification_result_shape(clean):
+    res = PolicyGateRunner().verify(clean)
+    assert set(res) == KEYS
+    assert res["engine_used"] == ENGINE_NAME
+    assert res["readiness"] in {"NOT_ASSESSED", "READY", "NEEDS_REVIEW", "BLOCKED"}
+    assert res["decision"] == res["readiness"].lower() or res["decision"] in {"ready_for_approval"}
+    assert json.dumps(res)  # JSON-serialisable
+
+
+def test_clean_case_is_not_assessed_until_payment_request_tool_exists(clean):
+    """RULE-035/036 have no tool yet (S4-04): OBL-PR / OBL-AMT stay PENDING -> NOT_ASSESSED, not READY."""
+    res = PolicyGateRunner().verify(clean)
+    assert res["readiness"] == "NOT_ASSESSED"
+    assert res["complete"] is False
+    ledger = res["raw_result"]["ledger"]
+    pending = {o["id"] for o in ledger["obligations"] if o["status"] == "PENDING"}
+    assert pending == {Obligation.PR.value, Obligation.AMT.value}
+
+
+def test_ledger_is_bound_to_context_hash(clean):
+    res = PolicyGateRunner().verify(clean)
+    assert res["raw_result"]["ledger"]["context_hash"] == canonical_hash(clean)
+
+
+def test_same_input_same_output(clean):
+    a, b = PolicyGateRunner().verify(clean), PolicyGateRunner().verify(clean)
+    assert json.dumps(a, sort_keys=True) == json.dumps(b, sort_keys=True)
+
+
+def test_empty_or_invalid_payload_is_not_assessed():
+    for bad in ({}, {"not": "a context"}, None):
+        res = PolicyGateRunner().verify(bad)
+        assert res["readiness"] == "NOT_ASSESSED" and res["complete"] is False
+        assert res["findings"], "the reason must be recorded as a finding"
+
+
+def test_foreign_tenant_document_is_blocked(raw):
+    raw["invoice"]["tenant_id"] = "someone-else"
+    res = PolicyGateRunner().verify(json.loads(TransactionContext.model_validate(raw).model_dump_json()))
+    assert res["readiness"] == "BLOCKED"
+
+
+@pytest.mark.parametrize("tool", ["document_check", "shipment_check", "payment_check"])
+def test_tool_failure_is_blocked_never_ready(clean, tool):
+    fns = {"document_check_fn": ok_tool, "shipment_check_fn": ok_tool, "payment_check_fn": ok_tool}
+    fns[f"{tool}_fn"] = boom
+    res = PolicyGateRunner(**fns).verify(clean)
+    assert res["readiness"] == "BLOCKED"
+    assert res["complete"] is False
+    assert any(f["rule_id"] == "SYS-001" and f["subject"] == tool for f in res["findings"])
+
+
+def test_tool_returning_garbage_is_blocked(clean):
+    res = PolicyGateRunner(document_check_fn=lambda c: None).verify(clean)
+    assert res["readiness"] == "BLOCKED"
+
+
+def test_tools_returning_nothing_never_ready(clean):
+    res = PolicyGateRunner(document_check_fn=ok_tool, shipment_check_fn=ok_tool, payment_check_fn=ok_tool).verify(clean)
+    assert res["readiness"] == "NOT_ASSESSED"
+
+
+@pytest.mark.parametrize("stop", [StopReason.BUDGET_EXHAUSTED, StopReason.NO_PROGRESS, StopReason.POLICY_DENIED,
+                                  StopReason.WAITING_FOR_EVIDENCE, StopReason.WAITING_FOR_HUMAN])
+def test_stop_reason_never_makes_it_ready(clean, stop):
+    assert PolicyGateRunner().verify(clean, stop_reason=stop)["readiness"] != "READY"
+
+
+def test_system_failure_stop_reason_blocks(clean):
+    assert PolicyGateRunner().verify(clean, stop_reason=StopReason.SYSTEM_FAILURE)["readiness"] == "BLOCKED"
+
+
+def test_halted_reason_is_mapped(clean):
+    res = PolicyGateRunner().verify(clean, halted_reason="budget_steps_exceeded")
+    assert res["raw_result"]["stop_reason"] == "BUDGET_EXHAUSTED"
+
+
+# ---- V1 dev set: the Gate must not be more permissive than V1 ---------------------------------- #
+def _dev_cases():
+    return [json.loads(line) for line in DEV.read_text().splitlines() if line.strip()]
+
+
+def test_gate_never_upgrades_a_v1_blocked_case():
+    """If V1 expects BLOCKED the Gate must too (Critical rules are never lost in the ledger)."""
+    runner = PolicyGateRunner()
+    lost = []
+    for case in _dev_cases():
+        if case["expected_status"] == "blocked":
+            res = runner.verify(case["context"])
+            if res["readiness"] != "BLOCKED":
+                lost.append((case["case_id"], res["readiness"]))
+    assert not lost, lost
+
+
+def test_gate_is_never_ready_before_amount_check_exists():
+    runner = PolicyGateRunner()
+    ready = [c["case_id"] for c in _dev_cases() if runner.verify(c["context"])["readiness"] == "READY"]
+    assert not ready, ready
