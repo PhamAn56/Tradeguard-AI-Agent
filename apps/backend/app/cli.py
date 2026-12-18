@@ -16,7 +16,7 @@ import sys
 from app.agents.orchestrator.graph import Engine
 from app.repositories.store import RunStore
 
-ICON = {"ready_for_approval": "READY", "needs_review": "REVIEW", "blocked": "BLOCKED"}
+ICON = {"not_assessed": "NOT ASSESSED", "ready_for_approval": "READY", "needs_review": "REVIEW", "blocked": "BLOCKED"}
 
 
 def _print(state: dict, engine: Engine, show_trace: bool) -> None:

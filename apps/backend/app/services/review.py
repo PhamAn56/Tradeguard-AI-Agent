@@ -56,6 +56,9 @@ def submit_review(store: RunStore, run_id: str, tenant_id: str, action: str, rev
     if action == "approve":
         if decision == "blocked":
             raise ReviewError("blocked: resolve critical findings and upload a revision first", "blocked")
+        if decision == "not_assessed":  # nothing was verified: never approvable (invariant 8)
+            raise ReviewError("not assessed: the checks produced no result, so there is nothing to approve",
+                              "not_assessed")
         missing = [k for k in (finding_key(f) for f in open_findings(state)) if k not in acknowledged]
         if missing:
             raise ReviewError(f"acknowledge every open finding first: {', '.join(missing)}", "unacknowledged")
@@ -82,7 +85,7 @@ def approval_view(store: RunStore, state: dict) -> dict[str, Any]:
     decision = (state.get("decision") or {}).get("status")
     return {
         "can_review": open_,
-        "can_approve": open_ and decision != "blocked",
+        "can_approve": open_ and decision not in ("blocked", "not_assessed"),
         "requires_ack": [finding_key(f) for f in open_findings(state)],
         "reviews": reviews,
         "last": last,
