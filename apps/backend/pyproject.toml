@@ -28,3 +28,6 @@ include = ["app*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+markers = [
+    "blocked_by_dependency: test requires unmerged S2/S4 branch implementation (never mocked to fake acceptance)",
+]
