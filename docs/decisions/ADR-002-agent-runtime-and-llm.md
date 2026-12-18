@@ -3,6 +3,8 @@
 - **Status**: Accepted (S3, Thành) — 2026-12-17
 - **Scope**: S3-01, S3-02, S3-03; reviewers S2 (harness), S4 (gate)
 
+Tài liệu nghiệp vụ đi kèm: [agent-v2-tai-lieu-nghiep-vu.md](../architecture/agent-v2-tai-lieu-nghiep-vu.md).
+
 ## Decision
 
 1. **Loop**: a plain tool-use loop, `app/agents/runtime/agent_loop.py` (< 150 lines, enforced by a test): call model → parse tool calls → dispatch through the harness → append results → repeat or stop. No LangGraph, no multi-agent framework.
