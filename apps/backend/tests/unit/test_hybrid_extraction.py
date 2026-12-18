@@ -202,3 +202,39 @@ def test_unreadable_empty_document_flags_human_review():
     res = extract_hybrid(pdf, "blank.pdf", tenant_id="t-harbourline", provider=None)
     assert res.needs_human_review is True
     assert res.extracted["doc_type"] == "OTHER"
+
+
+def test_create_app_supports_provider_di_and_safe_unavailable_fallback(tmp_path, monkeypatch):
+    pytest.importorskip("fastapi")
+    from app.api.v1.endpoints.web import create_app
+
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    app_default = create_app(str(tmp_path / "no_key.sqlite"))
+    assert app_default.state.extraction_provider is None
+    assert app_default.state.extraction_provider_status.startswith("unavailable:")
+
+    injected = RecordingProvider(lambda *a: ModelTurn(text="{}"))
+    app_di = create_app(str(tmp_path / "di.sqlite"), extraction_provider=injected)
+    assert app_di.state.extraction_provider is injected
+    assert app_di.state.extraction_provider_status == "injected:mock-haiku"
+
+
+def test_live_anthropic_extraction_smoke():
+    """Live API smoke test — runs ONLY when ANTHROPIC_API_KEY and anthropic SDK are available."""
+    from app.agents.providers import anthropic_provider
+    from app.documents.extraction.hybrid import default_extraction_provider
+
+    if not anthropic_provider.available():
+        pytest.skip("ANTHROPIC_API_KEY or anthropic SDK not configured")
+    provider, status = default_extraction_provider()
+    assert provider is not None and status.startswith("configured:")
+    pdf = _simple_pdf([
+        "COMMERCIAL INVOICE",
+        "Invoice No: INV-LIVE-01",
+        "Currency: USD",
+        "Grand Payable Sum -> USD 4,500.50",
+    ])
+    res = extract_hybrid(pdf, "live_smoke.pdf", tenant_id="t-harbourline", provider=provider)
+    assert res.source_mode == "hybrid_llm"
+    assert res.extracted["fields"]["total"]["value"] == "4500.50"
+    assert res.extracted["fields"]["total"]["grounded"] is True

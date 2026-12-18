@@ -117,15 +117,23 @@ def reconstruct_po_timeline(
                 history_entries.append({**snap, "doc_id": did})
 
     if history_entries:
-        history_entries.sort(key=lambda s: int(s.get("version", 1)))
+        history_entries.sort(key=lambda s: int(s.get("document_version") or s.get("version") or 1))
         for snap in history_entries:
-            ver = int(snap.get("version", 1))
+            doc_ver = int(snap.get("document_version") or snap.get("version") or 1)
             flds = snap.get("fields") or {}
+            raw_rev = snap.get("po_revision")
+            if raw_rev is None:
+                rv = _val(flds.get("revision"))
+                raw_rev = int(rv) if rv is not None and str(rv).strip().isdigit() else None
+            po_rev = int(raw_rev) if raw_rev is not None else None
             snap_po_num = str(_val(flds.get("po_number")) or po_num).strip()
-            is_approved = (norm_code(snap_po_num), ver) in approved_set
+            # Approval MUST match business po_revision (never upload document_version)
+            is_approved = po_rev is not None and (norm_code(snap_po_num), po_rev) in approved_set
             timeline.append({
                 "doc_id": snap.get("doc_id", po_doc_id),
-                "version": ver,
+                "version": doc_ver,
+                "document_version": doc_ver,
+                "po_revision": po_rev,
                 "sha256": snap.get("sha256"),
                 "po_number": snap_po_num or None,
                 "currency": _val(flds.get("currency")),
@@ -134,11 +142,19 @@ def reconstruct_po_timeline(
                 "approval_status": "approved" if is_approved else "unapproved_pending_human",
             })
     elif po:
-        ver = int(po.get("version") or po.get("doc_version") or 1)
-        is_approved = bool(po.get("approved")) or (norm_code(po_num), ver) in approved_set
+        doc_ver = int(po.get("document_version") or po.get("version") or po.get("doc_version") or 1)
+        po_rev_raw = po.get("po_revision")
+        if po_rev_raw is None and po.get("approved") and po.get("version") is not None:
+            po_rev_raw = po.get("version")
+        po_rev = int(po_rev_raw) if po_rev_raw is not None else None
+        is_approved = po_rev is not None and (
+            bool(po.get("approved")) or (norm_code(po_num), po_rev) in approved_set
+        )
         timeline.append({
             "doc_id": po_doc_id,
-            "version": ver,
+            "version": doc_ver,
+            "document_version": doc_ver,
+            "po_revision": po_rev,
             "po_number": po_num or None,
             "currency": _val(po.get("currency")),
             "total": str(_dec(po.get("total"))) if _dec(po.get("total")) is not None else None,
@@ -146,13 +162,35 @@ def reconstruct_po_timeline(
             "approval_status": "approved" if is_approved else "unapproved_pending_human",
         })
 
-    # 2. Compute diffs across PO revisions and between PO vs Invoice
+    # 2. Compute diffs & revision integrity warnings across PO uploads and PO vs Invoice
     line_item_diffs: list[dict[str, Any]] = []
     currency_changes: list[dict[str, Any]] = []
     total_changes: list[dict[str, Any]] = []
+    integrity_warnings: list[str] = []
+
+    if any(t["po_revision"] is None for t in timeline):
+        integrity_warnings.append("missing_po_revision")
+
+    seen_by_rev: dict[int, dict[str, Any]] = {}
+    max_seen_rev: Optional[int] = None
+    for idx, (snap, t_entry) in enumerate(zip(history_entries, timeline)):
+        rev = t_entry["po_revision"]
+        if rev is not None:
+            if max_seen_rev is not None and rev < max_seen_rev:
+                integrity_warnings.append(f"older_revision_reuploaded:rev_{rev}_after_rev_{max_seen_rev}")
+            max_seen_rev = rev if max_seen_rev is None else max(max_seen_rev, rev)
+            if rev in seen_by_rev and seen_by_rev[rev].get("sha256") != snap.get("sha256"):
+                prev_snap = seen_by_rev[rev]
+                same_rev_diffs = _diff_lines(prev_snap.get("lines") or [], snap.get("lines") or [], source_label=f"same_rev_{rev}")
+                prev_tot = _dec((prev_snap.get("fields") or {}).get("total"))
+                curr_tot = _dec((snap.get("fields") or {}).get("total"))
+                if same_rev_diffs or (prev_tot is not None and curr_tot is not None and prev_tot != curr_tot):
+                    integrity_warnings.append(f"same_revision_content_changed:rev_{rev}")
+            else:
+                seen_by_rev[rev] = snap
 
     for prev, curr in zip(history_entries, history_entries[1:]):
-        label = f"po_v{prev.get('version')}_to_v{curr.get('version')}"
+        label = f"doc_v{prev.get('document_version') or prev.get('version')}_to_v{curr.get('document_version') or curr.get('version')}"
         line_item_diffs.extend(_diff_lines(prev.get("lines") or [], curr.get("lines") or [], source_label=label))
         c1, c2 = _val((prev.get("fields") or {}).get("currency")), _val((curr.get("fields") or {}).get("currency"))
         if c1 and c2 and str(c1).upper() != str(c2).upper():
@@ -243,6 +281,7 @@ def reconstruct_po_timeline(
         or bool(line_item_diffs)
         or bool(currency_changes)
         or bool(total_changes)
+        or bool(integrity_warnings)
     )
     overall_approval_status = "unapproved_pending_human" if has_unapproved else "approved"
 
@@ -252,6 +291,7 @@ def reconstruct_po_timeline(
         "line_item_diffs": line_item_diffs,
         "currency_changes": currency_changes,
         "total_changes": total_changes,
+        "integrity_warnings": integrity_warnings,
         "related_email_evidence": related_emails,
         "proposed_facts": proposed_facts,
         "approval_status": overall_approval_status,

@@ -23,7 +23,9 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import ValidationError
 
 from app.agents.orchestrator.graph import Engine, default_registry
+from app.agents.providers.base import ModelProvider
 from app.documents.extraction.cache import ExtractionCache
+from app.documents.extraction.hybrid import default_extraction_provider
 from app.domain.context_builder import ServerContextBuilder, compute_documents_hash
 from app.domain.payment_request import IdempotencyConflictError, PaymentRequestService
 from app.domain.trust_boundary import TrustedBoundaryError, validate_client_submission
@@ -64,17 +66,27 @@ def _redact(obj: Any) -> Any:
     return obj
 
 
-def create_app(db_path: str = "tradeguard.sqlite", seed: bool = False) -> FastAPI:
+def create_app(
+    db_path: str = "tradeguard.sqlite",
+    seed: bool = False,
+    extraction_provider: Optional[ModelProvider] = None,
+) -> FastAPI:
     app = FastAPI(title="TradeGuard AI", version="1.0")
     store = RunStore(db_path)
     engine = Engine(store=store, registry=default_registry())
     pr_service = PaymentRequestService(store=store)
     ctx_builder = ServerContextBuilder(store=store)
     extraction_cache = ExtractionCache()
+    if extraction_provider is not None:
+        resolved_provider: Optional[ModelProvider] = extraction_provider
+        provider_status = f"injected:{getattr(extraction_provider, 'model', 'custom')}"
+    else:
+        resolved_provider, provider_status = default_extraction_provider()
     app.state.engine = engine
     app.state.pr_service = pr_service
     app.state.extraction_cache = extraction_cache
-    app.state.extraction_provider = None
+    app.state.extraction_provider = resolved_provider
+    app.state.extraction_provider_status = provider_status
 
     def tenant_of(x_tenant_id: Optional[str]) -> str:
         return (x_tenant_id or DEFAULT_TENANT).strip()
