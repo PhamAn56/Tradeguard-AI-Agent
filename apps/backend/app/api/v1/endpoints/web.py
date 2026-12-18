@@ -214,9 +214,33 @@ def create_app(db_path: str = "tradeguard.sqlite", seed: bool = False) -> FastAP
             "resolution": _redact(build_resolution(st, store.task_state(run_id))),
             "history": history,
             "trace": store.trace(run_id),
+            "agent": _redact(st.get("agent_v2")),
             "engine_version": st.get("engine_version"),
             "catalog_version": st.get("catalog_version"),
         }
+
+    # ---- V2 agent (S3-03). The deterministic decision above stays the gate; these
+    # endpoints only add the agent's investigation and explanation.
+    @app.post("/api/runs/{run_id}/evaluate")
+    def evaluate_run(run_id: str, body: dict = Body(default={}), x_tenant_id: Optional[str] = Header(None)):
+        from app.agents.runtime.service import evaluate  # noqa: PLC0415
+        st = load_or_404(run_id, tenant_of(x_tenant_id))
+        variant = (body or {}).get("variant", "v2")
+        if variant not in ("v2", "v1_75"):
+            raise HTTPException(400, "variant must be 'v2' or 'v1_75'")
+        return _redact(evaluate(st, store, variant=variant))
+
+    @app.get("/api/runs/{run_id}/agent")
+    def agent_result(run_id: str, x_tenant_id: Optional[str] = Header(None)):
+        st = load_or_404(run_id, tenant_of(x_tenant_id))
+        return _redact(st.get("agent_v2") or {"ran": False, "reason": "not evaluated yet"})
+
+    @app.get("/api/runs/{run_id}/explain")
+    def explain_run(run_id: str, audience: str = Query("ap"), x_tenant_id: Optional[str] = Header(None)):
+        from app.agents.runtime.explain import explain  # noqa: PLC0415
+        if audience not in ("ap", "cfo"):
+            raise HTTPException(400, "audience must be 'ap' or 'cfo'")
+        return explain(load_or_404(run_id, tenant_of(x_tenant_id)), audience)
 
     @app.post("/api/runs/{run_id}/checklist/{idx}")
     def tick(run_id: str, idx: int, body: dict = Body(...), x_tenant_id: Optional[str] = Header(None)):
