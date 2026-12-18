@@ -26,6 +26,11 @@
         "deposit_pct": "30",
         "deposit_received": true,
         "balance_condition": "against copy B/L"
+      },
+      "callback_contact": {
+        "name": "Ms. Nguyen Thi Lan (Chief Accountant)",
+        "phone": "+84 28 3822 4410",
+        "source": "supplier onboarding pack, verified 2026-03-02"
       }
     },
     {
@@ -51,6 +56,11 @@
           "songhongtex.vn"
         ],
         "method": "callback to phone number on supplier master"
+      },
+      "callback_contact": {
+        "name": "Mr. Tran Van Minh (Finance)",
+        "phone": "+84 24 3933 1207",
+        "source": "supplier onboarding pack, verified 2026-05-14"
       }
     },
     {

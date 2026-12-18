@@ -1,0 +1,14 @@
+{
+  "note": "SYNTHETIC emails for demo case 2 (price agreed by email, package count typo on the packing list).",
+  "emails": [
+    {"email_id": "e2-1", "date": "2026-11-20T10:30:00+08:00", "from": "sales@anphugarment.com.vn", "to": "merch.lee@harbourline.hk",
+     "subject": "PO-HL-2026-118 PL-220 fabric cost increase",
+     "body": "Dear Ms Lee,\nCotton twill for item PL-220 increased in price. We propose USD 5.95/pc instead of 5.75 for the 1,200 pcs on PO-HL-2026-118. Please confirm.\nThanks, An Phu Sales"},
+    {"email_id": "e2-2", "date": "2026-11-21T09:02:00+08:00", "from": "merch.lee@harbourline.hk", "to": "sales@anphugarment.com.vn",
+     "subject": "RE: PO-HL-2026-118 PL-220 fabric cost increase",
+     "body": "Hi, approved on our side: PL-220 at USD 5.95/pc for this order only. I will issue the PO revision next week.\nRegards, Karen Lee, Merchandiser, Harbourline"},
+    {"email_id": "e2-3", "date": "2026-11-29T14:10:00+07:00", "from": "docs@saigonlogistics.vn", "to": "export@anphugarment.com.vn",
+     "subject": "B/L draft for PO-HL-2026-118",
+     "body": "Attached B/L draft: 120 cartons, gross weight as per your booking. Please check the packing list, your file shows 118 cartons."}
+  ]
+}

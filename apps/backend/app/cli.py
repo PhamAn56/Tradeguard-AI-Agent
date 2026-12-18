@@ -73,7 +73,42 @@ def main(argv: list[str] | None = None) -> int:
     bm.add_argument("--out", help="write the full JSON report here")
     bm.add_argument("--via", choices=["json", "pdf", "xlsx", "png"], default="json",
                     help="json = context as labelled; pdf/xlsx/png = render, read/OCR, extract, assemble, then check")
+    ag = sub.add_parser("agent", help="S3-03: run a case, then the V2 agent (or V1.75) on it")
+    ag.add_argument("file")
+    ag.add_argument("--variant", choices=["v2", "v1_75"], default="v2")
+    ag.add_argument("--explain", choices=["ap", "cfo"], help="also print the SKILL-011 explanation")
     a = ap.parse_args(argv)
+
+    if a.cmd == "agent":
+        from app.agents.runtime.explain import explain
+        from app.agents.runtime.service import evaluate
+        store = RunStore()
+        engine = Engine(store=store)
+        with open(a.file, encoding="utf-8") as fh:
+            st = engine.run(json.load(fh))
+        r = evaluate(st, store, variant=a.variant)
+        print(f"=== {st['transaction_id']}  gate={r['gate_before']}")
+        if not r["ran"]:
+            print("    " + r["reason"])
+            return 0
+        print(f"    variant={r['variant']} model={r['model']} skills={r['skills']} stop={r['stop_reason']}"
+              + (f"  ({r['note']})" if r.get("note") else ""))
+        for ev in r["trace"]:
+            if ev["kind"] == "tool":
+                print(f"      {ev['step']:>2} {ev['tool']:<20} {'ok ' if ev['ok'] else 'ERR'} {ev['detail'][:110]}")
+        for f in r["facts"]:
+            print(f"    FACT (pending human) {f['field']} = {f['value']}  from {f['source_ref']}")
+        for t in r["tasks"]:
+            print(f"    TASK [{t['owner_role']}] {t['title']}" + (f"  call {t['callback_phone']}" if t.get("callback_phone") else ""))
+        for d in r["drafts"]:
+            print(f"    DRAFT to {d['recipient']}: {d['subject']}")
+        if r.get("finish"):
+            print(f"    SUMMARY: {r['finish']['summary']}")
+        print(f"    gate after agent: {r['gate_after']}  budget={r['budget']['steps']} steps")
+        if a.explain:
+            for line in explain(st, a.explain)["sentences"]:
+                print(f"    > {line}")
+        return 0
 
     if a.cmd == "dataset":
         from pathlib import Path
