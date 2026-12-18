@@ -191,6 +191,10 @@ TOOL_OBLIGATIONS: dict[str, tuple[Obligation, ...]] = {
     "amount_check": (Obligation.PR, Obligation.AMT),  # S4-04: RULE-035 / 024 / 025 / 036
 }
 
+# The check tools the runner (Harness) always runs. Policy decides this list: an Agent cannot add to it,
+# drop from it or reorder it, and a missing result keeps its obligations PENDING (never READY).
+MANDATORY_TOOLS: tuple[str, ...] = tuple(TOOL_OBLIGATIONS)
+
 WAIVABLE_RULES: frozenset[str] = frozenset(r.rule_id for r in _RULES if r.waivable)
 
 

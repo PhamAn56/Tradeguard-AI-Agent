@@ -298,6 +298,26 @@ def apply_findings(ledger: Ledger, findings: Iterable[Finding]) -> Ledger:
     return out
 
 
+def mark_stale(ledger: Ledger, reason: str) -> Ledger:
+    """RULE-037: the results no longer describe the current input, rules or policy.
+
+    Every result that was reported (PASSED / FAILED / ABSTAIN / WAIVED) becomes STALE; PENDING and
+    NOT_APPLICABLE stay as they are. A waiver is bound to a snapshot, so it ends here and goes to the
+    waiver history. A STALE result is open: Critical blocks, anything else needs review, never READY."""
+    out = ledger.model_copy(deep=True)
+    for o in out.obligations:
+        for r in o.rule_results:
+            if not r.applicable or r.status not in (ST.PASSED, ST.FAILED, ST.ABSTAIN, ST.WAIVED):
+                continue
+            if r.waiver_id is not None:
+                r.waiver_history.append(WaiverRecord(waiver_id=r.waiver_id, ended=f"result stale: {reason}"))
+                r.waiver_id, r.waived_status = None, None
+            r.status = ST.STALE
+            r.messages.append(f"stale: {reason}")
+        _refresh(o)
+    return out
+
+
 # ---- waivers ----------------------------------------------------------------------------------- #
 def waive(ledger: Ledger, rule_id: str, waiver_id: str) -> Ledger:
     if not isinstance(waiver_id, str) or not waiver_id.strip():
