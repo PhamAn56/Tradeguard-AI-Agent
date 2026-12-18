@@ -385,8 +385,8 @@ def write_candidate_dataset(dataset_dir: Optional[Path] = None) -> DatasetManife
 
     dev_path = out_dir / "dev_candidate.jsonl"
     holdout_path = out_dir / "holdout_candidate.jsonl"
-    dev_path.write_text("\n".join(c.model_dump_json() for c in dev) + "\n", encoding="utf-8")
-    holdout_path.write_text("\n".join(c.model_dump_json() for c in holdout) + "\n", encoding="utf-8")
+    dev_path.write_text("\n".join(c.model_dump_json() for c in dev) + "\n", encoding="utf-8", newline="\n")
+    holdout_path.write_text("\n".join(c.model_dump_json() for c in holdout) + "\n", encoding="utf-8", newline="\n")
 
     covered = sorted({c.scenario_type for c in cases} | {s for c in cases for s in c.secondary_scenarios})
     manifest = DatasetManifest(
@@ -410,7 +410,7 @@ def write_candidate_dataset(dataset_dir: Optional[Path] = None) -> DatasetManife
         },
         scenario_coverage=covered,
     )
-    (out_dir / "MANIFEST.json").write_text(manifest.model_dump_json(indent=2) + "\n", encoding="utf-8")
+    (out_dir / "MANIFEST.json").write_text(manifest.model_dump_json(indent=2) + "\n", encoding="utf-8", newline="\n")
     return manifest
 
 

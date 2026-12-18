@@ -115,3 +115,25 @@ def test_ablation_interface_forbids_misrepresenting_v175_as_live_llm():
             expected_gate="READY",
             gate_correct=True,
         )
+
+
+def test_dataset_generation_and_checksums_use_consistent_lf_across_platforms(tmp_path):
+    """Regression test: JSONL and MANIFEST.json must use LF line endings on all OSes."""
+    import hashlib
+
+    manifest = write_candidate_dataset(tmp_path)
+    repo_dir = REPO_ROOT / "datasets" / "evaluation" / "v2_candidate"
+    repo_manifest = json.loads((repo_dir / "MANIFEST.json").read_text(encoding="utf-8"))
+
+    for base_dir in (tmp_path, repo_dir):
+        for fname in ("dev_candidate.jsonl", "holdout_candidate.jsonl", "MANIFEST.json"):
+            raw = (base_dir / fname).read_bytes()
+            assert b"\r\n" not in raw, f"{base_dir / fname} contains CRLF line endings"
+            assert b"\r" not in raw, f"{base_dir / fname} contains CR bytes"
+
+    # Freshly generated LF checksums must match the committed repository MANIFEST checksums
+    for fname in ("dev_candidate.jsonl", "holdout_candidate.jsonl"):
+        expected_lf_sha = hashlib.sha256((tmp_path / fname).read_bytes()).hexdigest()
+        assert manifest.files_sha256[fname] == expected_lf_sha
+        assert repo_manifest["files_sha256"][fname] == expected_lf_sha
+        assert hashlib.sha256((repo_dir / fname).read_bytes()).hexdigest() == expected_lf_sha

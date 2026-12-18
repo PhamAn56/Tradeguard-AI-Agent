@@ -2,7 +2,7 @@
   "dataset_name": "tradeguard_v2_independent_eval",
   "version": "2.0.0-candidate",
   "status": "candidate_pending_independent_review",
-  "created_at": "2026-12-18T15:00:02+00:00",
+  "created_at": "2026-12-18T15:12:53+00:00",
   "author_note": "CANDIDATE ONLY (10 dev + 20 holdout): authored by S1 (An) as schema/structure template. Must be reviewed, modified/authored independently, and signed off by an independent reviewer who did not author rules/prompts/extractors before locking as S4-07 holdout.",
   "independent_reviewer": null,
   "locked_at": null,
@@ -10,8 +10,8 @@
   "dev_cases": 10,
   "holdout_cases": 20,
   "files_sha256": {
-    "dev_candidate.jsonl": "ba0b1280232047aec819146c08784c75a8bc7ac472c1e9ef0286b435fff74207",
-    "holdout_candidate.jsonl": "219441a8d217ca595a2411f90bb77b372cb465cc5f2ebe5ce8dc96b898112336"
+    "dev_candidate.jsonl": "319c8b3e3dce1460a91946d5ca7ac99849671237139c0e49682ad8ed7257538b",
+    "holdout_candidate.jsonl": "92e3127c15dd45e8ac5bf4e50ca36ba546395cf5bda555ce5501e0af7c0559d2"
   },
   "scenario_coverage": [
     "beneficiary_bank_change",
