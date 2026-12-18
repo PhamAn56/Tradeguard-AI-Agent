@@ -73,7 +73,21 @@ def main(argv: list[str] | None = None) -> int:
     bm.add_argument("--out", help="write the full JSON report here")
     bm.add_argument("--via", choices=["json", "pdf", "xlsx", "png"], default="json",
                     help="json = context as labelled; pdf/xlsx/png = render, read/OCR, extract, assemble, then check")
+    rl = sub.add_parser("rules", help="S4-01: export Rule Catalog v2 (level, closure, obligation) for review")
+    rl.add_argument("--format", choices=["md", "csv"], default="md")
+    rl.add_argument("--out", help="write to this file instead of stdout")
     a = ap.parse_args(argv)
+
+    if a.cmd == "rules":
+        from pathlib import Path
+
+        from app.policies.catalog import render
+        text = render(a.format)
+        if a.out:
+            Path(a.out).write_text(text, encoding="utf-8")
+        else:
+            sys.stdout.write(text)
+        return 0
 
     if a.cmd == "dataset":
         from pathlib import Path
