@@ -12,6 +12,10 @@ harness and the ``GET /api/payment-requests/{id}/ledger`` endpoint is a later PR
 Not done here (harness side, S2): validating ``evidence_sources`` / blocking memory as evidence
 (invariants 10-11) happens before the payload reaches a runner.
 
+Server-side lookup (S4-04): ``payment_requests`` finds earlier Payment Requests for the same supplier
+and invoice; the result is placed in the context before the checks run and is therefore part of the
+``context_hash`` the ledger is bound to. Without it RULE-036 abstains (never "no duplicates").
+
 Tool failures become a Critical ``SYS-001`` finding whose ``subject`` is the tool name, which the
 ledger maps to RULE-028 on every obligation that tool feeds.
 """
@@ -24,14 +28,23 @@ from typing import Any, Callable, Optional, Union
 
 from app.engines import rules
 from app.engines.matching.document_check import document_check
+from app.engines.normalize import norm_code
+from app.engines.payment_risk.amount_check import amount_check, resolve_supplier
 from app.engines.payment_risk.payment_check import payment_check
 from app.engines.verification.shipment_check import shipment_check
 from app.policies import ledger as L
 from app.policies.gate import GateResult, gate, stop_reason_from_halt
-from app.schemas.transaction import Finding, Outcome, ReadinessStatus, Severity, StopReason, TransactionContext
+from app.schemas.transaction import (
+    Finding, Outcome, PaymentRequest, ReadinessStatus, Severity, StopReason, TransactionContext,
+)
 
 ENGINE_NAME = "policy_gate_v1"
 CheckFn = Callable[[TransactionContext], Any]
+# V1 findings that amount_check replaces on the V2 path (one place computes the amount due). They are
+# kept in raw_result["superseded_findings"] for audit but never reach the ledger.
+SUPERSEDED_V1 = {"payment_check": frozenset({"PAY-006"})}
+# (tenant_id, supplier_id, normalised invoice_ref) -> earlier payment requests; RunStore.find_payment_requests
+PaymentRequestLookup = Callable[[str, str, str], list[PaymentRequest]]
 _DECISION = {
     ReadinessStatus.NOT_ASSESSED: "not_assessed",
     ReadinessStatus.READY: "ready_for_approval",
@@ -68,15 +81,41 @@ class PolicyGateRunner:
     engine_name = ENGINE_NAME
 
     def __init__(self, *, document_check_fn: Optional[CheckFn] = None, shipment_check_fn: Optional[CheckFn] = None,
-                 payment_check_fn: Optional[CheckFn] = None) -> None:
+                 payment_check_fn: Optional[CheckFn] = None, amount_check_fn: Optional[CheckFn] = None,
+                 payment_requests: Optional[PaymentRequestLookup] = None) -> None:
+        self._lookup = payment_requests
         self._checks: tuple[tuple[str, CheckFn], ...] = (
             ("document_check", document_check_fn or document_check),
             ("shipment_check", shipment_check_fn or shipment_check),
             ("payment_check", payment_check_fn or payment_check),
+            ("amount_check", amount_check_fn or amount_check),
         )
 
-    def _run_checks(self, ctx: TransactionContext) -> tuple[list[Finding], bool]:
+    def _with_lookup(self, ctx: TransactionContext) -> TransactionContext:
+        """Fill ``other_payment_requests`` from the server-side lookup (RULE-036).
+
+        The value in the payload is always discarded: it is a lookup result, not client data, so a
+        client cannot hide an earlier request by sending an empty list. Without a lookup, or without
+        a supplier / invoice reference to look up, it stays None and RULE-036 abstains."""
+        found: Optional[list[PaymentRequest]] = None
+        pr = ctx.payment_request
+        supplier = resolve_supplier(ctx).supplier  # trusted sources that agree with the request, else None
+        refs = {norm_code(r) for r in (pr.invoice_ref if pr else None,
+                                       ctx.invoice.invoice_number.value if ctx.invoice else None) if r}
+        if self._lookup is not None and supplier and refs:
+            try:
+                by_id = {}
+                for ref in sorted(refs):
+                    for o in self._lookup(ctx.tenant_id, supplier, ref):
+                        by_id[o.id] = o
+                found = list(by_id.values())
+            except Exception:  # noqa: BLE001 - an unreadable store means "not looked up", never "none found"
+                found = None
+        return ctx.model_copy(update={"other_payment_requests": found})
+
+    def _run_checks(self, ctx: TransactionContext) -> tuple[list[Finding], list[Finding], bool]:
         findings: list[Finding] = []
+        superseded: list[Finding] = []
         complete = True
         for name, fn in self._checks:
             try:
@@ -96,13 +135,15 @@ class PolicyGateRunner:
                     findings.append(_system_finding(name, "unknown_rule",
                                                     f"{name} emitted a finding for unknown rule {item.rule_id!r}"))
                     complete = False
+                elif isinstance(item, Finding) and item.rule_id in SUPERSEDED_V1.get(name, ()):
+                    superseded.append(item)
                 elif isinstance(item, Finding):
                     findings.append(item)
                 else:
                     findings.append(_system_finding(name, "invalid_finding",
                                                     f"{name} emitted unsupported finding type {type(item).__name__}"))
                     complete = False
-        return findings, complete
+        return findings, superseded, complete
 
     def verify(self, payload: Any, *, evidence_sources: Optional[list[dict[str, Any]]] = None,
                stop_reason: Union[StopReason, str, None] = None,
@@ -125,7 +166,8 @@ class PolicyGateRunner:
                                 f"Documents from another tenant in context: {foreign}")
             return _result(ReadinessStatus.BLOCKED, [f], False, {"error": "tenant_violation"})
 
-        findings, checks_ok = self._run_checks(ctx)
+        ctx = self._with_lookup(ctx)
+        findings, superseded, checks_ok = self._run_checks(ctx)
         stop = stop_reason if stop_reason is not None else stop_reason_from_halt(halted_reason)
         try:
             ledger = L.apply_findings(L.new_ledger(ctx, context_hash(ctx)), findings)
@@ -137,6 +179,7 @@ class PolicyGateRunner:
         raw = {
             "gate": verdict.model_dump(mode="json"),
             "stop_reason": getattr(stop, "value", stop),
+            "superseded_findings": [f.model_dump(mode="json") for f in superseded],
             "ledger": ledger.model_dump(mode="json"),
         }
         return _result(verdict.status, findings, checks_ok and all_rules_reported, raw)

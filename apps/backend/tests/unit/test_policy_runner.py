@@ -37,14 +37,13 @@ def test_result_has_verification_result_shape(clean):
     assert json.dumps(res)  # JSON-serialisable
 
 
-def test_clean_case_is_not_assessed_until_payment_request_tool_exists(clean):
-    """RULE-035/036 have no tool yet (S4-04): OBL-PR / OBL-AMT stay PENDING -> NOT_ASSESSED, not READY."""
+def test_clean_case_without_a_payment_request_is_blocked_not_ready(clean):
+    """S4-04: with no Payment Request (RULE-035) and no history (RULE-036) nothing can be approved."""
     res = PolicyGateRunner().verify(clean)
-    assert res["readiness"] == "NOT_ASSESSED"
-    assert res["complete"] is False
-    ledger = res["raw_result"]["ledger"]
-    pending = {o["id"] for o in ledger["obligations"] if o["status"] == "PENDING"}
-    assert pending == {Obligation.PR.value, Obligation.AMT.value}
+    assert res["readiness"] == "BLOCKED"
+    assert {f["rule_id"] for f in res["findings"] if f["outcome"] == "abstain"} >= {"RULE-035", "RULE-036"}
+    pending = {o["id"] for o in res["raw_result"]["ledger"]["obligations"] if o["status"] == "PENDING"}
+    assert pending == set(), "every obligation now has a tool; none is left PENDING"
 
 
 def test_ledger_is_bound_to_context_hash(clean):
@@ -70,9 +69,10 @@ def test_foreign_tenant_document_is_blocked(raw):
     assert res["readiness"] == "BLOCKED"
 
 
-@pytest.mark.parametrize("tool", ["document_check", "shipment_check", "payment_check"])
+@pytest.mark.parametrize("tool", ["document_check", "shipment_check", "payment_check", "amount_check"])
 def test_tool_failure_is_blocked_never_ready(clean, tool):
-    fns = {"document_check_fn": ok_tool, "shipment_check_fn": ok_tool, "payment_check_fn": ok_tool}
+    fns = {"document_check_fn": ok_tool, "shipment_check_fn": ok_tool, "payment_check_fn": ok_tool,
+           "amount_check_fn": ok_tool}
     fns[f"{tool}_fn"] = boom
     res = PolicyGateRunner(**fns).verify(clean)
     assert res["readiness"] == "BLOCKED"
@@ -86,7 +86,8 @@ def test_tool_returning_garbage_is_blocked(clean):
 
 
 def test_tools_returning_nothing_never_ready(clean):
-    res = PolicyGateRunner(document_check_fn=ok_tool, shipment_check_fn=ok_tool, payment_check_fn=ok_tool).verify(clean)
+    res = PolicyGateRunner(document_check_fn=ok_tool, shipment_check_fn=ok_tool, payment_check_fn=ok_tool,
+                           amount_check_fn=ok_tool).verify(clean)
     assert res["readiness"] == "NOT_ASSESSED"
 
 
@@ -122,7 +123,7 @@ def test_gate_never_upgrades_a_v1_blocked_case():
     assert not lost, lost
 
 
-def test_gate_is_never_ready_before_amount_check_exists():
+def test_v1_dev_cases_have_no_payment_request_so_none_is_ready():
     runner = PolicyGateRunner()
     ready = [c["case_id"] for c in _dev_cases() if runner.verify(c["context"])["readiness"] == "READY"]
     assert not ready, ready
