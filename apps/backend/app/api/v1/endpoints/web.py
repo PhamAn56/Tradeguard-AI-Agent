@@ -20,9 +20,15 @@ from fastapi.responses import Response
 from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
+from pydantic import ValidationError
+
 from app.agents.orchestrator.graph import Engine, default_registry
+from app.domain.context_builder import ServerContextBuilder, compute_documents_hash
+from app.domain.payment_request import IdempotencyConflictError, PaymentRequestService
+from app.domain.trust_boundary import TrustedBoundaryError, validate_client_submission
 from app.repositories.store import RunStore
 from app.core.paths import STATIC_DIR, SYNTHETIC_DIR
+from app.schemas.v2_contracts import PaymentRequestCreate
 from app.services.batch import MAX_FILES, process_batch
 from app.agents.resolution_agent.resolution import TASK_STATUSES, build_resolution
 from app.services.review import ReviewError, approval_view, submit_review
@@ -61,7 +67,10 @@ def create_app(db_path: str = "tradeguard.sqlite", seed: bool = False) -> FastAP
     app = FastAPI(title="TradeGuard AI", version="1.0")
     store = RunStore(db_path)
     engine = Engine(store=store, registry=default_registry())
+    pr_service = PaymentRequestService(store=store)
+    ctx_builder = ServerContextBuilder(store=store)
     app.state.engine = engine
+    app.state.pr_service = pr_service
 
     def tenant_of(x_tenant_id: Optional[str]) -> str:
         return (x_tenant_id or DEFAULT_TENANT).strip()
@@ -91,12 +100,27 @@ def create_app(db_path: str = "tradeguard.sqlite", seed: bool = False) -> FastAP
     def run_payload(payload: dict, tenant: str, revision_of: Optional[str]) -> dict:
         if not isinstance(payload, dict):
             raise HTTPException(400, "body must be a JSON object")
-        if payload.get("tenant_id") != tenant:
+        if payload.get("tenant_id") is not None and payload.get("tenant_id") != tenant:
             raise HTTPException(403, "payload tenant does not match your tenant")
-        if revision_of and payload.get("transaction_id") != revision_of:
+        try:
+            submission = validate_client_submission(payload)
+        except TrustedBoundaryError as err:
+            return JSONResponse(
+                {"code": err.code, "detail": err.message, "forbidden_fields": err.forbidden_fields},
+                status_code=422,
+            )
+        if revision_of and submission.transaction_id != revision_of:
             raise HTTPException(400, f"revision must be for transaction {revision_of}, "
-                                     f"file is for {payload.get('transaction_id')}")
-        st = engine.run(payload)
+                                     f"file is for {submission.transaction_id}")
+        linked_pr = (
+            pr_service.get(tenant, submission.payment_request_id)
+            if submission.payment_request_id
+            else None
+        )
+        hydrated, _meta = ctx_builder.build_from_client_submission(
+            tenant, submission, payment_request=linked_pr
+        )
+        st = engine.run(hydrated)
         if st["status"] in ("failed", "rejected"):
             raise HTTPException(422, {"message": "run did not complete", "status": st["status"],
                                       "errors": st["errors"], "run_id": st["run_id"]})
@@ -184,6 +208,108 @@ def create_app(db_path: str = "tradeguard.sqlite", seed: bool = False) -> FastAP
     def create_run_json(payload: dict = Body(...), revision_of: Optional[str] = Query(None),
                         x_tenant_id: Optional[str] = Header(None)):
         return run_payload(payload, tenant_of(x_tenant_id), revision_of)
+
+    # ---------------------------------------------- S1-03 Payment Request APIs
+    @app.post("/api/payment-requests")
+    def create_payment_request(
+        body: dict = Body(...),
+        x_tenant_id: Optional[str] = Header(None),
+        x_actor_id: Optional[str] = Header(None),
+    ):
+        tenant = tenant_of(x_tenant_id)
+        try:
+            req = PaymentRequestCreate.model_validate(body)
+        except ValidationError as err:
+            return JSONResponse(
+                {"code": "trusted_boundary_violation", "detail": str(err), "errors": err.errors()},
+                status_code=422,
+            )
+        actor = (x_actor_id or "ap.demo").strip() or "ap.demo"
+        try:
+            pr, meta, deduplicated = pr_service.create(tenant, req, created_by=actor)
+        except IdempotencyConflictError as err:
+            return JSONResponse({"code": err.code, "detail": err.message}, status_code=409)
+        return {
+            "payment_request": pr.model_dump(mode="json"),
+            "server_context": _redact(meta.model_dump(mode="json")),
+            "v2_readiness_status": meta.v2_readiness_status,
+            "deduplicated": deduplicated,
+        }
+
+    @app.get("/api/payment-requests")
+    def list_payment_requests(
+        invoice_ref: Optional[str] = Query(None),
+        x_tenant_id: Optional[str] = Header(None),
+    ):
+        tenant = tenant_of(x_tenant_id)
+        return [p.model_dump(mode="json") for p in pr_service.list(tenant, invoice_ref=invoice_ref)]
+
+    @app.get("/api/payment-requests/{pr_id}")
+    def get_payment_request(pr_id: str, x_tenant_id: Optional[str] = Header(None)):
+        tenant = tenant_of(x_tenant_id)
+        pr = pr_service.get(tenant, pr_id)
+        if pr is None:
+            raise HTTPException(404, "payment request not found")
+        run_ctx = pr_service.latest_run_context(tenant, pr)
+        meta = ctx_builder.inspect_payment_request_context(tenant, pr, run_context=run_ctx)
+        return {
+            "payment_request": pr.model_dump(mode="json"),
+            "server_context": _redact(meta.model_dump(mode="json")),
+            "v2_readiness_status": meta.v2_readiness_status,
+        }
+
+    @app.post("/api/payment-requests/{pr_id}/documents")
+    async def upload_payment_request_documents(
+        pr_id: str,
+        files: list[UploadFile] = File(...),
+        revision_of: Optional[str] = Form(None),
+        x_tenant_id: Optional[str] = Header(None),
+    ):
+        tenant = tenant_of(x_tenant_id)
+        pr = pr_service.get(tenant, pr_id)
+        if pr is None:
+            raise HTTPException(404, "payment request not found")
+        if len(files) > MAX_FILES:
+            raise HTTPException(413, f"at most {MAX_FILES} files per upload")
+        blobs = []
+        for f in files:
+            data = await f.read(10 * 1024 * 1024 + 1)
+            blobs.append((f.filename or "file", data))
+        tx_hint = revision_of or pr.transaction_id
+        if revision_of and not store.list_runs(tenant, revision_of):
+            raise HTTPException(404, "transaction to revise not found")
+        pre_meta = ctx_builder.inspect_payment_request_context(tenant, pr)
+        job = process_batch(
+            store,
+            engine,
+            tenant,
+            blobs,
+            transaction_id=tx_hint,
+            revision_of=revision_of,
+            payment_request=pr.model_dump(mode="json"),
+            server_context_meta=pre_meta.model_dump(mode="json"),
+        )
+        if job["status"] != "done":
+            return JSONResponse({"detail": job.get("error") or "upload failed", "job": job}, status_code=422)
+        st = store.load(job["run_id"], tenant)
+        run_ctx = (st.get("context") or st.get("payload")) if st else None
+        docs_hash = compute_documents_hash(run_ctx)
+        updated_pr = pr_service.link_batch(
+            tenant,
+            pr_id,
+            job_id=job["job_id"],
+            run_id=job.get("run_id"),
+            transaction_id=job.get("transaction_id"),
+            documents_hash=docs_hash,
+        )
+        meta = ctx_builder.inspect_payment_request_context(tenant, updated_pr, run_context=run_ctx)
+        return {
+            "payment_request": updated_pr.model_dump(mode="json"),
+            "server_context": _redact(meta.model_dump(mode="json")),
+            "v2_readiness_status": meta.v2_readiness_status,
+            "job": job,
+            "run": summary(st) if st else None,
+        }
 
     @app.get("/api/runs/{run_id}")
     def run_detail(run_id: str, x_tenant_id: Optional[str] = Header(None)):

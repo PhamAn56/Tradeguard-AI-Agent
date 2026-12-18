@@ -9,7 +9,7 @@ from __future__ import annotations
 import hashlib
 import uuid
 from pathlib import Path
-from typing import Optional
+from typing import Any, Optional
 
 from app.agents.orchestrator.graph import Engine
 from app.repositories.store import RunStore, now
@@ -23,7 +23,9 @@ MAX_FILES = 12
 
 def process_batch(store: RunStore, engine: Engine, tenant_id: str, files: list[tuple[str, bytes]],
                   transaction_id: Optional[str] = None, revision_of: Optional[str] = None,
-                  master_dir: Optional[Path] = None) -> dict:
+                  master_dir: Optional[Path] = None,
+                  payment_request: Optional[dict[str, Any]] = None,
+                  server_context_meta: Optional[dict[str, Any]] = None) -> dict:
     if not files:
         raise ValueError("no files")
     if len(files) > MAX_FILES:
@@ -72,6 +74,10 @@ def process_batch(store: RunStore, engine: Engine, tenant_id: str, files: list[t
         store.save_job(job)
         return job
 
+    if payment_request is not None:
+        ctx["_payment_request"] = payment_request
+    if server_context_meta is not None:
+        ctx["_server_context"] = server_context_meta
     store.put_registry(tenant_id, ctx["transaction_id"], registry)
     st = engine.run(ctx)
     job.update(status="done" if st["status"] not in ("failed", "rejected") else "failed",

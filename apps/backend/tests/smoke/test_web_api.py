@@ -9,8 +9,13 @@ fastapi = pytest.importorskip("fastapi")
 from fastapi.testclient import TestClient  # noqa: E402
 
 from app.api.v1.endpoints.web import create_app  # noqa: E402
+from app.domain.trust_boundary import strip_server_fields_for_client  # noqa: E402
 
 FIX = Path(__file__).resolve().parents[4] / "datasets" / "synthetic"
+
+
+def _client_fixture(name: str) -> dict:
+    return strip_server_fields_for_client(json.loads((FIX / name).read_text(encoding="utf-8")))
 
 
 @pytest.fixture
@@ -19,7 +24,7 @@ def client(tmp_path):
 
 
 def upload(client, name, **params):
-    data = (FIX / name).read_bytes()
+    data = json.dumps(_client_fixture(name)).encode("utf-8")
     return client.post("/api/runs", files={"file": (name, data, "application/json")}, params=params)
 
 
@@ -73,7 +78,7 @@ def test_approve_clean(client):
 
 
 def test_needs_review_requires_ack_and_note(client):
-    p = json.loads((FIX / "case1_clean.json").read_text())
+    p = _client_fixture("case1_clean.json")
     p["transaction_id"] = "TX-REVIEW"
     p["bill_of_lading"]["is_draft"] = True
     rid = client.post("/api/runs/json", json=p).json()["run_id"]
@@ -89,7 +94,7 @@ def test_needs_review_requires_ack_and_note(client):
 
 
 def test_checklist_must_be_done_before_approval(client):
-    p = json.loads((FIX / "case1_clean.json").read_text())
+    p = _client_fixture("case1_clean.json")
     p["transaction_id"] = "TX-NAME"
     p["payment_instruction"]["beneficiary_name"]["value"] = "An Phu Garments"  # similar, not identical
     rid = client.post("/api/runs/json", json=p).json()["run_id"]
@@ -155,7 +160,7 @@ def test_document_mismatch_draft_goes_to_supplier_and_forwarder(client):
 
 
 def test_waive_major_requires_note(client):
-    p = json.loads((FIX / "case1_clean.json").read_text())
+    p = _client_fixture("case1_clean.json")
     p["transaction_id"] = "TX-W"
     p["bill_of_lading"]["packages"]["value"] = 119
     rid = client.post("/api/runs/json", json=p).json()["run_id"]
