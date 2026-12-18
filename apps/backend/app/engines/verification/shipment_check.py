@@ -9,6 +9,7 @@ from app.engines.normalize import dec_str, convert_qty, name_similarity, norm_co
 from app.schemas.transaction import DocType, Finding, Severity, Sourced, TransactionContext
 from app.engines.base import Emitter
 from app.engines.matching.document_check import line_key, match_line
+from app.engines import subjects
 
 
 def shipment_check(ctx: TransactionContext) -> list[Finding]:
@@ -18,9 +19,7 @@ def shipment_check(ctx: TransactionContext) -> list[Finding]:
 
     # SHP-010 required documents -------------------------------------------
     present = {d.doc_type for d in ctx.all_docs()}
-    required = list(dict.fromkeys(cfg.required_documents))
-    if cfg.co_required and DocType.CERT_OF_ORIGIN not in required:
-        required.append(DocType.CERT_OF_ORIGIN)
+    required = subjects.required_documents(cfg)
     for dt in required:
         if dt in present:
             e.ok("SHP-010", f"{dt.value} present", subject=dt.value)
@@ -122,7 +121,7 @@ def shipment_check(ctx: TransactionContext) -> list[Finding]:
                 inv_qty[k] += il.qty.value * f
             inv_lines_by_key = {line_key(il): il for il in inv.lines}
             for idx, pll in enumerate(pl.lines, start=1):
-                subj = f"PL line {idx} ({pll.sku or pll.line_id or '?'})"
+                subj = subjects.packing_line(idx, pll)
                 il, status = match_line(pll, list(inv_lines_by_key.values()))
                 if status != "ok":
                     e.abstain("SHP-006", "PL item could not be matched to one invoice line", subject=subj,

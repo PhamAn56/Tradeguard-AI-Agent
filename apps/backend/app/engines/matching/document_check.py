@@ -13,10 +13,8 @@ from typing import Optional
 from app.engines.normalize import dec_str, convert_qty, money, norm_code, within_pct
 from app.schemas.transaction import Evidence, Finding, LineItem, Severity, Sourced, TransactionContext
 from app.engines.base import Emitter
-
-
-def line_key(line: LineItem) -> str:
-    return norm_code(line.line_id) or norm_code(line.sku) or "?"
+from app.engines import subjects
+from app.engines.subjects import line_key  # noqa: F401  (re-exported for existing imports)
 
 
 def match_line(inv: LineItem, po_lines: list[LineItem]) -> tuple[Optional[LineItem], str]:
@@ -126,7 +124,7 @@ def document_check(ctx: TransactionContext) -> list[Finding]:
     line_sum = Decimal(0)
 
     for idx, il in enumerate(inv.lines, start=1):
-        subj = f"inv line {idx} ({il.sku or il.line_id or '?'})"
+        subj = subjects.invoice_line(idx, il)
         p, status = match_line(il, po.lines)
         if status == "none":
             e.fail("DOC-020", "Invoice line not found on approved PO", subject=subj,
@@ -189,7 +187,7 @@ def document_check(ctx: TransactionContext) -> list[Finding]:
 
     # DOC-021 qty per PO line (after summing split invoice lines)
     for pk, p in po_by_key.items():
-        subj = f"PO line {pk} ({p.sku or '?'})"
+        subj = subjects.po_line(pk, p)
         if pk in qty_blocked:
             e.abstain("DOC-021", "Invoiced qty for this PO line could not be quantified", subject=subj,
                       reason_code="missing_field")
