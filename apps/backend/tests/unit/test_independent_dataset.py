@@ -1,0 +1,76 @@
+"""S4-07 Unit Tests: Independent Dataset Contract, Leakage/Tampering Validation & Ablation Interface."""
+
+from __future__ import annotations
+
+import json
+
+import pytest
+
+from app.core.paths import REPO_ROOT
+from app.evaluation.ablation_interface import BenchmarkVariant, ExecutionMode, VariantCaseResult
+from app.evaluation.independent_dataset import (
+    DatasetStatus,
+    REQUIRED_SCENARIO_TYPES,
+    load_jsonl_cases,
+    strip_ground_truth_for_runtime,
+    validate_dataset,
+    write_candidate_dataset,
+)
+
+
+def test_v2_candidate_dataset_validates_and_is_not_prematurely_locked():
+    d = REPO_ROOT / "datasets" / "evaluation" / "v2_candidate"
+    res = validate_dataset(d)
+    assert res["ok"] is True, res["errors"]
+    assert res["status"] == DatasetStatus.CANDIDATE.value
+    assert res["total_cases"] >= 20
+    assert res["dev_cases"] >= 10 and res["holdout_cases"] >= 10
+    assert REQUIRED_SCENARIO_TYPES <= set(res["covered_scenarios"])
+
+    # V1 102-case baseline remains untouched (68 dev + 34 holdout)
+    v1_manifest = json.loads((REPO_ROOT / "datasets" / "evaluation" / "v1" / "MANIFEST.json").read_text(encoding="utf-8"))
+    assert v1_manifest["dev"]["cases"] + v1_manifest["holdout"]["cases"] == 102
+
+
+def test_strip_ground_truth_never_leaks_expected_fields():
+    d = REPO_ROOT / "datasets" / "evaluation" / "v2_candidate"
+    cases, errs = load_jsonl_cases(d / "holdout_candidate.jsonl")
+    assert not errs and cases
+    runtime = strip_ground_truth_for_runtime(cases[0])
+    assert set(runtime.keys()) == {"case_id", "document_inputs", "email_inputs", "server_master_data"}
+    assert not any(k.startswith("expected_") for k in runtime)
+
+
+def test_validator_detects_duplicate_id_leakage_and_tampering(tmp_path):
+    write_candidate_dataset(tmp_path)
+    assert validate_dataset(tmp_path)["ok"] is True
+
+    # 1. Tamper holdout without updating MANIFEST -> checksum mismatch detected
+    hpath = tmp_path / "holdout_candidate.jsonl"
+    orig = hpath.read_text(encoding="utf-8")
+    hpath.write_text(orig + "\n", encoding="utf-8")
+    res_tamper = validate_dataset(tmp_path)
+    assert res_tamper["ok"] is False
+    assert any("checksum mismatch" in e for e in res_tamper["errors"])
+
+    # 2. Inject dev case into holdout -> duplicate ID + content leakage detected
+    dev_first = (tmp_path / "dev_candidate.jsonl").read_text(encoding="utf-8").splitlines()[0]
+    leaked = json.loads(dev_first)
+    leaked["split"] = "holdout"
+    hpath.write_text(orig + json.dumps(leaked) + "\n", encoding="utf-8")
+    res_leak = validate_dataset(tmp_path)
+    assert res_leak["ok"] is False
+    assert any("duplicate case_id" in e for e in res_leak["errors"])
+    assert any("content leakage" in e for e in res_leak["errors"])
+
+
+def test_ablation_interface_forbids_misrepresenting_v175_as_live_llm():
+    with pytest.raises(ValueError, match="cannot be labelled as live_llm"):
+        VariantCaseResult(
+            case_id="IND-HLD-001",
+            variant=BenchmarkVariant.V1_75,
+            execution_mode=ExecutionMode.LIVE_LLM,
+            predicted_gate="READY",
+            expected_gate="READY",
+            gate_correct=True,
+        )

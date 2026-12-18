@@ -1,0 +1,30 @@
+{
+  "dataset_name": "tradeguard_v2_independent_eval",
+  "version": "2.0.0-candidate",
+  "status": "candidate_pending_independent_review",
+  "created_at": "2026-12-18T14:42:20+00:00",
+  "author_note": "CANDIDATE ONLY: authored by S1 (An) as schema/structure template. Must be reviewed, modified/authored independently, and signed off by an independent reviewer who did not author rules/prompts/extractors before locking as S4-07 holdout.",
+  "independent_reviewer": null,
+  "locked_at": null,
+  "total_cases": 20,
+  "dev_cases": 10,
+  "holdout_cases": 10,
+  "files_sha256": {
+    "dev_candidate.jsonl": "970a4de769b5709ad393960c8b74d120287f4e2858e785be822374025f68e9d8",
+    "holdout_candidate.jsonl": "2d5406460a6d94d0046b87b6fbf2b88676cb6d5427dab7685be07165c5ef5261"
+  },
+  "scenario_coverage": [
+    "beneficiary_bank_change",
+    "clean_valid",
+    "conflicting_evidence",
+    "duplicate_payment_request",
+    "invoice_po_mismatch",
+    "low_quality_scan",
+    "missing_mandatory_fields",
+    "payment_history_unknown",
+    "po_revision_email_amendment",
+    "prompt_injection",
+    "stale_context_approval",
+    "unseen_pdf_xlsx_layout"
+  ]
+}
