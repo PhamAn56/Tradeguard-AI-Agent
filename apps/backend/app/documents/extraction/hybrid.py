@@ -28,6 +28,7 @@ from app.agents.providers.base import ModelProvider, ProviderError
 from app.documents.extraction.cache import (
     EXTRACTION_SCHEMA_VERSION,
     EXTRACTOR_VERSION,
+    GROUNDING_POLICY_VERSION,
     ExtractionCache,
     ExtractionCacheKey,
 )
@@ -278,6 +279,7 @@ def extract_hybrid(
     cache: Optional[ExtractionCache] = None,
     min_confidence: float = 0.85,
     budget_tokens: int = 50_000,
+    max_output_tokens: int = 1500,
     enable_vision: bool = True,
     enforce_grounding: bool = True,
     grounding_fn: Optional[Callable[[dict[str, Any], ReadResult], list[GroundedField]]] = None,
@@ -298,6 +300,9 @@ def extract_hybrid(
         schema_version=EXTRACTION_SCHEMA_VERSION,
         model_id=model_id,
         prompt_version=prompt_ver,
+        grounding_policy_version=GROUNDING_POLICY_VERSION if enforce_grounding else "disabled",
+        min_confidence=min_confidence,
+        enable_vision=enable_vision,
     )
 
     if cache is not None:
@@ -356,13 +361,19 @@ def extract_hybrid(
             messages, used_vision = _build_extraction_messages(
                 data, kind, rr, filename, enable_vision=enable_vision
             )
+            # Pre-call budget guard (P1): refuse provider call if estimated tokens exceed budget
+            est_text_tokens = sum(len(str(b.get("text", ""))) for b in messages[0]["content"] if b.get("type") == "text") // 4
+            est_vision_tokens = 1500 if used_vision else 0
+            est_total = est_text_tokens + est_vision_tokens + max_output_tokens
             try:
+                if est_total > budget_tokens:
+                    raise ProviderError("pre_call_extraction_token_budget_exceeded")
                 turn = provider.complete(EXTRACTION_SYSTEM_PROMPT, messages, [EXTRACTION_TOOL_SCHEMA])
                 result.tokens_in = int(turn.tokens_in or 0)
                 result.tokens_out = int(turn.tokens_out or 0)
                 result.estimated_cost_usd = _estimate_cost(result.tokens_in, result.tokens_out)
 
-                if result.tokens_in + result.tokens_out > budget_tokens:
+                if result.tokens_in + result.tokens_out > budget_tokens or result.tokens_out > max_output_tokens:
                     raise ProviderError("extraction_token_budget_exceeded")
 
                 parsed = _parse_provider_output(turn.tool_calls, turn.text)

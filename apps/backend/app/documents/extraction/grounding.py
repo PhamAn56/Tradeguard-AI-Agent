@@ -37,6 +37,7 @@ PRIORITY_FIELDS: tuple[str, ...] = (
     "invoice_number",
     "invoice_ref",
     "po_number",
+    "bl_number",
 )
 
 CRITICAL_FINANCIAL_FIELDS: frozenset[str] = frozenset(
@@ -54,6 +55,7 @@ _ACCOUNT_CTX_RE = re.compile(r"\b(account|acct|a/c|iban|beneficiary|bank|remit|t
 _SWIFT_CTX_RE = re.compile(r"\b(swift|bic|bank)\b", re.I)
 _INVOICE_CTX_RE = re.compile(r"\b(invoice|inv|bill)\b", re.I)
 _PO_CTX_RE = re.compile(r"\b(po|p\.o\.|purchase\s+order)\b", re.I)
+_BL_CTX_RE = re.compile(r"\b(b/l|bl|bill\s+of\s+lading)\b", re.I)
 _NUMBER_TOKEN_RE = re.compile(r"(?<![A-Za-z0-9])(\d[\d,\s]*(?:\.\d+)?)(?![A-Za-z0-9])")
 
 
@@ -163,6 +165,13 @@ def _match_field_on_lines(name: str, value: Any, lines: list[Line]) -> Optional[
         target = _alnum_upper(val_str)
         for ln in lines:
             if _PO_CTX_RE.search(ln.text) and target in _alnum_upper(ln.text):
+                return ln
+        return None
+
+    if name == "bl_number":
+        target = _alnum_upper(val_str)
+        for ln in lines:
+            if _BL_CTX_RE.search(ln.text) and target in _alnum_upper(ln.text):
                 return ln
         return None
 
@@ -312,22 +321,35 @@ def verify_extracted_document(
         )
         results.append(gf)
 
-    # Verify line-item qty and unit_price
+    # Verify line-item qty, unit_price, and amount strictly against matching SKU/row lines
     for idx, line_item in enumerate(extracted.get("lines") or [], start=1):
         if not isinstance(line_item, dict):
             continue
-        for sub_field in ("qty", "unit_price"):
+        sku = str(line_item.get("sku") or "").strip()
+        desc = str(line_item.get("description") or "").strip()
+        for sub_field in ("qty", "unit_price", "amount"):
             entry = line_item.get(sub_field)
             if not isinstance(entry, dict) or entry.get("value") is None:
                 continue
             src = entry.get("source") if isinstance(entry.get("source"), dict) else {}
+            claimed_page = src.get("page")
+            row_lines = [
+                ln for ln in raw_read.lines
+                if (claimed_page is None or ln.page == int(claimed_page))
+                and (
+                    (sku and sku.lower() in ln.text.lower())
+                    or (not sku and desc and desc.lower()[:12] in ln.text.lower())
+                    or (not sku and not desc)
+                )
+            ]
+            row_read = ReadResult(kind=raw_read.kind, pages=raw_read.pages, lines=row_lines)
             gf = verify_field(
-                name=sub_field,
+                name="unit_price" if sub_field == "amount" else sub_field,
                 value=entry.get("value"),
-                raw_read=raw_read,
+                raw_read=row_read,
                 doc_id=did,
                 doc_version=doc_version,
-                claimed_page=src.get("page"),
+                claimed_page=claimed_page,
                 claimed_doc_id=src.get("doc_id"),
                 claimed_doc_version=src.get("doc_version"),
                 confidence=entry.get("confidence"),
@@ -343,9 +365,32 @@ def enforce_grounding_on_extracted(
     extracted: dict[str, Any],
     grounded_fields: list[GroundedField],
 ) -> dict[str, Any]:
-    """Attach grounding flags and quarantine ungrounded critical values (never PASS/READY)."""
+    """Attach grounding flags and quarantine ungrounded top-level AND line-item values."""
     fields = extracted.get("fields") or {}
+    lines = extracted.get("lines") or []
+    line_key_re = re.compile(r"^lines\[(\d+)\]\.(qty|unit_price|amount)$")
+
     for gf in grounded_fields:
+        m = line_key_re.match(gf.name)
+        if m:
+            idx = int(m.group(1)) - 1
+            sub_field = m.group(2)
+            if 0 <= idx < len(lines) and isinstance(lines[idx], dict) and isinstance(lines[idx].get(sub_field), dict):
+                entry = dict(lines[idx][sub_field])
+                entry["grounded"] = gf.grounded
+                entry["abstained"] = gf.abstained
+                if gf.grounded:
+                    src = dict(entry.get("source") or {})
+                    src["page"] = gf.page
+                    src["snippet"] = gf.source_text
+                    entry["source"] = src
+                else:
+                    entry["ungrounded_candidate"] = entry.get("value")
+                    entry["value"] = None
+                    entry["confidence"] = 0.0
+                lines[idx][sub_field] = entry
+            continue
+
         if gf.name not in fields or not isinstance(fields[gf.name], dict):
             continue
         entry = dict(fields[gf.name])
@@ -363,6 +408,7 @@ def enforce_grounding_on_extracted(
             entry["confidence"] = 0.0
         fields[gf.name] = entry
     extracted["fields"] = fields
+    extracted["lines"] = lines
     return extracted
 
 

@@ -19,6 +19,7 @@ from typing import Any, Optional
 
 EXTRACTOR_VERSION = "2.0.0"
 EXTRACTION_SCHEMA_VERSION = "2.0.0"
+GROUNDING_POLICY_VERSION = "1.0.0"
 
 
 @dataclass(frozen=True)
@@ -29,6 +30,9 @@ class ExtractionCacheKey:
     schema_version: str = EXTRACTION_SCHEMA_VERSION
     model_id: str = "deterministic"
     prompt_version: str = "none"
+    grounding_policy_version: str = GROUNDING_POLICY_VERSION
+    min_confidence: float = 0.85
+    enable_vision: bool = True
 
     def digest(self) -> str:
         payload = json.dumps(
@@ -39,6 +43,9 @@ class ExtractionCacheKey:
                 self.schema_version,
                 self.model_id,
                 self.prompt_version,
+                self.grounding_policy_version,
+                round(float(self.min_confidence), 3),
+                bool(self.enable_vision),
             ],
             separators=(",", ":"),
         ).encode("utf-8")

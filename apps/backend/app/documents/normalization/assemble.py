@@ -83,8 +83,16 @@ def _doc_body(ex: dict, key: str, doc_id: str, version: int, tenant: str) -> dic
         body["lines"] = [{kk: _src(vv, doc_id, version) for kk, vv in l.items()} for l in ex.get("lines", [])]
     if key == "bill_of_lading":
         body["is_draft"] = bool(ex.get("is_draft"))
-    if key == "payment_instruction" and body.get("sender_email"):
-        body["channel"] = "email"
+    if key == "payment_instruction":
+        se = body.get("sender_email")
+        if isinstance(se, dict):
+            se = se.get("value")
+            if se is None:
+                body.pop("sender_email", None)
+            else:
+                body["sender_email"] = str(se)
+        if body.get("sender_email"):
+            body["channel"] = "email"
     return body
 
 

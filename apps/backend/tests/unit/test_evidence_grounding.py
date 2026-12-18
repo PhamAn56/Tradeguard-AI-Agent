@@ -211,3 +211,194 @@ def test_skill001_registered_and_inspect_tool_masks_accounts():
     assert out["found"] is True and out["untrusted"] is True
     assert "19035566778899" not in json.dumps(out)
     assert out["fields"]["account_number"]["value"].endswith("8899")
+
+
+def test_line_item_grounding_sku_isolation_and_quarantine():
+    rr = ReadResult(
+        kind="pdf_text",
+        pages=1,
+        lines=[
+            Line(text="1 | TS-100 | Cotton T-shirt | 2000 | PCS | 3.20 | 6400.00", page=1, conf=1.0),
+            Line(text="2 | PL-220 | Pique polo | 1200 | PCS | 5.75 | 6900.00", page=1, conf=1.0),
+        ],
+    )
+    ex = {
+        "sha256": "line123",
+        "fields": {},
+        "lines": [
+            {
+                "line_id": "1",
+                "sku": "TS-100",
+                "qty": {"value": "2000", "source": {"page": 1}},
+                # Value 5.75 belongs to PL-220, NOT TS-100 -> must NOT ground TS-100
+                "unit_price": {"value": "5.75", "source": {"page": 1}},
+                "amount": {"value": "6400.00", "source": {"page": 1}},
+            },
+            {
+                "line_id": "2",
+                "sku": "PL-220",
+                "qty": {"value": "1200", "source": {"page": 1}},
+                "unit_price": {"value": "5.75", "source": {"page": 1}},
+                "amount": {"value": "6900.00", "source": {"page": 1}},
+            },
+        ],
+    }
+    gfs = verify_extracted_document(ex, rr, doc_id="doc-inv-lines", doc_version=1)
+    by_name = {g.name: g for g in gfs}
+    assert by_name["lines[1].qty"].grounded is True
+    assert by_name["lines[1].unit_price"].grounded is False and by_name["lines[1].unit_price"].abstained is True
+    assert by_name["lines[2].unit_price"].grounded is True
+
+    enforce_grounding_on_extracted(ex, gfs)
+    # Ungrounded line-item unit_price MUST be quarantined (value=None)
+    assert ex["lines"][0]["unit_price"]["value"] is None
+    assert ex["lines"][0]["unit_price"]["abstained"] is True
+    assert ex["lines"][0]["unit_price"]["ungrounded_candidate"] == "5.75"
+    # Grounded line-item values preserved
+    assert ex["lines"][0]["qty"]["value"] == "2000" and ex["lines"][0]["qty"]["grounded"] is True
+    assert ex["lines"][1]["unit_price"]["value"] == "5.75" and ex["lines"][1]["unit_price"]["grounded"] is True
+
+
+def test_e2e_pr_documents_uses_hybrid_and_preserves_grounding_metadata(tmp_path):
+    import pytest
+
+    pytest.importorskip("fastapi")
+    from fastapi.testclient import TestClient
+
+    import make_fixtures
+    from app.api.v1.endpoints.web import create_app
+    from app.documents.parsers.synthetic_render import render_pdf
+
+    app = create_app(str(tmp_path / "e2e_hybrid.sqlite"))
+    client = TestClient(app)
+
+    pr_resp = client.post(
+        "/api/payment-requests",
+        json={
+            "supplier_id": "SUP-VN-ANPHU",
+            "invoice_ref": "INV-APG-2611",
+            "amount": "18850.00",
+            "currency": "USD",
+            "due_basis": "against_copy_bl",
+        },
+    )
+    pr_id = pr_resp.json()["payment_request"]["id"]
+
+    ctx = make_fixtures._fix_versions(make_fixtures.clean_case())
+    files = [
+        ("files", (f"{key}.pdf", render_pdf(key, ctx[key], ctx), "application/pdf"))
+        for key in ("po", "invoice", "packing_list", "bill_of_lading", "payment_instruction")
+    ]
+    up = client.post(f"/api/payment-requests/{pr_id}/documents", files=files)
+    assert up.status_code == 200, up.text
+    out = up.json()
+
+    # Hybrid telemetry recorded on job and run payload
+    telemetry = out["job"]["extraction_telemetry"]
+    assert len(telemetry) == 5
+    assert all(t["grounded_count"] > 0 for t in telemetry)
+
+    # Grounding metadata survives assemble -> TransactionContext -> RunStore -> inspect_document_extraction
+    stored = app.state.engine.store.load(out["run"]["run_id"], "t-harbourline")
+    assert stored["context"]["invoice"]["total"]["grounded"] is True
+    assert stored["context"]["invoice"]["total"]["abstained"] is False
+
+    ws = CaseWorkspace(state=stored)
+    inspected = TOOLS.execute(
+        "inspect_document_extraction", {"doc_type": "invoice"}, {"inspect_document_extraction"}, ws
+    )
+    assert inspected.ok is True
+    assert inspected.output["fields"]["total"]["grounded"] is True
+    assert inspected.output["fields"]["total"]["abstained"] is False
+
+
+def test_ungrounded_critical_field_cannot_produce_ready_e2e(tmp_path):
+    import pytest
+
+    pytest.importorskip("fastapi")
+    from fastapi.testclient import TestClient
+
+    import make_fixtures
+    from app.api.v1.endpoints.web import create_app
+    from app.documents.parsers.synthetic_render import render_pdf
+
+    app = create_app(str(tmp_path / "e2e_ungrounded.sqlite"))
+    # Mock provider hallucinates an account number NOT present in the uploaded PI PDF
+    app.state.extraction_provider = FixedProvider(
+        {
+            "doc_type": "PAYMENT_INSTRUCTION",
+            "classification_confidence": 0.95,
+            "fields": {
+                "beneficiary_name": {"value": "AN PHU GARMENT COMPANY LIMITED", "page": 1, "confidence": 0.95},
+                "account_number": {"value": "0071001234567", "page": 1, "confidence": 0.99},  # NOT in PDF!
+                "swift": {"value": "BFTVVNVX", "page": 1, "confidence": 0.99},
+                "amount": {"value": "13195.00", "page": 1, "confidence": 0.95},
+                "currency": {"value": "USD", "page": 1, "confidence": 0.95},
+            },
+        }
+    )
+    client = TestClient(app)
+
+    pr_id = client.post(
+        "/api/payment-requests",
+        json={
+            "supplier_id": "SUP-VN-ANPHU",
+            "invoice_ref": "INV-APG-2611",
+            "amount": "13195.00",
+            "currency": "USD",
+            "due_basis": "against_copy_bl",
+        },
+    ).json()["payment_request"]["id"]
+
+    ctx = make_fixtures._fix_versions(make_fixtures.clean_case())
+    # PI PDF has NO account number text at all; LLM hallucinated master account -> must be quarantined!
+    pi_missing_acct_pdf = _simple_pdf([
+        "PAYMENT INSTRUCTION",
+        "Invoice Ref: INV-APG-2611",
+        "Beneficiary: AN PHU GARMENT COMPANY LIMITED",
+        "SWIFT: BFTVVNVX",
+        "Currency: USD",
+        "Amount: 13,195.00",
+    ])
+    files = [
+        ("files", (f"{key}.pdf", render_pdf(key, ctx[key], ctx), "application/pdf"))
+        for key in ("po", "invoice", "packing_list", "bill_of_lading")
+    ] + [("files", ("payment_instruction.pdf", pi_missing_acct_pdf, "application/pdf"))]
+
+    up = client.post(f"/api/payment-requests/{pr_id}/documents", files=files)
+    assert up.status_code == 200, up.text
+    out = up.json()
+    assert out["run"]["decision"] != "ready_for_approval"
+    assert out["v2_readiness_status"] == "NOT_ASSESSED"
+
+
+def test_pre_call_budget_guard_and_blank_scan_vlm_abstains():
+    pdf = _simple_pdf(["COMMERCIAL INVOICE", "Invoice No: INV-BUDGET-1", "Unlabelled total"])
+    called = []
+
+    class CountingProvider:
+        name = "mock"
+        model = "mock-haiku"
+
+        def complete(self, s, m, t):
+            called.append(1)
+            return ModelTurn(text="{}")
+
+    res = extract_hybrid(pdf, "inv.pdf", tenant_id="t-harbourline", provider=CountingProvider(), budget_tokens=100)
+    assert len(called) == 0  # Pre-call budget guard blocked provider call
+    assert res.source_mode == "fallback_failed"
+    assert res.needs_human_review is True
+
+    # Blank scan with no independent text: VLM assertion MUST abstain (never grounded)
+    blank_pdf = _simple_pdf([""])
+    vlm = FixedProvider(
+        {
+            "doc_type": "PAYMENT_INSTRUCTION",
+            "classification_confidence": 0.95,
+            "fields": {"account_number": {"value": "0071001234567", "page": 1, "confidence": 0.98}},
+        }
+    )
+    res_blank = extract_hybrid(blank_pdf, "scan.pdf", tenant_id="t-harbourline", provider=vlm)
+    assert res_blank.needs_human_review is True
+    assert res_blank.extracted["fields"]["account_number"]["value"] is None
+    assert res_blank.extracted["fields"]["account_number"]["abstained"] is True

@@ -23,6 +23,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import ValidationError
 
 from app.agents.orchestrator.graph import Engine, default_registry
+from app.documents.extraction.cache import ExtractionCache
 from app.domain.context_builder import ServerContextBuilder, compute_documents_hash
 from app.domain.payment_request import IdempotencyConflictError, PaymentRequestService
 from app.domain.trust_boundary import TrustedBoundaryError, validate_client_submission
@@ -69,8 +70,11 @@ def create_app(db_path: str = "tradeguard.sqlite", seed: bool = False) -> FastAP
     engine = Engine(store=store, registry=default_registry())
     pr_service = PaymentRequestService(store=store)
     ctx_builder = ServerContextBuilder(store=store)
+    extraction_cache = ExtractionCache()
     app.state.engine = engine
     app.state.pr_service = pr_service
+    app.state.extraction_cache = extraction_cache
+    app.state.extraction_provider = None
 
     def tenant_of(x_tenant_id: Optional[str]) -> str:
         return (x_tenant_id or DEFAULT_TENANT).strip()
@@ -288,6 +292,9 @@ def create_app(db_path: str = "tradeguard.sqlite", seed: bool = False) -> FastAP
             revision_of=revision_of,
             payment_request=pr.model_dump(mode="json"),
             server_context_meta=pre_meta.model_dump(mode="json"),
+            use_hybrid=True,
+            provider=getattr(app.state, "extraction_provider", None),
+            extraction_cache=extraction_cache,
         )
         if job["status"] != "done":
             return JSONResponse({"detail": job.get("error") or "upload failed", "job": job}, status_code=422)
