@@ -61,10 +61,11 @@ tradeguard-ai/
 
 | Scope | Owner | Architectural Ownership |
 | :--- | :--- | :--- |
-| **S1** | Hợp | Data, document processing, trusted data, extraction, `SKILL-001` & `SKILL-003` |
+| **S1** | An | Data, document processing, trusted data, extraction, `SKILL-001` & `SKILL-003` |
 | **S2** | Hiệp | Harness, permissions, approval, review UI, API & infrastructure |
 | **S3** | Thành | Agent runtime, Skills (`SKILL-007/008/011`), Experience Memory & V1.75 baseline |
-| **S4** | An | Business rules, Obligation Ledger, Policy Gate, engines & evaluation |
+| **S4 (Rules & Ledger)** | Hợp | Business rules, Obligation Ledger, Policy Gate & deterministic engines (`S4-01..S4-06`) |
+| **S4 (Eval & Safety)** | An | Independent evaluation dataset, Ablation benchmark & Regression/Safety suite (`S4-07..S4-09`, `K04`) |
 | **S5** | Trân | Business and competition documentation |
 
 See [docs/architecture/module-ownership.md](docs/architecture/module-ownership.md) and [docs/decisions/ADR-001-agent-v2-repository-structure.md](docs/decisions/ADR-001-agent-v2-repository-structure.md) for details.

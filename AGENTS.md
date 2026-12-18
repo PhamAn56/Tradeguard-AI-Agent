@@ -19,10 +19,11 @@ This document defines the architecture constraints, module boundaries, scope own
 
 | Scope | Owner | Primary Directories |
 | :--- | :--- | :--- |
-| **S1** | Hợp | `apps/backend/app/documents/`, `apps/backend/app/domain/`, `apps/backend/app/skills/document_understanding/`, `apps/backend/app/skills/po_reconstruction/`, `datasets/` |
+| **S1** | An | `apps/backend/app/documents/`, `apps/backend/app/domain/`, `apps/backend/app/skills/document_understanding/`, `apps/backend/app/skills/po_reconstruction/`, `datasets/` |
 | **S2** | Hiệp | `apps/backend/app/harness/`, `apps/backend/app/api/`, `apps/backend/app/core/`, `apps/backend/app/services/`, `apps/frontend/`, `infrastructure/`, `.github/workflows/` |
 | **S3** | Thành | `apps/backend/app/agents/{runtime,providers,prompts}/`, `apps/backend/app/skills/{registry,beneficiary_investigation,exception_resolution,evidence_explanation}/`, `apps/backend/app/tools/registry/`, `apps/backend/app/memory/`, `apps/backend/app/integrations/`, `evaluation/baselines/v1_75_rule_scheduler/` |
-| **S4** | An | `apps/backend/app/engines/`, `apps/backend/app/policies/`, `apps/backend/app/evaluation/`, `evaluation/` |
+| **S4 (Rules & Ledger)** | Hợp | `apps/backend/app/engines/`, `apps/backend/app/policies/` |
+| **S4 (Eval & Safety)** | An | `apps/backend/app/evaluation/`, `evaluation/`, `apps/backend/tests/` |
 | **S5** | Trân | `docs/business/`, `docs/competition/` |
 
 Detailed cross-scope ownership and reviewer rules: [docs/architecture/module-ownership.md](docs/architecture/module-ownership.md).
