@@ -33,11 +33,28 @@ def obligation_of(rule_id: str) -> str:
     return "OBL-PR"
 
 
+def _pending_v2_obligations(state: dict) -> list[str]:
+    """Return mandatory V2 obligations not yet assessed by S4 Policy Gate for a Payment Request run."""
+    payload = state.get("payload") or {}
+    if not isinstance(payload, dict):
+        return []
+    sc = payload.get("_server_context")
+    has_pr = "_payment_request" in payload
+    if isinstance(sc, dict) and sc.get("v2_readiness_status") == "NOT_ASSESSED":
+        return list(sc.get("pending_v2_obligations") or ["OBL-PR", "OBL-AMT"])
+    if has_pr:
+        return ["OBL-PR", "OBL-AMT"]
+    return []
+
+
 def gate_of(state: dict) -> str:
     d = state.get("decision") or {}
     if not d or not d.get("findings"):
         return "NOT_ASSESSED"  # BUG-07 family: no findings can never be READY
-    return V1_TO_GATE.get(d.get("status"), "NOT_ASSESSED")
+    gate = V1_TO_GATE.get(d.get("status"), "NOT_ASSESSED")
+    if gate == "READY" and _pending_v2_obligations(state):
+        return "NOT_ASSESSED"  # V1 ready_for_approval cannot bypass unassessed V2 Payment Request obligations
+    return gate
 
 
 def obligations_view(state: dict) -> dict[str, Any]:
@@ -46,6 +63,9 @@ def obligations_view(state: dict) -> dict[str, Any]:
     if not d.get("findings"):
         for o in obl.values():
             o["status"] = "PENDING"
+    for pending_obl in _pending_v2_obligations(state):
+        if pending_obl in obl:
+            obl[pending_obl]["status"] = "PENDING"
     for f in d.get("findings", []):
         if f["outcome"] == "pass" or f.get("severity") == "info":
             continue

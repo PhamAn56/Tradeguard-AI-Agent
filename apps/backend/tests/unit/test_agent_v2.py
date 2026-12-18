@@ -303,9 +303,11 @@ def test_evaluate_endpoint(monkeypatch):
     from fastapi.testclient import TestClient
 
     from app.api.v1.endpoints.web import create_app
+    from app.domain.trust_boundary import strip_server_fields_for_client
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     cl = TestClient(create_app(":memory:"))
-    run = cl.post("/api/runs/json", json=json.loads((FIX / "case3_beneficiary_change.json").read_text())).json()
+    payload = strip_server_fields_for_client(json.loads((FIX / "case3_beneficiary_change.json").read_text()))
+    run = cl.post("/api/runs/json", json=payload).json()
     r = cl.post(f"/api/runs/{run['run_id']}/evaluate", json={"variant": "v1_75"}).json()
     assert r["gate_after"] == "BLOCKED" and r["stop_reason"] == "WAITING_HUMAN"
     assert cl.get(f"/api/runs/{run['run_id']}").json()["agent"]["variant"] == "v1_75"

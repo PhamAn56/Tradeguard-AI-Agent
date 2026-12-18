@@ -175,6 +175,15 @@ def test_payment_request_passed_into_run_context_and_never_v2_ready_without_s4(a
     assert stored_run["payload"]["_payment_request"]["id"] == pr_id
     assert stored_run["payload"]["_server_context"]["payment_request_id"] == pr_id
 
+    # Verify S3 gate_bridge does NOT promote V1 ready_for_approval to V2 READY when V2 PR obligations are pending
+    from app.agents.runtime.gate_bridge import gate_of, obligations_view
+
+    assert gate_of(stored_run) == "NOT_ASSESSED"
+    obl_view = obligations_view(stored_run)
+    assert obl_view["gate"] == "NOT_ASSESSED"
+    assert obl_view["obligations"]["OBL-PR"]["status"] == "PENDING"
+    assert obl_view["obligations"]["OBL-AMT"]["status"] == "PENDING"
+
     # Payment history is still UNKNOWN -> flagged in alignment mismatches
     align = out["server_context"]["pr_alignment"]
     assert align["payment_history_status"] == "UNKNOWN"
