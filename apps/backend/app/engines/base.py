@@ -112,3 +112,15 @@ class Emitter:
             )
             return False
         return True
+
+
+class RuleTableEmitter(Emitter):
+    """Emitter for V2-only tools: rule metadata (``severity``, ``version``) comes from a table the tool
+    owns, so the V1 rule catalog (``engines/rules.py``) does not have to know the RULE-xxx ids."""
+
+    def __init__(self, check: str, cfg: CheckConfig, table: dict):
+        super().__init__(check, cfg)
+        self._table = table
+
+    def _rule(self, rule_id: str):
+        return self._table[rule_id]

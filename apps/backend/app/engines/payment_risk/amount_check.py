@@ -33,7 +33,7 @@ from decimal import Decimal
 from types import SimpleNamespace
 from typing import Optional
 
-from app.engines.base import Emitter
+from app.engines.base import RuleTableEmitter
 from app.engines.normalize import dec_str, money, norm_code
 from app.schemas.transaction import (
     Evidence, Finding, Outcome, PaidKind, PaymentRequest, Severity, TransactionContext,
@@ -52,9 +52,9 @@ PR_SUBJECT = "payment_request"
 PI_SUBJECT = "payment_instruction"
 
 
-class _AmountEmitter(Emitter):
-    def _rule(self, rule_id: str):
-        return _RULES[rule_id]
+class _AmountEmitter(RuleTableEmitter):
+    def __init__(self, cfg):
+        super().__init__("amount", cfg, _RULES)
 
 
 @dataclass(frozen=True)
@@ -352,7 +352,7 @@ def _rule_025(e: _AmountEmitter, ctx: TransactionContext) -> None:
 
 
 def amount_check(ctx: TransactionContext) -> list[Finding]:
-    e = _AmountEmitter("amount", ctx.config)
+    e = _AmountEmitter(ctx.config)
     _rule_035(e, ctx)
     _rule_024(e, ctx)
     _rule_025(e, ctx)

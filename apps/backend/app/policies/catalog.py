@@ -187,6 +187,7 @@ TOOL_OBLIGATIONS: dict[str, tuple[Obligation, ...]] = {
     "document_check": (Obligation.BASE, Obligation.COM),
     "shipment_check": (Obligation.SHP,),
     "payment_check": (Obligation.BEN, Obligation.AMT),
+    "beneficiary_check": (Obligation.BEN,),  # S4-06: RULE-020 / RULE-021 baseline and verifier integrity
     "amount_check": (Obligation.PR, Obligation.AMT),  # S4-04: RULE-035 / 024 / 025 / 036
 }
 
