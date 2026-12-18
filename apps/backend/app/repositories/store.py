@@ -61,6 +61,34 @@ CREATE TABLE IF NOT EXISTS checklist (
     run_id TEXT NOT NULL, idx INTEGER NOT NULL, done INTEGER NOT NULL, by_who TEXT, at TEXT NOT NULL,
     PRIMARY KEY (run_id, idx)
 );
+CREATE TABLE IF NOT EXISTS payment_requests (
+    pr_id TEXT PRIMARY KEY,
+    tenant_id TEXT NOT NULL,
+    idempotency_key TEXT,
+    transaction_id TEXT,
+    supplier_id TEXT NOT NULL,
+    invoice_ref TEXT NOT NULL,
+    amount TEXT NOT NULL,
+    currency TEXT NOT NULL,
+    due_basis TEXT NOT NULL,
+    detail_json TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_pr_tenant_idem ON payment_requests(tenant_id, idempotency_key);
+CREATE INDEX IF NOT EXISTS ix_pr_tenant_inv ON payment_requests(tenant_id, invoice_ref);
+CREATE TABLE IF NOT EXISTS payment_history (
+    tenant_id TEXT NOT NULL,
+    supplier_id TEXT NOT NULL,
+    invoice_ref TEXT NOT NULL,
+    currency TEXT NOT NULL,
+    status TEXT NOT NULL,
+    entries_json TEXT NOT NULL,
+    confirmed_by TEXT,
+    confirmed_at TEXT,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (tenant_id, supplier_id, invoice_ref, currency)
+);
 """
 
 
@@ -245,3 +273,107 @@ class RunStore:
     def checklist_state(self, run_id: str) -> dict[int, dict[str, Any]]:
         return {r["idx"]: {"done": bool(r["done"]), "by": r["by_who"], "at": r["at"]}
                 for r in self._all("SELECT * FROM checklist WHERE run_id=?", (run_id,))}
+
+    # ------------------------------------------------- payment requests (S1-03)
+    def save_payment_request(self, pr: dict[str, Any]) -> None:
+        ts = now()
+        with self._tx():
+            self._x(
+                """INSERT INTO payment_requests(
+                       pr_id, tenant_id, idempotency_key, transaction_id, supplier_id,
+                       invoice_ref, amount, currency, due_basis, detail_json, created_at, updated_at
+                   ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
+                   ON CONFLICT(pr_id) DO UPDATE SET
+                       transaction_id=excluded.transaction_id,
+                       detail_json=excluded.detail_json,
+                       updated_at=excluded.updated_at""",
+                (
+                    pr["id"],
+                    pr["tenant_id"],
+                    pr.get("idempotency_key"),
+                    pr.get("transaction_id"),
+                    pr["supplier_id"],
+                    pr["invoice_ref"],
+                    str(pr["amount"]),
+                    pr["currency"],
+                    pr["due_basis"],
+                    json.dumps(pr, default=str),
+                    str(pr["created_at"]),
+                    ts,
+                ),
+            )
+
+    def get_payment_request(self, tenant_id: str, pr_id: str) -> Optional[dict[str, Any]]:
+        r = self._one(
+            "SELECT detail_json FROM payment_requests WHERE tenant_id=? AND pr_id=?",
+            (tenant_id, pr_id),
+        )
+        return json.loads(r["detail_json"]) if r else None
+
+    def find_payment_request_by_idempotency(
+        self, tenant_id: str, idempotency_key: str
+    ) -> Optional[dict[str, Any]]:
+        r = self._one(
+            "SELECT detail_json FROM payment_requests WHERE tenant_id=? AND idempotency_key=? ORDER BY created_at DESC LIMIT 1",
+            (tenant_id, idempotency_key),
+        )
+        return json.loads(r["detail_json"]) if r else None
+
+    def list_payment_requests(self, tenant_id: str, invoice_ref: Optional[str] = None) -> list[dict[str, Any]]:
+        q, args = "SELECT detail_json FROM payment_requests WHERE tenant_id=?", [tenant_id]
+        if invoice_ref:
+            q += " AND invoice_ref=?"
+            args.append(invoice_ref)
+        return [json.loads(r["detail_json"]) for r in self._all(q + " ORDER BY created_at DESC", args)]
+
+    # -------------------------------------------------- payment history (S1-03)
+    def save_payment_history(
+        self,
+        tenant_id: str,
+        supplier_id: str,
+        invoice_ref: str,
+        currency: str,
+        status: str,
+        entries: list[dict[str, Any]],
+        *,
+        confirmed_by: Optional[str] = None,
+        confirmed_at: Optional[str] = None,
+    ) -> None:
+        curr = currency.strip().upper()
+        with self._tx():
+            self._x(
+                """INSERT INTO payment_history(
+                       tenant_id, supplier_id, invoice_ref, currency, status,
+                       entries_json, confirmed_by, confirmed_at, updated_at
+                   ) VALUES (?,?,?,?,?,?,?,?,?)
+                   ON CONFLICT(tenant_id, supplier_id, invoice_ref, currency) DO UPDATE SET
+                       status=excluded.status,
+                       entries_json=excluded.entries_json,
+                       confirmed_by=excluded.confirmed_by,
+                       confirmed_at=excluded.confirmed_at,
+                       updated_at=excluded.updated_at""",
+                (
+                    tenant_id,
+                    supplier_id.strip(),
+                    invoice_ref.strip(),
+                    curr,
+                    status,
+                    json.dumps(entries, default=str),
+                    confirmed_by,
+                    confirmed_at,
+                    now(),
+                ),
+            )
+
+    def get_payment_history_record(
+        self, tenant_id: str, supplier_id: str, invoice_ref: str, currency: str
+    ) -> Optional[dict[str, Any]]:
+        r = self._one(
+            """SELECT * FROM payment_history
+               WHERE tenant_id=? AND supplier_id=? AND invoice_ref=? AND currency=?""",
+            (tenant_id, supplier_id.strip(), invoice_ref.strip(), currency.strip().upper()),
+        )
+        if not r:
+            return None
+        r["entries"] = json.loads(r.pop("entries_json") or "[]")
+        return r
