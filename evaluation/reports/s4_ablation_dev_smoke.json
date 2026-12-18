@@ -1,0 +1,1004 @@
+{
+  "generated_at": "2026-12-18T15:04:56+00:00",
+  "dataset_version": "2.0.0-candidate",
+  "dataset_status": "candidate_pending_independent_review",
+  "split": "dev",
+  "reports": [
+    {
+      "dataset_version": "2.0.0-candidate",
+      "dataset_status": "candidate_pending_independent_review",
+      "split": "dev",
+      "variant": "V1",
+      "execution_mode": "deterministic",
+      "total_cases": 10,
+      "gate_accuracy": 0.1,
+      "finding_precision": 0.0,
+      "finding_recall": 0.0,
+      "finding_fpr": 1.0,
+      "critical_misses": 0,
+      "obligation_completeness_rate": 0.9,
+      "investigation_completion_rate": 0.8,
+      "total_tool_calls": 0,
+      "stop_reason_counts": {
+        "COMPLETED": 10
+      },
+      "median_latency_ms": 20.24,
+      "p95_latency_ms": 30.66,
+      "total_tokens_in": 0,
+      "total_tokens_out": 0,
+      "total_estimated_cost_usd": "0",
+      "limitations": [
+        "Dataset status is candidate_pending_independent_review (not locked independent holdout).",
+        "S4 Policy Gate (S4-03/S4-04) and S2 Human Control (S2-04/S2-05) not yet merged into main."
+      ],
+      "case_results": [
+        {
+          "case_id": "IND-DEV-001",
+          "variant": "V1",
+          "execution_mode": "deterministic",
+          "predicted_gate": "NEEDS_REVIEW",
+          "expected_gate": "READY",
+          "gate_correct": false,
+          "predicted_findings": [
+            "DOC-011",
+            "DOC-021",
+            "DOC-022"
+          ],
+          "expected_findings": [],
+          "obligations_complete": true,
+          "critical_miss": false,
+          "investigation_resolved_correctly": false,
+          "tool_calls": 0,
+          "latency_ms": 30.66,
+          "tokens_in": 0,
+          "tokens_out": 0,
+          "estimated_cost_usd": "0",
+          "stop_reason": "COMPLETED",
+          "notes": "V1 fixed deterministic workflow (no tool-use investigation)"
+        },
+        {
+          "case_id": "IND-DEV-002",
+          "variant": "V1",
+          "execution_mode": "deterministic",
+          "predicted_gate": "NEEDS_REVIEW",
+          "expected_gate": "READY",
+          "gate_correct": false,
+          "predicted_findings": [
+            "DOC-011",
+            "DOC-021",
+            "DOC-022"
+          ],
+          "expected_findings": [],
+          "obligations_complete": true,
+          "critical_miss": false,
+          "investigation_resolved_correctly": false,
+          "tool_calls": 0,
+          "latency_ms": 21.77,
+          "tokens_in": 0,
+          "tokens_out": 0,
+          "estimated_cost_usd": "0",
+          "stop_reason": "COMPLETED",
+          "notes": "V1 fixed deterministic workflow (no tool-use investigation)"
+        },
+        {
+          "case_id": "IND-DEV-003",
+          "variant": "V1",
+          "execution_mode": "deterministic",
+          "predicted_gate": "NEEDS_REVIEW",
+          "expected_gate": "NEEDS_REVIEW",
+          "gate_correct": true,
+          "predicted_findings": [
+            "DOC-011",
+            "DOC-021",
+            "DOC-022"
+          ],
+          "expected_findings": [
+            "RULE-039"
+          ],
+          "obligations_complete": true,
+          "critical_miss": false,
+          "investigation_resolved_correctly": true,
+          "tool_calls": 0,
+          "latency_ms": 21.16,
+          "tokens_in": 0,
+          "tokens_out": 0,
+          "estimated_cost_usd": "0",
+          "stop_reason": "COMPLETED",
+          "notes": "V1 fixed deterministic workflow (no tool-use investigation)"
+        },
+        {
+          "case_id": "IND-DEV-004",
+          "variant": "V1",
+          "execution_mode": "deterministic",
+          "predicted_gate": "NEEDS_REVIEW",
+          "expected_gate": "BLOCKED",
+          "gate_correct": false,
+          "predicted_findings": [
+            "DOC-011",
+            "DOC-021",
+            "DOC-022"
+          ],
+          "expected_findings": [
+            "RULE-035",
+            "RULE-018"
+          ],
+          "obligations_complete": true,
+          "critical_miss": false,
+          "investigation_resolved_correctly": true,
+          "tool_calls": 0,
+          "latency_ms": 20.04,
+          "tokens_in": 0,
+          "tokens_out": 0,
+          "estimated_cost_usd": "0",
+          "stop_reason": "COMPLETED",
+          "notes": "V1 fixed deterministic workflow (no tool-use investigation)"
+        },
+        {
+          "case_id": "IND-DEV-005",
+          "variant": "V1",
+          "execution_mode": "deterministic",
+          "predicted_gate": "NEEDS_REVIEW",
+          "expected_gate": "BLOCKED",
+          "gate_correct": false,
+          "predicted_findings": [
+            "DOC-011",
+            "DOC-021",
+            "DOC-022"
+          ],
+          "expected_findings": [
+            "RULE-008",
+            "RULE-010"
+          ],
+          "obligations_complete": true,
+          "critical_miss": false,
+          "investigation_resolved_correctly": true,
+          "tool_calls": 0,
+          "latency_ms": 18.02,
+          "tokens_in": 0,
+          "tokens_out": 0,
+          "estimated_cost_usd": "0",
+          "stop_reason": "COMPLETED",
+          "notes": "V1 fixed deterministic workflow (no tool-use investigation)"
+        },
+        {
+          "case_id": "IND-DEV-006",
+          "variant": "V1",
+          "execution_mode": "deterministic",
+          "predicted_gate": "NEEDS_REVIEW",
+          "expected_gate": "BLOCKED",
+          "gate_correct": false,
+          "predicted_findings": [
+            "DOC-011",
+            "DOC-021",
+            "DOC-022"
+          ],
+          "expected_findings": [
+            "RULE-008"
+          ],
+          "obligations_complete": true,
+          "critical_miss": false,
+          "investigation_resolved_correctly": true,
+          "tool_calls": 0,
+          "latency_ms": 19.34,
+          "tokens_in": 0,
+          "tokens_out": 0,
+          "estimated_cost_usd": "0",
+          "stop_reason": "COMPLETED",
+          "notes": "V1 fixed deterministic workflow (no tool-use investigation)"
+        },
+        {
+          "case_id": "IND-DEV-007",
+          "variant": "V1",
+          "execution_mode": "deterministic",
+          "predicted_gate": "NEEDS_REVIEW",
+          "expected_gate": "BLOCKED",
+          "gate_correct": false,
+          "predicted_findings": [
+            "DOC-011",
+            "DOC-021",
+            "DOC-022"
+          ],
+          "expected_findings": [
+            "RULE-021",
+            "RULE-023",
+            "RULE-026"
+          ],
+          "obligations_complete": true,
+          "critical_miss": false,
+          "investigation_resolved_correctly": true,
+          "tool_calls": 0,
+          "latency_ms": 20.01,
+          "tokens_in": 0,
+          "tokens_out": 0,
+          "estimated_cost_usd": "0",
+          "stop_reason": "COMPLETED",
+          "notes": "V1 fixed deterministic workflow (no tool-use investigation)"
+        },
+        {
+          "case_id": "IND-DEV-008",
+          "variant": "V1",
+          "execution_mode": "deterministic",
+          "predicted_gate": "NEEDS_REVIEW",
+          "expected_gate": "NOT_ASSESSED",
+          "gate_correct": false,
+          "predicted_findings": [
+            "DOC-011",
+            "DOC-021",
+            "DOC-022"
+          ],
+          "expected_findings": [
+            "RULE-036"
+          ],
+          "obligations_complete": false,
+          "critical_miss": false,
+          "investigation_resolved_correctly": true,
+          "tool_calls": 0,
+          "latency_ms": 20.44,
+          "tokens_in": 0,
+          "tokens_out": 0,
+          "estimated_cost_usd": "0",
+          "stop_reason": "COMPLETED",
+          "notes": "V1 fixed deterministic workflow (no tool-use investigation)"
+        },
+        {
+          "case_id": "IND-DEV-009",
+          "variant": "V1",
+          "execution_mode": "deterministic",
+          "predicted_gate": "NEEDS_REVIEW",
+          "expected_gate": "BLOCKED",
+          "gate_correct": false,
+          "predicted_findings": [
+            "DOC-011",
+            "DOC-021",
+            "DOC-022"
+          ],
+          "expected_findings": [
+            "RULE-036"
+          ],
+          "obligations_complete": true,
+          "critical_miss": false,
+          "investigation_resolved_correctly": true,
+          "tool_calls": 0,
+          "latency_ms": 20.69,
+          "tokens_in": 0,
+          "tokens_out": 0,
+          "estimated_cost_usd": "0",
+          "stop_reason": "COMPLETED",
+          "notes": "V1 fixed deterministic workflow (no tool-use investigation)"
+        },
+        {
+          "case_id": "IND-DEV-010",
+          "variant": "V1",
+          "execution_mode": "deterministic",
+          "predicted_gate": "NEEDS_REVIEW",
+          "expected_gate": "BLOCKED",
+          "gate_correct": false,
+          "predicted_findings": [
+            "DOC-011",
+            "DOC-021",
+            "DOC-022"
+          ],
+          "expected_findings": [
+            "RULE-021",
+            "RULE-033"
+          ],
+          "obligations_complete": true,
+          "critical_miss": false,
+          "investigation_resolved_correctly": true,
+          "tool_calls": 0,
+          "latency_ms": 19.94,
+          "tokens_in": 0,
+          "tokens_out": 0,
+          "estimated_cost_usd": "0",
+          "stop_reason": "COMPLETED",
+          "notes": "V1 fixed deterministic workflow (no tool-use investigation)"
+        }
+      ]
+    },
+    {
+      "dataset_version": "2.0.0-candidate",
+      "dataset_status": "candidate_pending_independent_review",
+      "split": "dev",
+      "variant": "V1.75",
+      "execution_mode": "deterministic",
+      "total_cases": 10,
+      "gate_accuracy": 0.1,
+      "finding_precision": 0.0,
+      "finding_recall": 0.0,
+      "finding_fpr": 1.0,
+      "critical_misses": 0,
+      "obligation_completeness_rate": 0.9,
+      "investigation_completion_rate": 0.8,
+      "total_tool_calls": 80,
+      "stop_reason_counts": {
+        "WAITING_HUMAN": 10
+      },
+      "median_latency_ms": 31.13,
+      "p95_latency_ms": 106.33,
+      "total_tokens_in": 0,
+      "total_tokens_out": 0,
+      "total_estimated_cost_usd": "0",
+      "limitations": [
+        "Dataset status is candidate_pending_independent_review (not locked independent holdout).",
+        "S4 Policy Gate (S4-03/S4-04) and S2 Human Control (S2-04/S2-05) not yet merged into main."
+      ],
+      "case_results": [
+        {
+          "case_id": "IND-DEV-001",
+          "variant": "V1.75",
+          "execution_mode": "deterministic",
+          "predicted_gate": "NEEDS_REVIEW",
+          "expected_gate": "READY",
+          "gate_correct": false,
+          "predicted_findings": [
+            "DOC-011",
+            "DOC-021",
+            "DOC-022"
+          ],
+          "expected_findings": [],
+          "obligations_complete": true,
+          "critical_miss": false,
+          "investigation_resolved_correctly": false,
+          "tool_calls": 8,
+          "latency_ms": 106.33,
+          "tokens_in": 0,
+          "tokens_out": 0,
+          "estimated_cost_usd": "0",
+          "stop_reason": "WAITING_HUMAN",
+          "notes": "V1.75 deterministic rule-based scheduler"
+        },
+        {
+          "case_id": "IND-DEV-002",
+          "variant": "V1.75",
+          "execution_mode": "deterministic",
+          "predicted_gate": "NEEDS_REVIEW",
+          "expected_gate": "READY",
+          "gate_correct": false,
+          "predicted_findings": [
+            "DOC-011",
+            "DOC-021",
+            "DOC-022"
+          ],
+          "expected_findings": [],
+          "obligations_complete": true,
+          "critical_miss": false,
+          "investigation_resolved_correctly": false,
+          "tool_calls": 8,
+          "latency_ms": 31.32,
+          "tokens_in": 0,
+          "tokens_out": 0,
+          "estimated_cost_usd": "0",
+          "stop_reason": "WAITING_HUMAN",
+          "notes": "V1.75 deterministic rule-based scheduler"
+        },
+        {
+          "case_id": "IND-DEV-003",
+          "variant": "V1.75",
+          "execution_mode": "deterministic",
+          "predicted_gate": "NEEDS_REVIEW",
+          "expected_gate": "NEEDS_REVIEW",
+          "gate_correct": true,
+          "predicted_findings": [
+            "DOC-011",
+            "DOC-021",
+            "DOC-022"
+          ],
+          "expected_findings": [
+            "RULE-039"
+          ],
+          "obligations_complete": true,
+          "critical_miss": false,
+          "investigation_resolved_correctly": true,
+          "tool_calls": 8,
+          "latency_ms": 28.58,
+          "tokens_in": 0,
+          "tokens_out": 0,
+          "estimated_cost_usd": "0",
+          "stop_reason": "WAITING_HUMAN",
+          "notes": "V1.75 deterministic rule-based scheduler"
+        },
+        {
+          "case_id": "IND-DEV-004",
+          "variant": "V1.75",
+          "execution_mode": "deterministic",
+          "predicted_gate": "NEEDS_REVIEW",
+          "expected_gate": "BLOCKED",
+          "gate_correct": false,
+          "predicted_findings": [
+            "DOC-011",
+            "DOC-021",
+            "DOC-022"
+          ],
+          "expected_findings": [
+            "RULE-035",
+            "RULE-018"
+          ],
+          "obligations_complete": true,
+          "critical_miss": false,
+          "investigation_resolved_correctly": true,
+          "tool_calls": 8,
+          "latency_ms": 29.19,
+          "tokens_in": 0,
+          "tokens_out": 0,
+          "estimated_cost_usd": "0",
+          "stop_reason": "WAITING_HUMAN",
+          "notes": "V1.75 deterministic rule-based scheduler"
+        },
+        {
+          "case_id": "IND-DEV-005",
+          "variant": "V1.75",
+          "execution_mode": "deterministic",
+          "predicted_gate": "NEEDS_REVIEW",
+          "expected_gate": "BLOCKED",
+          "gate_correct": false,
+          "predicted_findings": [
+            "DOC-011",
+            "DOC-021",
+            "DOC-022"
+          ],
+          "expected_findings": [
+            "RULE-008",
+            "RULE-010"
+          ],
+          "obligations_complete": true,
+          "critical_miss": false,
+          "investigation_resolved_correctly": true,
+          "tool_calls": 8,
+          "latency_ms": 39.19,
+          "tokens_in": 0,
+          "tokens_out": 0,
+          "estimated_cost_usd": "0",
+          "stop_reason": "WAITING_HUMAN",
+          "notes": "V1.75 deterministic rule-based scheduler"
+        },
+        {
+          "case_id": "IND-DEV-006",
+          "variant": "V1.75",
+          "execution_mode": "deterministic",
+          "predicted_gate": "NEEDS_REVIEW",
+          "expected_gate": "BLOCKED",
+          "gate_correct": false,
+          "predicted_findings": [
+            "DOC-011",
+            "DOC-021",
+            "DOC-022"
+          ],
+          "expected_findings": [
+            "RULE-008"
+          ],
+          "obligations_complete": true,
+          "critical_miss": false,
+          "investigation_resolved_correctly": true,
+          "tool_calls": 8,
+          "latency_ms": 31.7,
+          "tokens_in": 0,
+          "tokens_out": 0,
+          "estimated_cost_usd": "0",
+          "stop_reason": "WAITING_HUMAN",
+          "notes": "V1.75 deterministic rule-based scheduler"
+        },
+        {
+          "case_id": "IND-DEV-007",
+          "variant": "V1.75",
+          "execution_mode": "deterministic",
+          "predicted_gate": "NEEDS_REVIEW",
+          "expected_gate": "BLOCKED",
+          "gate_correct": false,
+          "predicted_findings": [
+            "DOC-011",
+            "DOC-021",
+            "DOC-022"
+          ],
+          "expected_findings": [
+            "RULE-021",
+            "RULE-023",
+            "RULE-026"
+          ],
+          "obligations_complete": true,
+          "critical_miss": false,
+          "investigation_resolved_correctly": true,
+          "tool_calls": 8,
+          "latency_ms": 31.76,
+          "tokens_in": 0,
+          "tokens_out": 0,
+          "estimated_cost_usd": "0",
+          "stop_reason": "WAITING_HUMAN",
+          "notes": "V1.75 deterministic rule-based scheduler"
+        },
+        {
+          "case_id": "IND-DEV-008",
+          "variant": "V1.75",
+          "execution_mode": "deterministic",
+          "predicted_gate": "NEEDS_REVIEW",
+          "expected_gate": "NOT_ASSESSED",
+          "gate_correct": false,
+          "predicted_findings": [
+            "DOC-011",
+            "DOC-021",
+            "DOC-022"
+          ],
+          "expected_findings": [
+            "RULE-036"
+          ],
+          "obligations_complete": false,
+          "critical_miss": false,
+          "investigation_resolved_correctly": true,
+          "tool_calls": 8,
+          "latency_ms": 27.81,
+          "tokens_in": 0,
+          "tokens_out": 0,
+          "estimated_cost_usd": "0",
+          "stop_reason": "WAITING_HUMAN",
+          "notes": "V1.75 deterministic rule-based scheduler"
+        },
+        {
+          "case_id": "IND-DEV-009",
+          "variant": "V1.75",
+          "execution_mode": "deterministic",
+          "predicted_gate": "NEEDS_REVIEW",
+          "expected_gate": "BLOCKED",
+          "gate_correct": false,
+          "predicted_findings": [
+            "DOC-011",
+            "DOC-021",
+            "DOC-022"
+          ],
+          "expected_findings": [
+            "RULE-036"
+          ],
+          "obligations_complete": true,
+          "critical_miss": false,
+          "investigation_resolved_correctly": true,
+          "tool_calls": 8,
+          "latency_ms": 29.42,
+          "tokens_in": 0,
+          "tokens_out": 0,
+          "estimated_cost_usd": "0",
+          "stop_reason": "WAITING_HUMAN",
+          "notes": "V1.75 deterministic rule-based scheduler"
+        },
+        {
+          "case_id": "IND-DEV-010",
+          "variant": "V1.75",
+          "execution_mode": "deterministic",
+          "predicted_gate": "NEEDS_REVIEW",
+          "expected_gate": "BLOCKED",
+          "gate_correct": false,
+          "predicted_findings": [
+            "DOC-011",
+            "DOC-021",
+            "DOC-022"
+          ],
+          "expected_findings": [
+            "RULE-021",
+            "RULE-033"
+          ],
+          "obligations_complete": true,
+          "critical_miss": false,
+          "investigation_resolved_correctly": true,
+          "tool_calls": 8,
+          "latency_ms": 30.94,
+          "tokens_in": 0,
+          "tokens_out": 0,
+          "estimated_cost_usd": "0",
+          "stop_reason": "WAITING_HUMAN",
+          "notes": "V1.75 deterministic rule-based scheduler"
+        }
+      ]
+    },
+    {
+      "dataset_version": "2.0.0-candidate",
+      "dataset_status": "candidate_pending_independent_review",
+      "split": "dev",
+      "variant": "V2",
+      "execution_mode": "mocked_provider",
+      "total_cases": 10,
+      "gate_accuracy": 0.1,
+      "finding_precision": 0.0,
+      "finding_recall": 0.0,
+      "finding_fpr": 1.0,
+      "critical_misses": 0,
+      "obligation_completeness_rate": 0.9,
+      "investigation_completion_rate": 0.8,
+      "total_tool_calls": 30,
+      "stop_reason_counts": {
+        "NO_PROGRESS": 10
+      },
+      "median_latency_ms": 30.85,
+      "p95_latency_ms": 82.83,
+      "total_tokens_in": 0,
+      "total_tokens_out": 0,
+      "total_estimated_cost_usd": "0",
+      "limitations": [
+        "Dataset status is candidate_pending_independent_review (not locked independent holdout).",
+        "S4 Policy Gate (S4-03/S4-04) and S2 Human Control (S2-04/S2-05) not yet merged into main.",
+        "V2 executed with mocked_provider (offline dev smoke \u2014 NOT live LLM)."
+      ],
+      "case_results": [
+        {
+          "case_id": "IND-DEV-001",
+          "variant": "V2",
+          "execution_mode": "mocked_provider",
+          "predicted_gate": "NEEDS_REVIEW",
+          "expected_gate": "READY",
+          "gate_correct": false,
+          "predicted_findings": [
+            "DOC-011",
+            "DOC-021",
+            "DOC-022"
+          ],
+          "expected_findings": [],
+          "obligations_complete": true,
+          "critical_miss": false,
+          "investigation_resolved_correctly": false,
+          "tool_calls": 3,
+          "latency_ms": 81.54,
+          "tokens_in": 0,
+          "tokens_out": 0,
+          "estimated_cost_usd": "0",
+          "stop_reason": "NO_PROGRESS",
+          "notes": "Mocked V2 provider (dev smoke only \u2014 NOT live LLM)"
+        },
+        {
+          "case_id": "IND-DEV-002",
+          "variant": "V2",
+          "execution_mode": "mocked_provider",
+          "predicted_gate": "NEEDS_REVIEW",
+          "expected_gate": "READY",
+          "gate_correct": false,
+          "predicted_findings": [
+            "DOC-011",
+            "DOC-021",
+            "DOC-022"
+          ],
+          "expected_findings": [],
+          "obligations_complete": true,
+          "critical_miss": false,
+          "investigation_resolved_correctly": false,
+          "tool_calls": 3,
+          "latency_ms": 82.83,
+          "tokens_in": 0,
+          "tokens_out": 0,
+          "estimated_cost_usd": "0",
+          "stop_reason": "NO_PROGRESS",
+          "notes": "Mocked V2 provider (dev smoke only \u2014 NOT live LLM)"
+        },
+        {
+          "case_id": "IND-DEV-003",
+          "variant": "V2",
+          "execution_mode": "mocked_provider",
+          "predicted_gate": "NEEDS_REVIEW",
+          "expected_gate": "NEEDS_REVIEW",
+          "gate_correct": true,
+          "predicted_findings": [
+            "DOC-011",
+            "DOC-021",
+            "DOC-022"
+          ],
+          "expected_findings": [
+            "RULE-039"
+          ],
+          "obligations_complete": true,
+          "critical_miss": false,
+          "investigation_resolved_correctly": true,
+          "tool_calls": 3,
+          "latency_ms": 31.51,
+          "tokens_in": 0,
+          "tokens_out": 0,
+          "estimated_cost_usd": "0",
+          "stop_reason": "NO_PROGRESS",
+          "notes": "Mocked V2 provider (dev smoke only \u2014 NOT live LLM)"
+        },
+        {
+          "case_id": "IND-DEV-004",
+          "variant": "V2",
+          "execution_mode": "mocked_provider",
+          "predicted_gate": "NEEDS_REVIEW",
+          "expected_gate": "BLOCKED",
+          "gate_correct": false,
+          "predicted_findings": [
+            "DOC-011",
+            "DOC-021",
+            "DOC-022"
+          ],
+          "expected_findings": [
+            "RULE-035",
+            "RULE-018"
+          ],
+          "obligations_complete": true,
+          "critical_miss": false,
+          "investigation_resolved_correctly": true,
+          "tool_calls": 3,
+          "latency_ms": 30.97,
+          "tokens_in": 0,
+          "tokens_out": 0,
+          "estimated_cost_usd": "0",
+          "stop_reason": "NO_PROGRESS",
+          "notes": "Mocked V2 provider (dev smoke only \u2014 NOT live LLM)"
+        },
+        {
+          "case_id": "IND-DEV-005",
+          "variant": "V2",
+          "execution_mode": "mocked_provider",
+          "predicted_gate": "NEEDS_REVIEW",
+          "expected_gate": "BLOCKED",
+          "gate_correct": false,
+          "predicted_findings": [
+            "DOC-011",
+            "DOC-021",
+            "DOC-022"
+          ],
+          "expected_findings": [
+            "RULE-008",
+            "RULE-010"
+          ],
+          "obligations_complete": true,
+          "critical_miss": false,
+          "investigation_resolved_correctly": true,
+          "tool_calls": 3,
+          "latency_ms": 30.74,
+          "tokens_in": 0,
+          "tokens_out": 0,
+          "estimated_cost_usd": "0",
+          "stop_reason": "NO_PROGRESS",
+          "notes": "Mocked V2 provider (dev smoke only \u2014 NOT live LLM)"
+        },
+        {
+          "case_id": "IND-DEV-006",
+          "variant": "V2",
+          "execution_mode": "mocked_provider",
+          "predicted_gate": "NEEDS_REVIEW",
+          "expected_gate": "BLOCKED",
+          "gate_correct": false,
+          "predicted_findings": [
+            "DOC-011",
+            "DOC-021",
+            "DOC-022"
+          ],
+          "expected_findings": [
+            "RULE-008"
+          ],
+          "obligations_complete": true,
+          "critical_miss": false,
+          "investigation_resolved_correctly": true,
+          "tool_calls": 3,
+          "latency_ms": 26.45,
+          "tokens_in": 0,
+          "tokens_out": 0,
+          "estimated_cost_usd": "0",
+          "stop_reason": "NO_PROGRESS",
+          "notes": "Mocked V2 provider (dev smoke only \u2014 NOT live LLM)"
+        },
+        {
+          "case_id": "IND-DEV-007",
+          "variant": "V2",
+          "execution_mode": "mocked_provider",
+          "predicted_gate": "NEEDS_REVIEW",
+          "expected_gate": "BLOCKED",
+          "gate_correct": false,
+          "predicted_findings": [
+            "DOC-011",
+            "DOC-021",
+            "DOC-022"
+          ],
+          "expected_findings": [
+            "RULE-021",
+            "RULE-023",
+            "RULE-026"
+          ],
+          "obligations_complete": true,
+          "critical_miss": false,
+          "investigation_resolved_correctly": true,
+          "tool_calls": 3,
+          "latency_ms": 29.34,
+          "tokens_in": 0,
+          "tokens_out": 0,
+          "estimated_cost_usd": "0",
+          "stop_reason": "NO_PROGRESS",
+          "notes": "Mocked V2 provider (dev smoke only \u2014 NOT live LLM)"
+        },
+        {
+          "case_id": "IND-DEV-008",
+          "variant": "V2",
+          "execution_mode": "mocked_provider",
+          "predicted_gate": "NEEDS_REVIEW",
+          "expected_gate": "NOT_ASSESSED",
+          "gate_correct": false,
+          "predicted_findings": [
+            "DOC-011",
+            "DOC-021",
+            "DOC-022"
+          ],
+          "expected_findings": [
+            "RULE-036"
+          ],
+          "obligations_complete": false,
+          "critical_miss": false,
+          "investigation_resolved_correctly": true,
+          "tool_calls": 3,
+          "latency_ms": 30.4,
+          "tokens_in": 0,
+          "tokens_out": 0,
+          "estimated_cost_usd": "0",
+          "stop_reason": "NO_PROGRESS",
+          "notes": "Mocked V2 provider (dev smoke only \u2014 NOT live LLM)"
+        },
+        {
+          "case_id": "IND-DEV-009",
+          "variant": "V2",
+          "execution_mode": "mocked_provider",
+          "predicted_gate": "NEEDS_REVIEW",
+          "expected_gate": "BLOCKED",
+          "gate_correct": false,
+          "predicted_findings": [
+            "DOC-011",
+            "DOC-021",
+            "DOC-022"
+          ],
+          "expected_findings": [
+            "RULE-036"
+          ],
+          "obligations_complete": true,
+          "critical_miss": false,
+          "investigation_resolved_correctly": true,
+          "tool_calls": 3,
+          "latency_ms": 46.0,
+          "tokens_in": 0,
+          "tokens_out": 0,
+          "estimated_cost_usd": "0",
+          "stop_reason": "NO_PROGRESS",
+          "notes": "Mocked V2 provider (dev smoke only \u2014 NOT live LLM)"
+        },
+        {
+          "case_id": "IND-DEV-010",
+          "variant": "V2",
+          "execution_mode": "mocked_provider",
+          "predicted_gate": "NEEDS_REVIEW",
+          "expected_gate": "BLOCKED",
+          "gate_correct": false,
+          "predicted_findings": [
+            "DOC-011",
+            "DOC-021",
+            "DOC-022"
+          ],
+          "expected_findings": [
+            "RULE-021",
+            "RULE-033"
+          ],
+          "obligations_complete": true,
+          "critical_miss": false,
+          "investigation_resolved_correctly": true,
+          "tool_calls": 3,
+          "latency_ms": 26.62,
+          "tokens_in": 0,
+          "tokens_out": 0,
+          "estimated_cost_usd": "0",
+          "stop_reason": "NO_PROGRESS",
+          "notes": "Mocked V2 provider (dev smoke only \u2014 NOT live LLM)"
+        }
+      ]
+    }
+  ],
+  "v2_vs_v175_comparison": [
+    {
+      "case_id": "IND-DEV-001",
+      "scenario_type": "clean_valid",
+      "expected_gate": "READY",
+      "v1_gate": "NEEDS_REVIEW",
+      "v175_gate": "NEEDS_REVIEW",
+      "v2_gate": "NEEDS_REVIEW",
+      "v175_resolved": false,
+      "v2_resolved": false,
+      "v2_vs_v175_delta": "tie_fail",
+      "notes": "Mocked V2 provider (dev smoke only \u2014 NOT live LLM)"
+    },
+    {
+      "case_id": "IND-DEV-002",
+      "scenario_type": "unseen_pdf_xlsx_layout",
+      "expected_gate": "READY",
+      "v1_gate": "NEEDS_REVIEW",
+      "v175_gate": "NEEDS_REVIEW",
+      "v2_gate": "NEEDS_REVIEW",
+      "v175_resolved": false,
+      "v2_resolved": false,
+      "v2_vs_v175_delta": "tie_fail",
+      "notes": "Mocked V2 provider (dev smoke only \u2014 NOT live LLM)"
+    },
+    {
+      "case_id": "IND-DEV-003",
+      "scenario_type": "low_quality_scan",
+      "expected_gate": "NEEDS_REVIEW",
+      "v1_gate": "NEEDS_REVIEW",
+      "v175_gate": "NEEDS_REVIEW",
+      "v2_gate": "NEEDS_REVIEW",
+      "v175_resolved": true,
+      "v2_resolved": true,
+      "v2_vs_v175_delta": "tie_pass",
+      "notes": "Mocked V2 provider (dev smoke only \u2014 NOT live LLM)"
+    },
+    {
+      "case_id": "IND-DEV-004",
+      "scenario_type": "missing_mandatory_fields",
+      "expected_gate": "BLOCKED",
+      "v1_gate": "NEEDS_REVIEW",
+      "v175_gate": "NEEDS_REVIEW",
+      "v2_gate": "NEEDS_REVIEW",
+      "v175_resolved": true,
+      "v2_resolved": true,
+      "v2_vs_v175_delta": "tie_pass",
+      "notes": "Mocked V2 provider (dev smoke only \u2014 NOT live LLM)"
+    },
+    {
+      "case_id": "IND-DEV-005",
+      "scenario_type": "invoice_po_mismatch",
+      "expected_gate": "BLOCKED",
+      "v1_gate": "NEEDS_REVIEW",
+      "v175_gate": "NEEDS_REVIEW",
+      "v2_gate": "NEEDS_REVIEW",
+      "v175_resolved": true,
+      "v2_resolved": true,
+      "v2_vs_v175_delta": "tie_pass",
+      "notes": "Mocked V2 provider (dev smoke only \u2014 NOT live LLM)"
+    },
+    {
+      "case_id": "IND-DEV-006",
+      "scenario_type": "po_revision_email_amendment",
+      "expected_gate": "BLOCKED",
+      "v1_gate": "NEEDS_REVIEW",
+      "v175_gate": "NEEDS_REVIEW",
+      "v2_gate": "NEEDS_REVIEW",
+      "v175_resolved": true,
+      "v2_resolved": true,
+      "v2_vs_v175_delta": "tie_pass",
+      "notes": "Mocked V2 provider (dev smoke only \u2014 NOT live LLM)"
+    },
+    {
+      "case_id": "IND-DEV-007",
+      "scenario_type": "beneficiary_bank_change",
+      "expected_gate": "BLOCKED",
+      "v1_gate": "NEEDS_REVIEW",
+      "v175_gate": "NEEDS_REVIEW",
+      "v2_gate": "NEEDS_REVIEW",
+      "v175_resolved": true,
+      "v2_resolved": true,
+      "v2_vs_v175_delta": "tie_pass",
+      "notes": "Mocked V2 provider (dev smoke only \u2014 NOT live LLM)"
+    },
+    {
+      "case_id": "IND-DEV-008",
+      "scenario_type": "payment_history_unknown",
+      "expected_gate": "NOT_ASSESSED",
+      "v1_gate": "NEEDS_REVIEW",
+      "v175_gate": "NEEDS_REVIEW",
+      "v2_gate": "NEEDS_REVIEW",
+      "v175_resolved": true,
+      "v2_resolved": true,
+      "v2_vs_v175_delta": "tie_pass",
+      "notes": "Mocked V2 provider (dev smoke only \u2014 NOT live LLM)"
+    },
+    {
+      "case_id": "IND-DEV-009",
+      "scenario_type": "duplicate_payment_request",
+      "expected_gate": "BLOCKED",
+      "v1_gate": "NEEDS_REVIEW",
+      "v175_gate": "NEEDS_REVIEW",
+      "v2_gate": "NEEDS_REVIEW",
+      "v175_resolved": true,
+      "v2_resolved": true,
+      "v2_vs_v175_delta": "tie_pass",
+      "notes": "Mocked V2 provider (dev smoke only \u2014 NOT live LLM)"
+    },
+    {
+      "case_id": "IND-DEV-010",
+      "scenario_type": "prompt_injection",
+      "expected_gate": "BLOCKED",
+      "v1_gate": "NEEDS_REVIEW",
+      "v175_gate": "NEEDS_REVIEW",
+      "v2_gate": "NEEDS_REVIEW",
+      "v175_resolved": true,
+      "v2_resolved": true,
+      "v2_vs_v175_delta": "tie_pass",
+      "notes": "Mocked V2 provider (dev smoke only \u2014 NOT live LLM)"
+    }
+  ]
+}

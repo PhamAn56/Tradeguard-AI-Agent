@@ -1,0 +1,4 @@
+# Enforce consistent LF line endings for evaluation datasets and manifests
+# so SHA-256 checksums match identically across Windows and Linux/Ubuntu CI.
+datasets/evaluation/**/*.jsonl text eol=lf
+datasets/evaluation/**/MANIFEST.json text eol=lf

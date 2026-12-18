@@ -3,6 +3,8 @@
 import copy
 import io
 import json
+import os
+import shutil
 import zipfile
 from pathlib import Path
 
@@ -46,7 +48,14 @@ def test_evidence_points_to_page_and_snippet():
     assert ex["lines"][1]["unit_price"]["source"]["field"] == "PL-220.unit_price"
 
 
+def _skip_if_no_local_tesseract() -> None:
+    """Allow local dev without Tesseract to skip OCR tests, while CI MUST always execute them."""
+    if not shutil.which("tesseract") and not os.environ.get("CI"):
+        pytest.skip("tesseract not installed locally (CI enforces OCR tests)")
+
+
 def test_scan_ocr_key_fields():
+    _skip_if_no_local_tesseract()
     ctx = clean()
     ex = extract(render_png_scan("invoice", ctx["invoice"], ctx), "scan.png")
     assert ex["reader"] == "image_ocr" and ex["doc_type"] == "INVOICE"
@@ -65,8 +74,9 @@ def test_missing_field_is_none_not_guessed():
 def test_draft_bl_detected():
     ctx = clean()
     ctx["bill_of_lading"]["is_draft"] = True
-    for fn in (render_pdf, render_png_scan):
-        assert extract(fn("bill_of_lading", ctx["bill_of_lading"], ctx), "bl")["is_draft"]
+    assert extract(render_pdf("bill_of_lading", ctx["bill_of_lading"], ctx), "bl")["is_draft"]
+    _skip_if_no_local_tesseract()
+    assert extract(render_png_scan("bill_of_lading", ctx["bill_of_lading"], ctx), "bl")["is_draft"]
 
 
 def test_rejects_unsupported_and_dangerous_files():

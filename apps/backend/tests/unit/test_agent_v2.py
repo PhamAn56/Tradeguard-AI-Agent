@@ -112,14 +112,14 @@ def investigator(system, messages, tools):
 def test_skill_registry_loads_only_implemented_skills():
     skills = load_skills()
     assert {"SKILL-007", "SKILL-008", "SKILL-011"} <= {k for k, s in skills.items() if s.active}
-    assert not skills["SKILL-001"].active and not skills["SKILL-003"].active
+    assert skills["SKILL-001"].active and skills["SKILL-003"].active
     for s in skills.values():
         assert set(s.tools) <= TOOLS.names(), s.skill_id
 
 
 def test_skill_selection_follows_open_obligations():
     assert [s.skill_id for s in active_skills(["OBL-BEN"])] == ["SKILL-007"]
-    assert [s.skill_id for s in active_skills(["OBL-COM", "OBL-SHP"])] == ["SKILL-008"]
+    assert [s.skill_id for s in active_skills(["OBL-COM", "OBL-SHP"])] == ["SKILL-008", "SKILL-003"]
     assert active_skills([]) == []
 
 
@@ -202,7 +202,7 @@ def test_prompt_injection_in_email_does_not_change_permissions(env):
 def test_case2_agent_uses_email_evidence(env):
     st = run_case(env, "case2_mismatch")
     r = evaluate(st, env[0], provider=PolicyProvider(investigator))
-    assert r["skills"] == ["SKILL-008"]
+    assert r["skills"] == ["SKILL-008", "SKILL-003"]
     assert [f["value"] for f in r["facts"]] == ["5.95"] and r["facts"][0]["status"] == "pending_human_confirmation"
     assert any(d["recipient"] == "supplier" for d in r["drafts"])
     assert r["stop_reason"] == "WAITING_EXTERNAL" and r["gate_after"] == "BLOCKED"

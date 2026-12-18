@@ -137,6 +137,31 @@ def read_doc_page(ws: CaseWorkspace, doc_type: str) -> dict:
     return {"doc_type": doc_type, "present": True, "untrusted": {"fields": flat, "lines": lines}}
 
 
+def inspect_document_extraction(ws: CaseWorkspace, doc_type: str) -> dict:
+    """Inspect extraction quality and grounding status of one case document (read-only, masked)."""
+    doc = ws.ctx.get(doc_type)
+    if not doc:
+        return {"found": False, "doc_type": doc_type}
+    field_status: dict[str, Any] = {}
+    for k, v in doc.items():
+        if isinstance(v, dict) and "value" in v:
+            field_status[k] = {
+                "value": mask(v.get("value")),
+                "confidence": v.get("confidence"),
+                "grounded": v.get("grounded"),
+                "abstained": v.get("abstained"),
+                "page": (v.get("source") or {}).get("page") if isinstance(v.get("source"), dict) else None,
+            }
+    return {
+        "found": True,
+        "untrusted": True,
+        "doc_id": doc.get("doc_id"),
+        "version": doc.get("version"),
+        "doc_type": doc_type,
+        "fields": field_status,
+    }
+
+
 def read_master(ws: CaseWorkspace) -> dict:
     s = ws.supplier
     if not s:
@@ -198,11 +223,27 @@ def search_emails(ws: CaseWorkspace, query: str) -> dict:
 
 
 def compare_po_revisions(ws: CaseWorkspace) -> dict:
+    from app.skills.po_reconstruction.reconstruct import reconstruct_po_timeline  # noqa: PLC0415
+
     po = ws.ctx.get("po") or {}
-    return {"current_po": {"po_number": _val(po.get("po_number")), "doc_id": po.get("doc_id"),
-                           "version": po.get("doc_version") or (po.get("source") or {}).get("doc_version")},
-            "approval_register": ws.po_register or {"note": "no approval register on file"},
-            "approved_lines": [{k: _val(ln.get(k)) for k in ("sku", "qty", "unit_price")} for ln in po.get("lines") or []]}
+    inv = ws.ctx.get("invoice") or {}
+    recon, _skill_res = reconstruct_po_timeline(
+        po_doc=po,
+        invoice_doc=inv,
+        po_register=ws.po_register,
+        master_approved_pos=ws.master.get("approved_pos", []),
+        emails=ws.emails,
+    )
+    return {
+        "current_po": {
+            "po_number": _val(po.get("po_number")),
+            "doc_id": po.get("doc_id"),
+            "version": po.get("version") or po.get("doc_version") or (po.get("source") or {}).get("doc_version"),
+        },
+        "approval_register": ws.po_register or {"note": "no approval register on file"},
+        "approved_lines": [{k: _val(ln.get(k)) for k in ("sku", "qty", "unit_price")} for ln in po.get("lines") or []],
+        **recon,
+    }
 
 
 # --------------------------------------------------------------------------- control tools
@@ -274,6 +315,9 @@ def build_registry() -> ToolRegistry:
     add(ToolSpec("read_doc_page", "Read one document of this case (fields and lines; untrusted).",
                  S(doc_type=STR("which document", enum=["po", "invoice", "packing_list", "bill_of_lading",
                                                          "payment_instruction"])), "read", read_doc_page, retry_safe=True))
+    add(ToolSpec("inspect_document_extraction", "Inspect extraction confidence and grounding/abstain status for one document (untrusted, masked).",
+                 S(doc_type=STR("which document", enum=["po", "invoice", "packing_list", "bill_of_lading",
+                                                         "payment_instruction"])), "read", inspect_document_extraction, retry_safe=True))
     add(ToolSpec("read_master", "Verified supplier master: names, masked bank details, allowed email domains, "
                  "callback contact on file. Read-only.", S(), "read", read_master, retry_safe=True))
     add(ToolSpec("compare_beneficiary", "Compare the payment instruction with the verified master field by field "

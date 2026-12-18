@@ -83,8 +83,16 @@ def _doc_body(ex: dict, key: str, doc_id: str, version: int, tenant: str) -> dic
         body["lines"] = [{kk: _src(vv, doc_id, version) for kk, vv in l.items()} for l in ex.get("lines", [])]
     if key == "bill_of_lading":
         body["is_draft"] = bool(ex.get("is_draft"))
-    if key == "payment_instruction" and body.get("sender_email"):
-        body["channel"] = "email"
+    if key == "payment_instruction":
+        se = body.get("sender_email")
+        if isinstance(se, dict):
+            se = se.get("value")
+            if se is None:
+                body.pop("sender_email", None)
+            else:
+                body["sender_email"] = str(se)
+        if body.get("sender_email"):
+            body["channel"] = "email"
     return body
 
 
@@ -119,9 +127,22 @@ def assemble(
         # one current document per type: a different number replaces the old one in this transaction
         for old_id in [k for k, r in registry.items() if r["doc_type"] == ex["doc_type"] and k != did]:
             registry.pop(old_id)
-        entry = registry.setdefault(did, {"doc_type": ex["doc_type"], "versions": []})
+        entry = registry.setdefault(did, {"doc_type": ex["doc_type"], "versions": [], "version_history": []})
         if ex["sha256"] not in entry["versions"]:
             entry["versions"].append(ex["sha256"])
+            raw_rev = (ex["fields"].get("revision") or {}).get("value") if isinstance(ex["fields"].get("revision"), dict) else ex["fields"].get("revision")
+            po_rev = int(raw_rev) if raw_rev is not None and str(raw_rev).strip().isdigit() else None
+            entry.setdefault("version_history", []).append(
+                {
+                    "version": len(entry["versions"]),
+                    "document_version": len(entry["versions"]),
+                    "po_revision": po_rev,
+                    "sha256": ex["sha256"],
+                    "filename": ex.get("filename"),
+                    "fields": ex.get("fields", {}),
+                    "lines": ex.get("lines", []),
+                }
+            )
         entry["extracted"] = ex
         entry["filename"] = ex["filename"]
         rep.update(doc_id=did, version=len(entry["versions"]),
@@ -143,19 +164,28 @@ def assemble(
                                            "version": version})
             continue
         key = TYPE_KEY[ex["doc_type"]]
+        doc_version = version
+        po_rev: Optional[int] = None
         if key == "po":
-            rev = (ex["fields"].get("revision") or {}).get("value")
-            version = int(rev) if rev else version
-        ctx[key] = _doc_body(ex, key, did, version, tenant_id)
+            raw_rev = (ex["fields"].get("revision") or {}).get("value")
+            po_rev = int(raw_rev) if raw_rev is not None and str(raw_rev).strip().isdigit() else None
+            body = _doc_body(ex, key, did, po_rev if po_rev is not None else doc_version, tenant_id)
+            body["document_version"] = doc_version
+            body["po_revision"] = po_rev
+            ctx[key] = body
+        else:
+            ctx[key] = _doc_body(ex, key, did, version, tenant_id)
 
-    # ---- PO approval comes from the approval register, not from the document
+    # ---- PO approval comes from the approval register matched on business po_revision (never upload count)
     po = ctx.get("po")
     approved_rec = None
     if po:
         pon = norm_code((po.get("po_number") or {}).get("value"))
-        for rec in master.get("approved_pos", []):
-            if norm_code(rec["po_number"]) == pon and int(rec["version"]) == int(po["version"]):
-                approved_rec = rec
+        po_rev_val = po.get("po_revision")
+        if po_rev_val is not None:
+            for rec in master.get("approved_pos", []):
+                if norm_code(rec["po_number"]) == pon and int(rec["version"]) == int(po_rev_val):
+                    approved_rec = rec
         po["approved"] = approved_rec is not None
         if approved_rec:
             po["approved_by"] = approved_rec.get("approved_by")
