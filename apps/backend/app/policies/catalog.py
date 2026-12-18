@@ -183,11 +183,11 @@ RULE_TO_OBL: dict[str, Obligation] = {
 # RULE-028 (tool failure) has no obligation of its own in the BRD. A SYS-001 finding
 # carries the failed tool in ``subject``; the ledger marks every obligation that tool
 # feeds, so the Gate cannot return READY. (Proposed by S4; confirm with S2/S3.)
-# TODO(S4-04): add the new amount_check tool -> (OBL-PR, OBL-AMT) when it lands.
 TOOL_OBLIGATIONS: dict[str, tuple[Obligation, ...]] = {
     "document_check": (Obligation.BASE, Obligation.COM),
     "shipment_check": (Obligation.SHP,),
     "payment_check": (Obligation.BEN, Obligation.AMT),
+    "amount_check": (Obligation.PR, Obligation.AMT),  # S4-04: RULE-035 / 024 / 025 / 036
 }
 
 WAIVABLE_RULES: frozenset[str] = frozenset(r.rule_id for r in _RULES if r.waivable)

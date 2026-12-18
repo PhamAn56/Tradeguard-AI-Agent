@@ -15,6 +15,9 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 from typing import Any, Iterator, Optional
 
+from app.engines.normalize import norm_code
+from app.schemas.transaction import PaymentRequest
+
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS runs (
     run_id TEXT PRIMARY KEY,
@@ -57,6 +60,12 @@ CREATE TABLE IF NOT EXISTS tasks (
     run_id TEXT NOT NULL, task_id TEXT NOT NULL, status TEXT NOT NULL, note TEXT, by_who TEXT, at TEXT NOT NULL,
     PRIMARY KEY (run_id, task_id)
 );
+CREATE TABLE IF NOT EXISTS payment_requests (
+    tenant_id TEXT NOT NULL, id TEXT NOT NULL, supplier_id TEXT NOT NULL, invoice_ref_norm TEXT NOT NULL,
+    transaction_id TEXT, pr_json TEXT NOT NULL, created_at TEXT NOT NULL,
+    PRIMARY KEY (tenant_id, id)
+);
+CREATE INDEX IF NOT EXISTS ix_pr_lookup ON payment_requests(tenant_id, supplier_id, invoice_ref_norm);
 CREATE TABLE IF NOT EXISTS checklist (
     run_id TEXT NOT NULL, idx INTEGER NOT NULL, done INTEGER NOT NULL, by_who TEXT, at TEXT NOT NULL,
     PRIMARY KEY (run_id, idx)
@@ -140,6 +149,28 @@ class RunStore:
              "ORDER BY created_at DESC LIMIT 1")
         r = self._one(q, (tenant_id, run_key, *statuses))
         return json.loads(r["state_json"]) if r else None
+
+    # ----------------------------------------------------------- payment requests (S4-04)
+    def save_payment_request(self, tenant_id: str, pr: PaymentRequest, transaction_id: Optional[str] = None) -> None:
+        """Record a payment request so later requests for the same invoice can be recognised."""
+        if not pr.id or not pr.supplier_id or not pr.invoice_ref:
+            raise ValueError("payment request needs id, supplier_id and invoice_ref to be stored")
+        with self._tx():
+            self._x(
+                """INSERT INTO payment_requests(tenant_id, id, supplier_id, invoice_ref_norm, transaction_id,
+                                                pr_json, created_at) VALUES (?,?,?,?,?,?,?)
+                   ON CONFLICT(tenant_id, id) DO UPDATE SET supplier_id=excluded.supplier_id,
+                     invoice_ref_norm=excluded.invoice_ref_norm, transaction_id=excluded.transaction_id,
+                     pr_json=excluded.pr_json""",
+                (tenant_id, pr.id, norm_code(pr.supplier_id), norm_code(pr.invoice_ref), transaction_id,
+                 pr.model_dump_json(), now()))
+
+    def find_payment_requests(self, tenant_id: str, supplier_id: str, invoice_ref_norm: str) -> list[PaymentRequest]:
+        """Stored requests of this tenant and supplier for a normalised invoice reference (any transaction)."""
+        rows = self._all(
+            "SELECT pr_json FROM payment_requests WHERE tenant_id=? AND supplier_id=? AND invoice_ref_norm=? "
+            "ORDER BY created_at, id", (tenant_id, norm_code(supplier_id), norm_code(invoice_ref_norm)))
+        return [PaymentRequest.model_validate_json(r["pr_json"]) for r in rows]
 
     def latest_for_transaction(self, tenant_id: str, transaction_id: str, exclude: str) -> Optional[dict]:
         r = self._one(

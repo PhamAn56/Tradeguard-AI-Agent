@@ -172,7 +172,7 @@ def test_tool_failure_rule_and_tool_obligations():
     r = catalog.get("RULE-028")
     assert r.v1_code == "SYS-001" and r.level == Severity.CRITICAL and r.obligation is None
     covered = {o for obls in catalog.TOOL_OBLIGATIONS.values() for o in obls}
-    assert covered == set(Obligation) - {Obligation.PR}
+    assert covered == set(Obligation)  # amount_check (S4-04) feeds OBL-PR
 
 
 def test_invariants_and_system_rules_have_no_obligation():

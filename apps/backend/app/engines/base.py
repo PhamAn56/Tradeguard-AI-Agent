@@ -29,6 +29,10 @@ class Emitter:
         self.findings: list[Finding] = []
 
     # ------------------------------------------------------------------ #
+    def _rule(self, rule_id: str):
+        """Rule metadata (``version``, ``severity``). V2-only tools override this."""
+        return rules.get(rule_id)
+
     def emit(
         self,
         rule_id: str,
@@ -43,7 +47,7 @@ class Emitter:
         reason_code: Optional[str] = None,
         severity: Optional[Severity] = None,
     ) -> Finding:
-        rule = rules.get(rule_id)
+        rule = self._rule(rule_id)
         srcs = [s for s in sources if s is not None]
         evidence = [s.source for s in srcs if s.source is not None] + list(extra_evidence)
         confs = [s.confidence for s in srcs if s.confidence is not None]

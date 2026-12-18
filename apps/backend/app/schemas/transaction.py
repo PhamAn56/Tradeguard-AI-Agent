@@ -195,6 +195,45 @@ class PaymentTerms(BaseModel):
     balance_condition: Optional[str] = None  # e.g. "against copy B/L"
 
 
+class PaidKind(str, Enum):
+    DEPOSIT = "deposit"
+    PAYMENT = "payment"
+
+
+class PaidItem(BaseModel):
+    kind: PaidKind = PaidKind.PAYMENT
+    amount: Decimal
+    currency: str
+    paid_at: Optional[datetime] = None
+    reference: Optional[str] = None
+
+
+class PaymentRequest(BaseModel):
+    """The unit of control (BRD 6.1, 25.1). Every field is Optional so an incomplete request can be
+    represented and failed by RULE-035; a missing value is None, never 0. Server-side data."""
+
+    id: Optional[str] = None
+    supplier_id: Optional[str] = None
+    invoice_ref: Optional[str] = None
+    amount: Optional[Decimal] = None
+    currency: Optional[str] = None
+    due_basis: Optional[str] = None
+    beneficiary_ref: Optional[str] = None
+    created_by: Optional[str] = None
+
+
+class PaymentHistory(BaseModel):
+    """What the system knows was already paid for one invoice, or an explicit confirmation that
+    nothing was (BRD 6.1). An absent record is not the same as "nothing paid" (RULE-036)."""
+
+    invoice_ref: str
+    paid_items: list[PaidItem] = Field(default_factory=list)
+    confirmed_none_paid: bool = False
+    source: Optional[str] = None
+    confirmed_by: Optional[str] = None
+    confirmed_at: Optional[datetime] = None
+
+
 # --------------------------------------------------------------------------- #
 # Transaction context (output of D02, input of all checks)
 # --------------------------------------------------------------------------- #
@@ -227,6 +266,10 @@ class TransactionContext(BaseModel):
     verified_beneficiary: Optional[VerifiedBeneficiary] = None
     beneficiary_changes: list[BeneficiaryChange] = Field(default_factory=list)
     payment_terms: PaymentTerms = Field(default_factory=PaymentTerms)
+    # S4-04, server-side data (never trusted from a client): None means "not provided", not "none".
+    payment_request: Optional[PaymentRequest] = None
+    payment_history: Optional[PaymentHistory] = None
+    other_payment_requests: Optional[list[PaymentRequest]] = None  # lookup result; None = not looked up
     config: CheckConfig = Field(default_factory=CheckConfig)
 
     def all_docs(self) -> list[BaseDoc]:
