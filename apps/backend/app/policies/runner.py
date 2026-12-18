@@ -16,6 +16,9 @@ Server-side lookup (S4-04): ``payment_requests`` finds earlier Payment Requests 
 and invoice; the result is placed in the context before the checks run and is therefore part of the
 ``context_hash`` the ledger is bound to. Without it RULE-036 abstains (never "no duplicates").
 
+Isolation: the context and its hash are fixed, and the ledger (with its applicability) is created, before
+any tool runs; every tool gets a deep copy, so a tool cannot alter the snapshot the verdict is bound to.
+
 Tool failures become a Critical ``SYS-001`` finding whose ``subject`` is the tool name, which the
 ledger maps to RULE-028 on every obligation that tool feeds.
 """
@@ -30,6 +33,7 @@ from app.engines import rules
 from app.engines.matching.document_check import document_check
 from app.engines.normalize import norm_code
 from app.engines.payment_risk.amount_check import amount_check, resolve_supplier
+from app.engines.payment_risk.beneficiary_check import beneficiary_check
 from app.engines.payment_risk.payment_check import payment_check
 from app.engines.verification.shipment_check import shipment_check
 from app.policies import ledger as L
@@ -82,13 +86,14 @@ class PolicyGateRunner:
 
     def __init__(self, *, document_check_fn: Optional[CheckFn] = None, shipment_check_fn: Optional[CheckFn] = None,
                  payment_check_fn: Optional[CheckFn] = None, amount_check_fn: Optional[CheckFn] = None,
-                 payment_requests: Optional[PaymentRequestLookup] = None) -> None:
+                 beneficiary_check_fn: Optional[CheckFn] = None, payment_requests: Optional[PaymentRequestLookup] = None) -> None:
         self._lookup = payment_requests
         self._checks: tuple[tuple[str, CheckFn], ...] = (
             ("document_check", document_check_fn or document_check),
             ("shipment_check", shipment_check_fn or shipment_check),
             ("payment_check", payment_check_fn or payment_check),
             ("amount_check", amount_check_fn or amount_check),
+            ("beneficiary_check", beneficiary_check_fn or beneficiary_check),
         )
 
     def _with_lookup(self, ctx: TransactionContext) -> TransactionContext:
@@ -114,12 +119,14 @@ class PolicyGateRunner:
         return ctx.model_copy(update={"other_payment_requests": found})
 
     def _run_checks(self, ctx: TransactionContext) -> tuple[list[Finding], list[Finding], bool]:
+        """Run every tool on its own deep copy of the snapshot: a tool can neither change what the
+        next tool sees nor what the ledger was bound to."""
         findings: list[Finding] = []
         superseded: list[Finding] = []
         complete = True
         for name, fn in self._checks:
             try:
-                out = fn(ctx)
+                out = fn(ctx.model_copy(deep=True))
             except Exception as exc:  # noqa: BLE001 - any tool failure must close the gate
                 findings.append(_system_finding(name, "tool_error", f"{name} did not complete ({type(exc).__name__})"))
                 complete = False
@@ -167,11 +174,16 @@ class PolicyGateRunner:
             return _result(ReadinessStatus.BLOCKED, [f], False, {"error": "tenant_violation"})
 
         ctx = self._with_lookup(ctx)
-        findings, superseded, checks_ok = self._run_checks(ctx)
         stop = stop_reason if stop_reason is not None else stop_reason_from_halt(halted_reason)
-        try:
-            ledger = L.apply_findings(L.new_ledger(ctx, context_hash(ctx)), findings)
+        try:  # snapshot hash and applicability are fixed here, before any tool runs
+            base_ledger = L.new_ledger(ctx, context_hash(ctx))
         except Exception as exc:  # noqa: BLE001 - the Gate must never be skipped by a ledger error
+            f = _system_finding("ledger", "ledger_error", f"ledger could not be built ({type(exc).__name__})")
+            return _result(ReadinessStatus.BLOCKED, [f], False, {"error": "ledger_error"})
+        findings, superseded, checks_ok = self._run_checks(ctx)
+        try:
+            ledger = L.apply_findings(base_ledger, findings)
+        except Exception as exc:  # noqa: BLE001
             f = _system_finding("ledger", "ledger_error", f"ledger could not be built ({type(exc).__name__})")
             return _result(ReadinessStatus.BLOCKED, [*findings, f], False, {"error": "ledger_error"})
         verdict: GateResult = gate(ledger, stop)

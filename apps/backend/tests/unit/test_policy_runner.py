@@ -69,10 +69,11 @@ def test_foreign_tenant_document_is_blocked(raw):
     assert res["readiness"] == "BLOCKED"
 
 
-@pytest.mark.parametrize("tool", ["document_check", "shipment_check", "payment_check", "amount_check"])
+@pytest.mark.parametrize("tool", ["document_check", "shipment_check", "payment_check", "amount_check",
+                                  "beneficiary_check"])
 def test_tool_failure_is_blocked_never_ready(clean, tool):
     fns = {"document_check_fn": ok_tool, "shipment_check_fn": ok_tool, "payment_check_fn": ok_tool,
-           "amount_check_fn": ok_tool}
+           "amount_check_fn": ok_tool, "beneficiary_check_fn": ok_tool}
     fns[f"{tool}_fn"] = boom
     res = PolicyGateRunner(**fns).verify(clean)
     assert res["readiness"] == "BLOCKED"
@@ -87,7 +88,7 @@ def test_tool_returning_garbage_is_blocked(clean):
 
 def test_tools_returning_nothing_never_ready(clean):
     res = PolicyGateRunner(document_check_fn=ok_tool, shipment_check_fn=ok_tool, payment_check_fn=ok_tool,
-                           amount_check_fn=ok_tool).verify(clean)
+                           amount_check_fn=ok_tool, beneficiary_check_fn=ok_tool).verify(clean)
     assert res["readiness"] == "NOT_ASSESSED"
 
 
