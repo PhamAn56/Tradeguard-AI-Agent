@@ -40,6 +40,10 @@ from app.documents.extraction.extract import (
     read_file,
     sniff,
 )
+from app.documents.extraction.grounding import (
+    enforce_grounding_on_extracted,
+    verify_extracted_document,
+)
 from app.schemas.v2_contracts import GroundedField
 
 PROMPT_VERSION = "skill001-v1"
@@ -275,6 +279,7 @@ def extract_hybrid(
     min_confidence: float = 0.85,
     budget_tokens: int = 50_000,
     enable_vision: bool = True,
+    enforce_grounding: bool = True,
     grounding_fn: Optional[Callable[[dict[str, Any], ReadResult], list[GroundedField]]] = None,
 ) -> HybridExtractionResult:
     """Run deterministic-first hybrid document extraction with tenant-isolated caching.
@@ -388,8 +393,10 @@ def extract_hybrid(
                 result.needs_human_review = True
                 result.provider_error = str(err)
 
-    if grounding_fn is not None:
-        result.grounded_fields = grounding_fn(result.extracted, rr)
+    active_grounding = grounding_fn or (verify_extracted_document if enforce_grounding else None)
+    if active_grounding is not None:
+        result.grounded_fields = active_grounding(result.extracted, rr)
+        enforce_grounding_on_extracted(result.extracted, result.grounded_fields)
         if any(g.abstained for g in result.grounded_fields):
             result.needs_human_review = True
 

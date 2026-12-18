@@ -112,7 +112,7 @@ def investigator(system, messages, tools):
 def test_skill_registry_loads_only_implemented_skills():
     skills = load_skills()
     assert {"SKILL-007", "SKILL-008", "SKILL-011"} <= {k for k, s in skills.items() if s.active}
-    assert not skills["SKILL-001"].active and not skills["SKILL-003"].active
+    assert skills["SKILL-001"].active and not skills["SKILL-003"].active
     for s in skills.values():
         assert set(s.tools) <= TOOLS.names(), s.skill_id
 
