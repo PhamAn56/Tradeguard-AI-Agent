@@ -261,6 +261,16 @@ def _reapply_waiver(r: RuleResult) -> None:
     r.waiver_id, r.waived_status = None, None
 
 
+def accepts_finding(code: str) -> bool:
+    """True if ``apply_findings`` can take a finding with this rule id (V1 code or RULE-xxx):
+    a catalog check rule, or RULE-028 (tool failure). Callers use it to refuse bad ids up front."""
+    rule_id = catalog.V1_TO_RULE.get(code, code)
+    if rule_id == TOOL_FAILURE_RULE:
+        return True
+    spec = catalog.RULES.get(rule_id)
+    return spec is not None and spec.kind == RuleKind.CHECK
+
+
 def apply_findings(ledger: Ledger, findings: Iterable[Finding]) -> Ledger:
     """Re-evaluate the ledger from the complete findings of one run on this snapshot."""
     out = ledger.model_copy(deep=True)
@@ -274,7 +284,7 @@ def apply_findings(ledger: Ledger, findings: Iterable[Finding]) -> Ledger:
             _tool_failure(out, f)
             continue
         spec = catalog.RULES.get(rule_id)
-        if spec is None or spec.kind != RuleKind.CHECK:
+        if not accepts_finding(f.rule_id):
             raise UnknownRuleError(f"finding for unknown check rule {f.rule_id!r}")
         obl, r = index[rule_id]
         _merge(out, obl, r, f, spec, seen)

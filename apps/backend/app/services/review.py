@@ -26,6 +26,19 @@ class ReviewError(Exception):
         self.code = code
 
 
+def effective_decision_status(state: dict) -> str:
+    """Decision status the review path trusts (BUG-07 guard).
+
+    A decision without findings means nothing was verified, whatever status is stored: a run saved
+    before the BUG-07 fix, or one returned from the idempotency cache, can still say READY with an
+    empty findings list. Only ``blocked`` stays as stored (it is the safe direction)."""
+    d = state.get("decision") or {}
+    status = d.get("status") or "not_assessed"
+    if not d.get("findings") and status != "blocked":
+        return "not_assessed"
+    return status
+
+
 def finding_key(f: dict) -> str:
     return f"{f['rule_id']}|{f.get('subject') or ''}"
 
@@ -52,7 +65,7 @@ def submit_review(store: RunStore, run_id: str, tenant_id: str, action: str, rev
     if state["status"] not in ("awaiting_review", "fix_requested"):
         raise ReviewError(f"run is '{state['status']}', not open for review", "not_reviewable")
 
-    decision = state["decision"]["status"]
+    decision = effective_decision_status(state)
     if action == "approve":
         if decision == "blocked":
             raise ReviewError("blocked: resolve critical findings and upload a revision first", "blocked")
@@ -82,7 +95,7 @@ def approval_view(store: RunStore, state: dict) -> dict[str, Any]:
     reviews = store.reviews(state["run_id"])
     last = reviews[-1] if reviews else None
     open_ = state["status"] in ("awaiting_review", "fix_requested")
-    decision = (state.get("decision") or {}).get("status")
+    decision = effective_decision_status(state)
     return {
         "can_review": open_,
         "can_approve": open_ and decision not in ("blocked", "not_assessed"),

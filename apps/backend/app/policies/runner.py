@@ -91,7 +91,12 @@ class PolicyGateRunner:
                 complete = False
                 continue
             for item in out:
-                if isinstance(item, Finding):
+                if isinstance(item, Finding) and not L.accepts_finding(item.rule_id):
+                    # an id the catalog does not know must not reach the ledger (it would raise)
+                    findings.append(_system_finding(name, "unknown_rule",
+                                                    f"{name} emitted a finding for unknown rule {item.rule_id!r}"))
+                    complete = False
+                elif isinstance(item, Finding):
                     findings.append(item)
                 else:
                     findings.append(_system_finding(name, "invalid_finding",
@@ -122,7 +127,11 @@ class PolicyGateRunner:
 
         findings, checks_ok = self._run_checks(ctx)
         stop = stop_reason if stop_reason is not None else stop_reason_from_halt(halted_reason)
-        ledger = L.apply_findings(L.new_ledger(ctx, context_hash(ctx)), findings)
+        try:
+            ledger = L.apply_findings(L.new_ledger(ctx, context_hash(ctx)), findings)
+        except Exception as exc:  # noqa: BLE001 - the Gate must never be skipped by a ledger error
+            f = _system_finding("ledger", "ledger_error", f"ledger could not be built ({type(exc).__name__})")
+            return _result(ReadinessStatus.BLOCKED, [*findings, f], False, {"error": "ledger_error"})
         verdict: GateResult = gate(ledger, stop)
         all_rules_reported = all(r.complete for _, r in ledger.results() if r.applicable)
         raw = {

@@ -8,7 +8,8 @@ import pytest
 from app.agents.orchestrator.graph import canonical_hash
 from app.policies.catalog import Obligation
 from app.policies.runner import ENGINE_NAME, PolicyGateRunner
-from app.schemas.transaction import StopReason, TransactionContext
+from app.engines.matching.document_check import document_check
+from app.schemas.transaction import Finding, Outcome, Severity, StopReason, TransactionContext
 
 DEV = Path(__file__).resolve().parents[4] / "datasets" / "evaluation" / "v1" / "dev.jsonl"
 KEYS = {"readiness", "decision", "findings", "engine_used", "complete", "raw_result"}
@@ -125,3 +126,43 @@ def test_gate_is_never_ready_before_amount_check_exists():
     runner = PolicyGateRunner()
     ready = [c["case_id"] for c in _dev_cases() if runner.verify(c["context"])["readiness"] == "READY"]
     assert not ready, ready
+
+
+# ---- P2: a finding with an unknown rule id must not crash the runner ---------------------------- #
+def _finding(rule_id, outcome=Outcome.FAIL, severity=Severity.MAJOR):
+    return Finding(rule_id=rule_id, rule_version="1", check="test", outcome=outcome, severity=severity,
+                   message="x", subject="s")
+
+
+@pytest.mark.parametrize("bad_id", ["ZZZ-999", "RULE-999", "RULE-029", "", "doc-001"])
+def test_unknown_rule_id_becomes_system_failure_not_an_exception(clean, bad_id):
+    runner = PolicyGateRunner(document_check_fn=lambda c: [_finding(bad_id, Outcome.PASS, Severity.INFO)])
+    res = runner.verify(clean)
+    assert res["readiness"] == "BLOCKED" and res["complete"] is False
+    sys_f = [f for f in res["findings"] if f["rule_id"] == "SYS-001"]
+    assert sys_f and sys_f[0]["subject"] == "document_check" and sys_f[0]["reason_code"] == "unknown_rule"
+    assert not any(f["rule_id"] == bad_id for f in res["findings"]), "the invalid finding must not reach the ledger"
+
+
+def test_valid_findings_beside_an_invalid_one_are_kept(clean):
+    good = document_check(TransactionContext.model_validate(clean))
+    runner = PolicyGateRunner(document_check_fn=lambda c: [*good, _finding("ZZZ-999")])
+    res = runner.verify(clean)
+    assert res["readiness"] == "BLOCKED"
+    assert {f.rule_id for f in good} <= {f["rule_id"] for f in res["findings"]}
+
+
+def test_unknown_finding_marks_the_tools_obligations(clean):
+    res = PolicyGateRunner(payment_check_fn=lambda c: [_finding("ZZZ-999")]).verify(clean)
+    marked = {o["id"] for o in res["raw_result"]["ledger"]["obligations"]
+              if any(r["rule_id"] == "RULE-028" for r in o["rule_results"])}
+    assert marked == {"OBL-BEN", "OBL-AMT"}
+
+
+def test_unexpected_ledger_error_is_blocked_not_raised(clean, monkeypatch):
+    def broken(ledger, findings):
+        raise RuntimeError("boom")
+    monkeypatch.setattr("app.policies.runner.L.apply_findings", broken)
+    res = PolicyGateRunner().verify(clean)
+    assert res["readiness"] == "BLOCKED" and res["complete"] is False
+    assert any(f["rule_id"] == "SYS-001" and f["subject"] == "ledger" for f in res["findings"])
