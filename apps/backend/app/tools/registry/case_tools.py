@@ -223,11 +223,27 @@ def search_emails(ws: CaseWorkspace, query: str) -> dict:
 
 
 def compare_po_revisions(ws: CaseWorkspace) -> dict:
+    from app.skills.po_reconstruction.reconstruct import reconstruct_po_timeline  # noqa: PLC0415
+
     po = ws.ctx.get("po") or {}
-    return {"current_po": {"po_number": _val(po.get("po_number")), "doc_id": po.get("doc_id"),
-                           "version": po.get("doc_version") or (po.get("source") or {}).get("doc_version")},
-            "approval_register": ws.po_register or {"note": "no approval register on file"},
-            "approved_lines": [{k: _val(ln.get(k)) for k in ("sku", "qty", "unit_price")} for ln in po.get("lines") or []]}
+    inv = ws.ctx.get("invoice") or {}
+    recon, _skill_res = reconstruct_po_timeline(
+        po_doc=po,
+        invoice_doc=inv,
+        po_register=ws.po_register,
+        master_approved_pos=ws.master.get("approved_pos", []),
+        emails=ws.emails,
+    )
+    return {
+        "current_po": {
+            "po_number": _val(po.get("po_number")),
+            "doc_id": po.get("doc_id"),
+            "version": po.get("version") or po.get("doc_version") or (po.get("source") or {}).get("doc_version"),
+        },
+        "approval_register": ws.po_register or {"note": "no approval register on file"},
+        "approved_lines": [{k: _val(ln.get(k)) for k in ("sku", "qty", "unit_price")} for ln in po.get("lines") or []],
+        **recon,
+    }
 
 
 # --------------------------------------------------------------------------- control tools

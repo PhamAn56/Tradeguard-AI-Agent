@@ -127,9 +127,18 @@ def assemble(
         # one current document per type: a different number replaces the old one in this transaction
         for old_id in [k for k, r in registry.items() if r["doc_type"] == ex["doc_type"] and k != did]:
             registry.pop(old_id)
-        entry = registry.setdefault(did, {"doc_type": ex["doc_type"], "versions": []})
+        entry = registry.setdefault(did, {"doc_type": ex["doc_type"], "versions": [], "version_history": []})
         if ex["sha256"] not in entry["versions"]:
             entry["versions"].append(ex["sha256"])
+            entry.setdefault("version_history", []).append(
+                {
+                    "version": len(entry["versions"]),
+                    "sha256": ex["sha256"],
+                    "filename": ex.get("filename"),
+                    "fields": ex.get("fields", {}),
+                    "lines": ex.get("lines", []),
+                }
+            )
         entry["extracted"] = ex
         entry["filename"] = ex["filename"]
         rep.update(doc_id=did, version=len(entry["versions"]),
