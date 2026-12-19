@@ -9,6 +9,7 @@ SQL is written once with '?' placeholders and translated for PostgreSQL.
 from __future__ import annotations
 
 import json
+import logging
 import sqlite3
 import threading
 from contextlib import contextmanager
@@ -94,6 +95,9 @@ CREATE TABLE IF NOT EXISTS payment_history (
 """
 
 
+logger = logging.getLogger(__name__)
+
+
 def now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="milliseconds")
 
@@ -101,6 +105,7 @@ def now() -> str:
 class RunStore:
     def __init__(self, path: str = ":memory:"):
         self._lock = threading.RLock()
+        self.idempotency_index_error: Optional[str] = None
         self.pg = path.startswith(("postgresql://", "postgres://"))
         if self.pg:
             import psycopg
@@ -154,15 +159,32 @@ class RunStore:
                 (inv_norm, pr_id),
             )
 
-        # Enforce idempotency uniqueness at DB level (SQLite & PostgreSQL partial unique index)
-        try:
-            self._db.execute(
-                "CREATE UNIQUE INDEX IF NOT EXISTS ux_pr_tenant_idem "
-                "ON payment_requests(tenant_id, idempotency_key) WHERE idempotency_key IS NOT NULL"
+        # Enforce idempotency uniqueness at DB level (SQLite & PostgreSQL partial unique index).
+        # Do NOT silently swallow exceptions or auto-delete legacy duplicates; switch to fail-closed mode.
+        dups = self._db.execute(
+            """SELECT tenant_id, idempotency_key, COUNT(*) AS cnt
+               FROM payment_requests
+               WHERE idempotency_key IS NOT NULL
+               GROUP BY tenant_id, idempotency_key
+               HAVING COUNT(*) > 1"""
+        ).fetchall()
+        if dups:
+            dup_desc = ", ".join(
+                f"(tenant={r['tenant_id']}, key={r['idempotency_key']}, count={r['cnt']})"
+                for r in dups[:5]
             )
-        except Exception:
-            # Never fail startup on pre-existing duplicate legacy data; application lock still guards new writes
-            pass
+            self.idempotency_index_error = (
+                "Cannot enforce unique index ux_pr_tenant_idem due to legacy duplicate "
+                f"idempotency keys in payment_requests: {dup_desc}. "
+                "Payment Request creation is fail-closed until duplicates are manually resolved."
+            )
+            logger.error(self.idempotency_index_error)
+            return
+
+        self._db.execute(
+            "CREATE UNIQUE INDEX IF NOT EXISTS ux_pr_tenant_idem "
+            "ON payment_requests(tenant_id, idempotency_key) WHERE idempotency_key IS NOT NULL"
+        )
 
     # ------------------------------------------------------------ plumbing
     def _q(self, sql: str) -> str:
@@ -325,6 +347,9 @@ class RunStore:
     # ------------------------------------------------- payment requests (S1-03 / S4-04 unified)
     def save_payment_request(self, pr: dict[str, Any]) -> None:
         from app.engines.normalize import norm_code
+
+        if self.idempotency_index_error:
+            raise RuntimeError(self.idempotency_index_error)
 
         ts = now()
         inv_norm = pr.get("invoice_ref_norm") or norm_code(pr["invoice_ref"])

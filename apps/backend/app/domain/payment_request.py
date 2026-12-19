@@ -71,6 +71,15 @@ def _pr_fingerprint(pr: PaymentRequest) -> tuple[str, str, str, str, str, Option
     )
 
 
+def _is_unique_violation(exc: BaseException) -> bool:
+    """Return True for SQLite or PostgreSQL unique/integrity constraint violations."""
+    name = type(exc).__name__
+    msg = str(exc).lower()
+    if name in ("IntegrityError", "UniqueViolation"):
+        return True
+    return "unique constraint" in msg or "duplicate key value violates unique constraint" in msg
+
+
 class PaymentRequestService:
     """Tenant-isolated Payment Request lifecycle & payment history persistence."""
 
@@ -87,6 +96,8 @@ class PaymentRequestService:
         created_by: str,
     ) -> tuple[PaymentRequest, ServerContextMetadata, bool]:
         """Create a PaymentRequest idempotently; returns (pr, meta, deduplicated)."""
+        if self.store.idempotency_index_error:
+            raise RuntimeError(self.store.idempotency_index_error)
         with self.store._lock:
             if req.idempotency_key:
                 existing = self.store.find_payment_request_by_idempotency(tenant_id, req.idempotency_key)
@@ -133,9 +144,9 @@ class PaymentRequestService:
             )
             try:
                 self.store.save_payment_request(pr.model_dump(mode="json"))
-            except Exception:
-                # Handle cross-process unique index race on (tenant_id, idempotency_key)
-                if req.idempotency_key:
+            except Exception as exc:
+                # Handle cross-connection / cross-process unique index race on (tenant_id, idempotency_key)
+                if req.idempotency_key and _is_unique_violation(exc):
                     existing = self.store.find_payment_request_by_idempotency(tenant_id, req.idempotency_key)
                     if existing is not None:
                         pr_ex = PaymentRequest.model_validate(existing)
