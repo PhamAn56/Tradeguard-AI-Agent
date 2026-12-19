@@ -10,6 +10,7 @@ import json
 
 import pytest
 
+from conftest import pr_lookup
 from app.policies import ledger as L
 from app.policies.cache import ResultCache, ResultKey, result_key, reuse_ledger
 from app.policies.catalog import MANDATORY_TOOLS, Obligation
@@ -44,7 +45,7 @@ class Counting:
 
 def make(cache, version="p1", counting=None):
     counting = counting or Counting()
-    r = PolicyGateRunner(payment_requests=RunStore().find_payment_requests, cache=cache, policy_version=version,
+    r = PolicyGateRunner(payment_requests=pr_lookup(RunStore()), cache=cache, policy_version=version,
                          **counting.fns)
     return r, counting
 
@@ -133,7 +134,7 @@ def test_without_a_policy_version_nothing_is_cached(clean):
 
 
 def test_without_a_cache_behaviour_is_unchanged(clean):
-    res = PolicyGateRunner(payment_requests=RunStore().find_payment_requests).verify(clean)
+    res = PolicyGateRunner(payment_requests=pr_lookup(RunStore())).verify(clean)
     assert res["raw_result"]["cache"] == {"hit": False, "key": None} and res["readiness"] == "READY"
 
 
@@ -171,7 +172,7 @@ def test_cache_is_keyed_by_the_snapshot_so_tenants_do_not_share_results(clean):
 
 # ---- STALE: a ledger reused under a different key --------------------------------------------- #
 def passed_ledger(clean):
-    res = PolicyGateRunner(payment_requests=RunStore().find_payment_requests).verify(clean)
+    res = PolicyGateRunner(payment_requests=pr_lookup(RunStore())).verify(clean)
     return L.Ledger.model_validate(res["raw_result"]["ledger"])
 
 

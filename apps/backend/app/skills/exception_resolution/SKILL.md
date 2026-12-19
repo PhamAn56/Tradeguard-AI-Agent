@@ -1,45 +1,50 @@
+---
+id: SKILL-008
+name: Exception Resolution
+status: implemented
+version: 0.2.0
+owner: S3 (Thành)
+mode: investigate
+activates_on: OBL-BASE, OBL-COM, OBL-SHP, OBL-AMT
+tools: read_ledger, read_doc_page, search_emails, compare_po_revisions, read_master, propose_fact, create_task, draft_request, finish
+---
 # SKILL-008: Exception Resolution
-
-- **Skill ID**: `SKILL-008`
-- **Skill Name**: Exception Resolution
-- **Status**: `Scaffolded (Not Implemented)`
-- **Owner**: S3 (Thành)
-- **Version**: `0.1.0-draft`
 
 ## Purpose
 
-Generate structured resolution tasks and draft follow-up communications (e.g., supplier clarification emails, document revision requests) for open verification findings.
+For each open commercial, shipment or amount finding, find out what happened, who can fix it and what evidence would close it; draft the request for a person to send.
 
 ## Activation Conditions
 
-- One or more verification obligations or findings are in `OPEN` / `NEEDS_REVIEW` / `BLOCKED` status.
+- Any of `OBL-BASE`, `OBL-COM`, `OBL-SHP`, `OBL-AMT` is not PASSED.
 
-## Required Inputs
+## Instructions
 
-- `payment_request_id` / `transaction_id`
-- Structured `RiskFinding` / obligation list and evidence references
-
-## Expected Outputs
-
-- Actionable `ResolutionTask` objects and draft messages for human review (copy/edit/send by human only).
+1. Call `read_ledger` and read the open findings (rule, expected, actual, documents).
+2. Look for an explanation before asking anyone: `search_emails` with the SKU, PO or invoice number; `compare_po_revisions` for price or quantity changes; `read_doc_page` for the documents involved.
+3. If an email from the buyer side shows a change was agreed (for example a new unit price), record it with `propose_fact` citing that email. A proposed fact waits for the merchandiser to confirm; it does not close the finding by itself.
+4. If an email comes only from the supplier side, it is a claim, not an agreement: ask for confirmation instead of proposing a fact.
+5. For each finding that still needs someone, `create_task` for the right owner (merchandiser for price/PO, forwarder for B/L, supplier for invoice/packing list, AP for amounts) and `draft_request` to that recipient, citing the finding and documents.
+6. Group several findings for the same recipient into one draft.
+7. Call `finish` with outcome `waiting_external` when you asked a third party, otherwise `needs_human`.
 
 ## Allowed Tools
 
-- Resolution drafting tools (`app/tools/resolution/`).
+`read_ledger`, `read_doc_page`, `search_emails`, `compare_po_revisions`, `read_master`, `propose_fact`, `create_task`, `draft_request`, `finish`.
 
 ## Evidence Requirements
 
-- Every resolution task and draft message must link directly to specific `finding_id` and `evidence_reference` values.
+- Every task and draft links to rule ids and doc_ids / `email:<id>`.
 
 ## Safety Constraints
 
-- **Cannot automatically send external messages or emails.**
-- **Cannot waive exceptions or alter policy outcomes.**
+- Cannot send messages (drafts only), waive findings or change rule outcomes.
+- Cannot approve a PO revision; a proposed fact needs a person.
 
 ## Completion Criteria
 
-- Every open finding has a corresponding structured resolution task and/or human-reviewable draft.
+- Every open finding has a task, a proposed fact awaiting confirmation, or a stated reason why not.
 
 ## Failure and Escalation Conditions
 
-- Contradictory findings or missing evidence references → flag for manual trade finance officer handling.
+- Contradictory evidence or missing references: say so in the finish summary and leave it to a person. If the model is unavailable, the V1 template tasks remain (fallback).

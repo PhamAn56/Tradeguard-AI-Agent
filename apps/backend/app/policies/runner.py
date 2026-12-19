@@ -61,7 +61,8 @@ assert set(_DEFAULT_TOOLS) == set(MANDATORY_TOOLS), "policy lists a mandatory to
 # V1 findings that amount_check replaces on the V2 path (one place computes the amount due). They are
 # kept in raw_result["superseded_findings"] for audit but never reach the ledger.
 SUPERSEDED_V1 = {"payment_check": frozenset({"PAY-006"})}
-# (tenant_id, supplier_id, normalised invoice_ref) -> earlier payment requests; RunStore.find_payment_requests
+# (tenant_id, supplier_id, normalised invoice_ref) -> earlier payment requests; built by
+# app.policies.payment_context.StorePaymentLookups over the S1 RunStore.find_payment_requests
 PaymentRequestLookup = Callable[[str, str, str], list[PaymentRequest]]
 _DECISION = {
     ReadinessStatus.NOT_ASSESSED: "not_assessed",

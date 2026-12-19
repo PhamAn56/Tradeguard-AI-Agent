@@ -9,7 +9,7 @@ from decimal import Decimal
 
 import pytest
 
-from conftest import build
+from conftest import build, pr_lookup
 from app.engines.payment_risk.beneficiary_check import beneficiary_check
 from app.engines.payment_risk.payment_check import payment_check
 from app.policies import catalog
@@ -160,7 +160,7 @@ def test_blank_instruction_account_cannot_match_a_blank_master(clean):
 def test_beneficiary_check_failure_marks_only_obl_ben(clean):
     def boom(_ctx):
         raise RuntimeError("x")
-    res = PolicyGateRunner(beneficiary_check_fn=boom, payment_requests=RunStore().find_payment_requests).verify(clean)
+    res = PolicyGateRunner(beneficiary_check_fn=boom, payment_requests=pr_lookup(RunStore())).verify(clean)
     assert res["readiness"] == "BLOCKED"
     marked = {o["id"] for o in res["raw_result"]["ledger"]["obligations"]
               if any(r["rule_id"] == "RULE-028" for r in o["rule_results"])}
@@ -178,7 +178,7 @@ def mutating_tool(ctx):
 
 
 def test_a_tool_cannot_change_the_snapshot_the_ledger_is_bound_to(clean):
-    lookup = RunStore().find_payment_requests
+    lookup = pr_lookup(RunStore())
     expected = context_hash(PolicyGateRunner(payment_requests=lookup)._with_lookup(
         TransactionContext.model_validate(clean)))
     res = PolicyGateRunner(document_check_fn=mutating_tool, payment_requests=lookup).verify(clean)
@@ -188,7 +188,7 @@ def test_a_tool_cannot_change_the_snapshot_the_ledger_is_bound_to(clean):
 def test_applicability_is_decided_before_any_tool_runs(clean):
     """A tool that deletes the instruction must not turn RULE-021/022/023/026 into NOT_APPLICABLE."""
     res = PolicyGateRunner(document_check_fn=mutating_tool,
-                           payment_requests=RunStore().find_payment_requests).verify(clean)
+                           payment_requests=pr_lookup(RunStore())).verify(clean)
     for rid in ("RULE-021", "RULE-022", "RULE-023"):
         assert rule_result(res, rid)["status"] != "NOT_APPLICABLE", rid
 
@@ -202,13 +202,13 @@ def test_each_tool_gets_its_own_copy_of_the_context(clean):
 
     PolicyGateRunner(document_check_fn=mutating_tool, shipment_check_fn=spy, payment_check_fn=spy,
                      amount_check_fn=spy, beneficiary_check_fn=spy,
-                     payment_requests=RunStore().find_payment_requests).verify(clean)
+                     payment_requests=pr_lookup(RunStore())).verify(clean)
     assert len(seen) == 4 and all(s == (clean["supplier_id"], True, Decimal(str(clean["payment_terms"]["deposit_pct"]))) for s in seen)
 
 
 def test_a_tampering_tool_does_not_change_the_verdict(clean):
     ok = runner().verify(clean)
-    tampered = PolicyGateRunner(payment_requests=RunStore().find_payment_requests)
+    tampered = PolicyGateRunner(payment_requests=pr_lookup(RunStore()))
     tampered._checks = (("document_check", mutating_tool),) + tampered._checks[1:]
     res = tampered.verify(clean)
     assert ok["readiness"] == "READY"

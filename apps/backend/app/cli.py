@@ -76,6 +76,10 @@ def main(argv: list[str] | None = None) -> int:
     rl = sub.add_parser("rules", help="S4-01: export Rule Catalog v2 (level, closure, obligation) for review")
     rl.add_argument("--format", choices=["md", "csv"], default="md")
     rl.add_argument("--out", help="write to this file instead of stdout")
+    ag = sub.add_parser("agent", help="S3-03: run a case, then the V2 agent (or V1.75) on it")
+    ag.add_argument("file")
+    ag.add_argument("--variant", choices=["v2", "v1_75"], default="v2")
+    ag.add_argument("--explain", choices=["ap", "cfo"], help="also print the SKILL-011 explanation")
     a = ap.parse_args(argv)
 
     if a.cmd == "rules":
@@ -87,6 +91,37 @@ def main(argv: list[str] | None = None) -> int:
             Path(a.out).write_text(text, encoding="utf-8")
         else:
             sys.stdout.write(text)
+        return 0
+
+    if a.cmd == "agent":
+        from app.agents.runtime.explain import explain
+        from app.agents.runtime.service import evaluate
+        store = RunStore()
+        engine = Engine(store=store)
+        with open(a.file, encoding="utf-8") as fh:
+            st = engine.run(json.load(fh))
+        r = evaluate(st, store, variant=a.variant)
+        print(f"=== {st['transaction_id']}  gate={r['gate_before']}")
+        if not r["ran"]:
+            print("    " + r["reason"])
+            return 0
+        print(f"    variant={r['variant']} model={r['model']} skills={r['skills']} stop={r['stop_reason']}"
+              + (f"  ({r['note']})" if r.get("note") else ""))
+        for ev in r["trace"]:
+            if ev["kind"] == "tool":
+                print(f"      {ev['step']:>2} {ev['tool']:<20} {'ok ' if ev['ok'] else 'ERR'} {ev['detail'][:110]}")
+        for f in r["facts"]:
+            print(f"    FACT (pending human) {f['field']} = {f['value']}  from {f['source_ref']}")
+        for t in r["tasks"]:
+            print(f"    TASK [{t['owner_role']}] {t['title']}" + (f"  call {t['callback_phone']}" if t.get("callback_phone") else ""))
+        for d in r["drafts"]:
+            print(f"    DRAFT to {d['recipient']}: {d['subject']}")
+        if r.get("finish"):
+            print(f"    SUMMARY: {r['finish']['summary']}")
+        print(f"    gate after agent: {r['gate_after']}  budget={r['budget']['steps']} steps")
+        if a.explain:
+            for line in explain(st, a.explain)["sentences"]:
+                print(f"    > {line}")
         return 0
 
     if a.cmd == "dataset":

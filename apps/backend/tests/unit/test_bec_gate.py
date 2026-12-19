@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import build
+from conftest import build, pr_lookup
 from app.policies import catalog, ledger as L
 from app.policies.catalog import Obligation
 from app.policies.gate import gate
@@ -47,7 +47,7 @@ def with_payment_data(ctx: dict) -> dict:
 
 
 def runner():
-    return PolicyGateRunner(payment_requests=RunStore().find_payment_requests)
+    return PolicyGateRunner(payment_requests=pr_lookup(RunStore()))
 
 
 @pytest.fixture(scope="module")

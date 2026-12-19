@@ -46,6 +46,8 @@ class Sourced(BaseModel, Generic[T]):
     value: Optional[T] = None
     source: Optional[Evidence] = None
     confidence: Optional[float] = None  # None = not reported by extractor
+    grounded: Optional[bool] = None  # S1-05 RULE-039 verbatim grounding status
+    abstained: Optional[bool] = None  # True when grounding failed -> human review
 
     @model_validator(mode="before")
     @classmethod

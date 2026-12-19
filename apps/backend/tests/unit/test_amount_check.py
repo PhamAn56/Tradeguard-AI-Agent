@@ -9,7 +9,7 @@ from decimal import Decimal
 
 import pytest
 
-from conftest import build
+from conftest import build, pr_lookup, seed_pr
 from app.engines.payment_risk.amount_check import amount_check
 from app.policies import catalog
 from app.policies.catalog import Obligation
@@ -245,31 +245,31 @@ def test_amount_check_failure_marks_pr_and_amt():
     assert covered == set(Obligation)
 
 
-# ---- store: find_payment_requests ------------------------------------------------------------ #
+# ---- store (S1 canonical) seen through the S4 adapter ----------------------------------------- #
 def _pr(**over):
     return PaymentRequest.model_validate({**PR, **over})
 
 
 def test_store_finds_by_supplier_and_normalised_invoice_ref():
     s = RunStore()
-    s.save_payment_request("t1", _pr(id="PR-1", invoice_ref="INV-APG-2611"), transaction_id="TX-1")
-    s.save_payment_request("t1", _pr(id="PR-2", invoice_ref="INV-OTHER"), transaction_id="TX-2")
-    s.save_payment_request("t1", _pr(id="PR-3", supplier_id="SUP-X"), transaction_id="TX-3")
-    s.save_payment_request("t2", _pr(id="PR-4"), transaction_id="TX-4")  # other tenant
-    got = s.find_payment_requests("t1", "SUP-VN-ANPHU", "INVAPG2611")
+    seed_pr(s, "t1", _pr(id="PR-1", invoice_ref="INV-APG-2611"), transaction_id="TX-1")
+    seed_pr(s, "t1", _pr(id="PR-2", invoice_ref="INV-OTHER"), transaction_id="TX-2")
+    seed_pr(s, "t1", _pr(id="PR-3", supplier_id="SUP-X"), transaction_id="TX-3")
+    seed_pr(s, "t2", _pr(id="PR-4"), transaction_id="TX-4")  # other tenant
+    got = pr_lookup(s)("t1", "SUP-VN-ANPHU", "INVAPG2611")
     assert [p.id for p in got] == ["PR-1"] and isinstance(got[0], PaymentRequest)
 
 
 def test_store_save_is_idempotent_per_id():
     s = RunStore()
     for _ in range(2):
-        s.save_payment_request("t1", _pr(id="PR-1"), transaction_id="TX-1")
-    assert len(s.find_payment_requests("t1", "SUP-VN-ANPHU", "INVAPG2611")) == 1
+        seed_pr(s, "t1", _pr(id="PR-1"), transaction_id="TX-1")
+    assert len(pr_lookup(s)("t1", "SUP-VN-ANPHU", "INVAPG2611")) == 1
 
 
 # ---- end to end through the Gate ------------------------------------------------------------- #
 def runner_for(store=None):
-    return PolicyGateRunner(payment_requests=store.find_payment_requests if store else None)
+    return PolicyGateRunner(payment_requests=pr_lookup(store) if store else None)
 
 
 def test_clean_case_with_request_and_history_is_ready(raw):
@@ -290,7 +290,7 @@ def test_bug06_same_invoice_new_transaction_is_detected(raw):
     store = RunStore()
     first = make(raw)
     assert runner_for(store).verify(first)["readiness"] == "READY"
-    store.save_payment_request(first["tenant_id"], PaymentRequest.model_validate(PR), transaction_id=first["transaction_id"])
+    seed_pr(store, first["tenant_id"], PaymentRequest.model_validate(PR), transaction_id=first["transaction_id"])
     # the first request, re-run, is not its own duplicate
     assert runner_for(store).verify(first)["readiness"] == "READY"
 
@@ -309,8 +309,8 @@ def test_without_a_lookup_the_duplicate_check_cannot_pass(raw):
 
 def test_client_cannot_hide_duplicates_by_sending_an_empty_list(raw):
     store = RunStore()
-    store.save_payment_request("t-harbourline", PaymentRequest.model_validate({**PR, "id": "PR-000"}),
-                               transaction_id="TX-OLD")
+    seed_pr(store, "t-harbourline", PaymentRequest.model_validate({**PR, "id": "PR-000"}),
+            transaction_id="TX-OLD")
     res = runner_for(store).verify(make(raw, others=[]))
     assert res["readiness"] == "BLOCKED"
 
@@ -323,7 +323,7 @@ def test_client_list_is_ignored_even_without_a_lookup(raw):
 def test_amount_check_crash_is_blocked_and_marks_pr_and_amt(raw):
     def boom(_ctx):
         raise RuntimeError("x")
-    res = PolicyGateRunner(amount_check_fn=boom, payment_requests=RunStore().find_payment_requests).verify(make(raw))
+    res = PolicyGateRunner(amount_check_fn=boom, payment_requests=pr_lookup(RunStore())).verify(make(raw))
     assert res["readiness"] == "BLOCKED"
     marked = {o["id"] for o in res["raw_result"]["ledger"]["obligations"]
               if any(r["rule_id"] == "RULE-028" for r in o["rule_results"])}
@@ -541,8 +541,8 @@ def test_C5_supplier_comparison_ignores_case_and_separators(raw):
 
 def test_C6_duplicate_is_found_when_the_transaction_has_no_supplier_id(raw):
     store = RunStore()
-    store.save_payment_request("t-harbourline", PaymentRequest.model_validate({**PR, "id": "PR-000"}),
-                               transaction_id="TX-OLD")
+    seed_pr(store, "t-harbourline", PaymentRequest.model_validate({**PR, "id": "PR-000"}),
+            transaction_id="TX-OLD")
     d = drop(payload(raw), SOURCES["transaction"])
     res = v2(d, store)
     assert res["readiness"] == "BLOCKED"

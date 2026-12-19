@@ -9,6 +9,7 @@ import json
 
 import pytest
 
+from conftest import pr_lookup
 from app.engines.matching.document_check import document_check
 from app.engines.verification.shipment_check import shipment_check
 from app.policies import catalog
@@ -29,7 +30,7 @@ def clean():
 
 
 def runner(**kw):
-    return PolicyGateRunner(payment_requests=RunStore().find_payment_requests, **kw)
+    return PolicyGateRunner(payment_requests=pr_lookup(RunStore()), **kw)
 
 
 # ---- the list of mandatory tools is policy, not a choice --------------------------------------- #
