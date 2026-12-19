@@ -110,6 +110,18 @@ class RolePolicy(BaseModel):
     can_request_fix: bool
     can_reject: bool
     can_manage_tasks: bool
+    can_waive: bool = False
+
+
+class WaiverPolicyConfig(BaseModel):
+    """S2-04 waiver: separate from approval, bound to snapshot, expires."""
+
+    model_config = _STRICT_MODEL_CONFIG
+
+    # V1 rule codes whose catalog closure includes W (S4 catalog: RULE-004/013/015/019).
+    # ponytail: mirrored here until S4 catalog lands on main; then read WAIVABLE_RULES via V1_TO_RULE.
+    waivable_rule_ids: list[str] = Field(default_factory=lambda: ["DOC-011", "SHP-002", "SHP-004", "SHP-011"])
+    max_days: int = Field(default=30, ge=1, le=365)
 
 
 class TwoLevelApprovalConfig(BaseModel):
@@ -130,6 +142,7 @@ class ApprovalPolicyConfig(BaseModel):
     roles: dict[str, RolePolicy]
     two_level_approval: TwoLevelApprovalConfig
     fx_rates_to_usd: dict[str, float]
+    waiver: WaiverPolicyConfig = Field(default_factory=WaiverPolicyConfig)
 
     @field_validator("fx_rates_to_usd")
     @classmethod
@@ -161,6 +174,10 @@ class ApprovalPolicyConfig(BaseModel):
                 raise ValueError(
                     f"Only 'controller' may have can_confirm_trusted_data=True (got '{role_name}')"
                 )
+
+        for role_name, rp in self.roles.items():
+            if rp.can_waive and (rp.can_approve or rp.can_step1_above_limit or rp.can_step2):
+                raise ValueError(f"Role '{role_name}' cannot both waive and approve (separation of duties)")
 
         for step2_role in self.two_level_approval.step2_required_roles:
             if step2_role not in self.roles:

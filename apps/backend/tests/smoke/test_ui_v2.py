@@ -12,6 +12,7 @@ pytest.importorskip("fastapi")
 from fastapi.testclient import TestClient  # noqa: E402
 
 from app.api.v1.endpoints.web import create_app  # noqa: E402
+from app.domain.trust_boundary import strip_server_fields_for_client  # noqa: E402
 
 FIX = Path(__file__).resolve().parents[4] / "datasets" / "synthetic"
 STATIC_FILES = (
@@ -128,7 +129,7 @@ def test_detail_ui_bundle_and_harness_api_contract(_ac, client):
     assert "clipboard" in lowered
 
     # Real backend detail + harness endpoints return required fields
-    p = json.loads((FIX / "case3_beneficiary_change.json").read_text(encoding="utf-8"))
+    p = strip_server_fields_for_client(json.loads((FIX / "case3_beneficiary_change.json").read_text(encoding="utf-8")))
     rid = client.post("/api/runs/json", json=p).json()["run_id"]
 
     detail_resp = client.get(f"/api/runs/{rid}", headers={"X-Role": "finance_manager"})
@@ -157,7 +158,7 @@ def test_detail_ui_bundle_and_harness_api_contract(_ac, client):
 
 @pytest.mark.parametrize("_ac", ["AC-08"])
 def test_ui_apis_redact_accounts_and_frontend_escapes_html(_ac, client):
-    p = json.loads((FIX / "case3_beneficiary_change.json").read_text(encoding="utf-8"))
+    p = strip_server_fields_for_client(json.loads((FIX / "case3_beneficiary_change.json").read_text(encoding="utf-8")))
     rid = client.post("/api/runs/json", json=p).json()["run_id"]
 
     cfg_text = json.dumps(client.get("/api/config/ui").json())

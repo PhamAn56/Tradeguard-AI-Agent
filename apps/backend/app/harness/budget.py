@@ -258,3 +258,79 @@ class ExecutionBudget:
             "halted": self.halted_reason is not None,
             "halted_reason": self.halted_reason,
         }
+
+
+# ---------------------------------------------------------------------------
+# Model-turn budget used by the V2 tool-use loop (agents/runtime/agent_loop.py).
+# One config source: configs/harness.json. ExecutionBudget above counts tool calls,
+# repeated calls and cost inside AgentHarness.execute_tool; BudgetCounter counts
+# model turns, tokens and wall time. Either one tripping ends the run abnormally.
+# ---------------------------------------------------------------------------
+from dataclasses import dataclass, field  # noqa: E402
+
+from app.harness.stop_reasons import StopReason  # noqa: E402
+
+
+@dataclass
+class Limits:
+    max_steps: int = 15
+    max_tokens_in: int = 150_000
+    max_seconds: float = 90.0
+    max_no_progress: int = 3
+    max_denied: int = 3
+    read_retries: int = 1
+
+    @classmethod
+    def from_config(cls, config: HarnessConfig) -> "Limits":
+        b = config.budget
+        return cls(max_steps=b.max_steps, max_tokens_in=b.max_tokens, max_seconds=b.max_wall_time_sec)
+
+
+@dataclass
+class BudgetCounter:
+    limits: Limits = field(default_factory=Limits)
+    steps: int = 0
+    tokens_in: int = 0
+    tokens_out: int = 0
+    started: float = field(default_factory=time.monotonic)
+    forced: Optional[str] = None  # set when the tool-call budget (ExecutionBudget) trips
+
+    def charge(self, tokens_in: int = 0, tokens_out: int = 0) -> None:
+        self.steps += 1
+        self.tokens_in += tokens_in
+        self.tokens_out += tokens_out
+
+    def exceeded(self) -> Optional[str]:
+        if self.forced:
+            return self.forced
+        if self.steps >= self.limits.max_steps:
+            return f"{self.steps}/{self.limits.max_steps} steps"
+        if self.tokens_in >= self.limits.max_tokens_in:
+            return f"{self.tokens_in}/{self.limits.max_tokens_in} input tokens"
+        if time.monotonic() - self.started >= self.limits.max_seconds:
+            return f"over {self.limits.max_seconds:.0f}s"
+        return None
+
+    def as_dict(self) -> dict:
+        return {"steps": self.steps, "tokens_in": self.tokens_in, "tokens_out": self.tokens_out,
+                "seconds": round(time.monotonic() - self.started, 2),
+                "limits": {"steps": self.limits.max_steps, "tokens_in": self.limits.max_tokens_in,
+                           "seconds": self.limits.max_seconds}}
+
+
+@dataclass
+class NoProgressDetector:
+    """A step with no new read result and no new recorded action counts as no progress."""
+
+    limit: int = 3
+    seen: set = field(default_factory=set)
+    streak: int = 0
+
+    def observe(self, keys: list[Optional[str]], recorded_action: bool) -> Optional[StopReason]:
+        new = [k for k in keys if k and k not in self.seen]
+        self.seen.update(k for k in keys if k)
+        if new or recorded_action:
+            self.streak = 0
+        else:
+            self.streak += 1
+        return StopReason.NO_PROGRESS if self.streak >= self.limit else None

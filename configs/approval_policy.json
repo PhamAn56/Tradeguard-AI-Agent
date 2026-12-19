@@ -53,7 +53,8 @@
       "can_feedback": true,
       "can_request_fix": true,
       "can_reject": true,
-      "can_manage_tasks": true
+      "can_manage_tasks": true,
+      "can_waive": true
     }
   },
   "two_level_approval": {
@@ -61,6 +62,10 @@
     "step2_required_roles": ["cfo"],
     "require_distinct_actor": true,
     "unknown_currency_requires_two_level": true
+  },
+  "waiver": {
+    "waivable_rule_ids": ["DOC-011", "SHP-002", "SHP-004", "SHP-011"],
+    "max_days": 30
   },
   "fx_rates_to_usd": {
     "USD": 1.0,

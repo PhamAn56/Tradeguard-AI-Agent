@@ -8,17 +8,27 @@ Scope S2 quản lý ba khối chính:
 
 1. Lớp **Controlled Agent Harness** (`apps/backend/app/harness/`) và cấu hình runtime (`configs/`): thực thi ma trận quyền công cụ theo principal (`agent` và `human`), giới hạn ngân sách, circuit breaker, phát hiện prompt injection trên dữ liệu untrusted, chặn dùng `experience_memory` làm bằng chứng giao dịch, ghi audit đã redact và điều phối kiểm chứng bắt buộc độc lập với LLM.
 2. Lớp **Human Control và Approval** (`apps/backend/app/core/`, `apps/backend/app/services/review.py`, `apps/backend/app/api/v1/endpoints/web.py`, mở rộng `apps/backend/app/repositories/store.py`): phân quyền RBAC 4 vai trò (`ap`, `finance_manager`, `cfo`, `controller`), hạn mức duyệt quy đổi USD, duyệt 2 cấp maker-checker, chế độ xác thực `demo` và `strict`, ràng buộc phê duyệt với `context_hash`, xác nhận dữ liệu tin cậy nhà cung cấp và ghi nhận phản hồi trên từng finding.
-3. Giao diện **Review UI V2 (NovaCore)** (`apps/frontend/static/`): nâng cấp trực tiếp HTML/CSS/JS thuần chạy qua FastAPI (không thêm bước build Node), tách riêng ba trạng thái Readiness, Thực thi và Phê duyệt, hiển thị giám sát Harness, hỗ trợ chuyển vai demo, song ngữ VI/EN (mặc định `vi`) và theme sáng (`light`).
+3. Giao diện **Review UI V2 (NovaCore)** (`apps/frontend/static/`): nâng cấp trực tiếp HTML/CSS/JS thuần chạy qua FastAPI (không thêm bước build Node), gắn thương hiệu và logo `logo.png`, tách riêng ba trạng thái Readiness, Thực thi và Phê duyệt, hỗ trợ xem dạng Lưới thư mục / Danh sách, màn hình chi tiết Split View (Tab 1 và Tab 2), song ngữ VI/EN (mặc định `vi`) và hai chế độ Sáng/Tối (`light`/`dark`, tự nhận `prefers-color-scheme`).
+4. Đóng gói **Docker & PostgreSQL 16** (`infrastructure/docker/Dockerfile`, `infrastructure/docker/docker-compose.yml`, `.env.example`): chạy trọn bộ ứng dụng FastAPI kèm cơ sở dữ liệu PostgreSQL 16 qua một lệnh `docker compose`, có bài kiểm thử cấu hình `tests/unit/test_docker_config.py`.
 
 ### Điểm ghép với các scope khác
 
 | Scope | Phụ trách | Điểm ghép với S2 | Quy ước tích hợp |
 | :--- | :--- | :--- | :--- |
-| S1 | Hợp | `apps/backend/app/repositories/store.py`, `apps/backend/app/schemas/transaction.py` | S2 không đổi schema hoặc chữ ký hàm V1. Bốn bảng mới (`harness_audit`, `approval_steps`, `trusted_confirmations`, `review_feedback`) tạo bằng `CREATE TABLE IF NOT EXISTS` với placeholder `?` (tự dịch sang `%s` trên PostgreSQL) và luôn kiểm tra `tenant_id` qua `store.load(run_id, tenant_id)`. |
-| S3 | Thành | `apps/backend/app/harness/protocols.py`, `apps/backend/app/harness/permissions.py`, `apps/backend/app/harness/orchestrator.py` | S3 Agent Runtime và Tool Registry cắm công cụ vào `AgentHarness.execute_tool()` bằng `ToolSpec(name, action_category, side_effect, fn, timeout_sec)`. Mọi dữ liệu lấy từ `app/memory/` phải gắn nhãn `source_type="experience_memory"` để Harness cô lập prompt injection và chặn dùng thay bằng chứng giao dịch. |
-| S4 | An | `apps/backend/app/harness/protocols.py`, `apps/backend/app/harness/v1_adapter.py` | S4 Policy Gate chỉ cần cài đặt Protocol `VerificationRunner` trả về `VerificationResult(readiness, decision, findings, engine_used, complete)` rồi truyền vào `AgentHarness`. Mặc định S2 dùng `V1VerificationAdapter` bọc V1 engines chạy không cần LLM. |
+| S1 | An | `apps/backend/app/repositories/store.py`, `apps/backend/app/schemas/transaction.py` | S2 không đổi schema hoặc chữ ký hàm V1. Năm bảng mới (`harness_audit`, `approval_steps`, `trusted_confirmations`, `review_feedback`, `waivers`) tạo bằng `CREATE TABLE IF NOT EXISTS` với placeholder `?` (tự dịch sang `%s` trên PostgreSQL) và luôn kiểm tra `tenant_id` qua `store.load(run_id, tenant_id)`. |
+| S3 | Thành | `apps/backend/app/harness/dispatch.py`, `apps/backend/app/harness/orchestrator.py` | **Chưa nối:** S3 thay `_dispatcher` trong `agents/runtime/service.py` bằng `harnessed_dispatch(harness, session, TOOLS, allowlist, ws, budget, skill_ids)`. S3 Agent Runtime và Tool Registry cắm công cụ vào `AgentHarness.execute_tool()` bằng `ToolSpec(name, action_category, side_effect, fn, timeout_sec)`. Mọi dữ liệu lấy từ `app/memory/` phải gắn nhãn `source_type="experience_memory"` để Harness cô lập prompt injection và chặn dùng thay bằng chứng giao dịch. |
+| S4-01..06 | Hợp | `apps/backend/app/harness/protocols.py`, `apps/backend/app/services/review.py::approval_gate` | Khi S4 merge, `approval_gate()` đọc Gate S4 (thay `compute_readiness_status` + `_v2_approval_blocker`) và `waivable_rule_ids` lấy từ `WAIVABLE_RULES`. S4 Policy Gate chỉ cần cài đặt Protocol `VerificationRunner` trả về `VerificationResult(readiness, decision, findings, engine_used, complete)` rồi truyền vào `AgentHarness`. Mặc định S2 dùng `V1VerificationAdapter` bọc V1 engines chạy không cần LLM. |
 
-S2 không chạm vào `app/documents/`, `app/domain/`, `app/engines/`, `app/policies/`, `app/agents/{orchestrator,tools,runtime,providers,prompts}/`, `app/skills/`, `app/memory/`, `infrastructure/`, `.github/workflows/` và `datasets/evaluation/v1/`.
+S2 không chạm vào `app/documents/`, `app/domain/`, `app/engines/`, `app/policies/`, `app/agents/{orchestrator,tools,runtime,providers,prompts}/`, `app/skills/`, `app/memory/`, `.github/workflows/` và `datasets/evaluation/v1/`.
+
+## 1b. Sửa theo audit 18/12 (P0-A, P0-C)
+
+- **Một approval gate** (`review.py::approval_gate`) cho cả `submit_review` và `approval_view`: guard PR V2 (`_v2_approval_blocker`, từ `main`), `NOT_ASSESSED`/`BLOCKED`/critical bị chặn, và với mọi principal S2 thì `NEEDS_REVIEW` cần **waiver hợp lệ cho từng phát hiện mở**; ack + note không thay waiver (RULE-031).
+- **Waiver API** `POST /api/runs/{id}/waivers` body `{finding_key, reason, evidence_ref, expires_at?, reviewer}`: role `can_waive` (Controller; config cấm role vừa duyệt vừa waive), rule thuộc `waiver.waivable_rule_ids`, không critical, gắn `context_hash`, hết hạn ≤ `waiver.max_days`. Hiệu lực được kiểm lại mỗi lần đọc (snapshot, hạn, rule, role).
+- **Re-verify lúc approve:** run gắn Payment Request được tính lại hash master/policy/history/documents; lệch → 409 `stale_context`.
+- **Concurrent approval:** bước duyệt trùng snapshot → 409 `concurrent_approval`.
+- **Harness trên dispatch thật:** `app/harness/dispatch.py` (xem bảng điểm ghép S3). `budget.py` giữ `ExecutionBudget` (tool call/lặp/chi phí) và `BudgetCounter` (lượt model/token/thời gian) — cùng đọc `configs/harness.json` (`Limits.from_config`), một trong hai chạm trần đều dừng bất thường.
+- Giới hạn còn lại: đường legacy demo (không header role) vẫn duyệt được run **V1** theo baseline cũ; chưa test PostgreSQL thật cho `waivers`/race; Gate S4 chưa merge nên mọi PR V2 hiện luôn `NOT_ASSESSED` (fail-closed, đúng ý đồ).
 
 ## 2. Kiến trúc và danh mục module
 
@@ -63,7 +73,8 @@ flowchart TD
 | `apps/backend/app/repositories/store.py` | Giữ nguyên 8 bảng V1, bổ sung 4 bảng S2 (`harness_audit`, `approval_steps`, `trusted_confirmations`, `review_feedback`), giữ lock SQLite xuyên suốt `execute` + `fetchone`/`fetchall` để an toàn đa luồng. |
 | `apps/backend/app/services/review.py` | Nâng cấp `submit_review()` và `approval_view()` với RBAC, quy đổi USD (xét giá trị lớn nhất giữa `invoice` và `payment_instruction`, fail-closed khi tiền tệ lạ), duyệt 2 cấp, kiểm tra `context_hash`, bổ sung `confirm_trusted_data()`, `submit_feedback()` và tách 3 trạng thái V2. |
 | `apps/backend/app/api/v1/endpoints/web.py` | Nạp config fail-closed trong `create_app()`, gắn `resolve_principal()`, quét guardrail và chặn `experience_memory` trên `POST /api/runs` và `POST /api/runs/json`, thay redaction cục bộ bằng `app.core.redaction`, bổ sung 4 endpoint V2. |
-| `apps/frontend/static/` | Gồm `index.html`, `styles.css`, `api.js`, `dashboard.js`, `detail.js`, `app.js`, `i18n.js`. Mỗi file gọn dưới 600 dòng, escape toàn bộ dữ liệu bằng `esc()`, không có nút tự gửi email. |
+| `apps/frontend/static/` | Gồm `index.html`, `styles.css`, `logo.png`, `api.js`, `dashboard.js`, `detail.js`, `app.js`, `i18n.js`. Giao diện NovaCore hỗ trợ logo thương hiệu, chế độ Lưới thư mục / Danh sách, Sáng/Tối tự nhận `prefers-color-scheme`, Split View (Tab 1 & Tab 2), tự ẩn cột lỗi khi hồ sơ sạch, escape toàn bộ dữ liệu bằng `esc()` và không có nút tự gửi email. |
+| `infrastructure/docker/` & `.env.example` | `Dockerfile` và `docker-compose.yml` chạy FastAPI cùng PostgreSQL 16 (`postgres:16-alpine`), hỗ trợ `TG_SEED`, `TG_AUTH_MODE`, `TG_AUTH_TOKENS_JSON`; kiểm chứng bằng `tests/unit/test_docker_config.py`. |
 
 ## 3. Cấu hình runtime
 
@@ -116,30 +127,46 @@ Toàn bộ API V1 giữ nguyên đường dẫn và hành vi; `/api/transactions
 
 Các header hỗ trợ trên API: `X-Tenant-Id`, `X-Principal-Type` (`human` hoặc `agent`), `X-Role` (`ap`, `finance_manager`, `cfo`, `controller`), `X-Auth-Token` hoặc `Authorization: Bearer <token>`.
 
-### Hướng dẫn chạy local, test và benchmark
+### Giao diện Review UI V2 (NovaCore) và đóng gói Docker (commit `eef3a37`)
+
+Bản hoàn thiện trên nhánh `feature/s2-harness-human-control` bổ sung các thành phần UI và đóng gói sau:
+
+- **Nhận diện và giao diện Sáng/Tối**: hiển thị logo `apps/frontend/static/logo.png` trên topbar và favicon; tự nhận `prefers-color-scheme` khi người dùng chưa chọn, lưu lựa chọn tại `localStorage` (`nc.theme`) và chuyển nhanh giữa `light`/`dark` ngay trên topbar (đã qua `ui-audit` 0 lỗi trên 10 cỡ màn hình × 2 theme).
+- **Màn hình Dashboard (`#/`)**: hỗ trợ chuyển đổi chế độ xem **Lưới thư mục** (Grid) và **Danh sách** (List), lọc theo trạng thái Readiness, tách 3 cột Readiness / Thực thi / Phê duyệt và kéo thả nạp hồ sơ.
+- **Màn hình Chi tiết (`#/run/<run_id>`)**: bố cục **Split View** gồm **Tab 1** (chi tiết bằng chứng, findings, việc cần làm, bản nháp email chỉ sao chép và khu vực phê duyệt / xác nhận dữ liệu tin cậy / feedback) và **Tab 2** (xem chứng từ PDF gốc & thông tin giám sát Harness). Khi hồ sơ sạch (không có finding lỗi), giao diện tự động ẩn cột lỗi để tập trung vào quyết định phê duyệt.
+
+### Hướng dẫn chạy Docker, local, test và benchmark
 
 Từ thư mục gốc repo `C:\Users\Hiep\projects\Tradeguard-AI-Agent` (PowerShell):
 
-1. Khởi chạy web server kèm dữ liệu demo (giao diện NovaCore tại `http://127.0.0.1:8000`):
+1. Khởi chạy trọn bộ bằng Docker Compose (PostgreSQL 16 + FastAPI + NovaCore UI tại `http://localhost:8000`):
+
+```powershell
+Copy-Item .env.example .env
+# Điền POSTGRES_PASSWORD trong .env trước khi chạy
+docker compose -f infrastructure/docker/docker-compose.yml --env-file .env up --build -d
+```
+
+2. Khởi chạy web server cục bộ kèm dữ liệu demo (giao diện NovaCore tại `http://127.0.0.1:8000`):
 
 ```powershell
 cd apps/backend
 ..\..\.venv\Scripts\python.exe -m app serve --seed --host 127.0.0.1 --port 8000 --db :memory:
 ```
 
-2. Chạy toàn bộ bộ test pytest (từ gốc repo):
+3. Chạy toàn bộ bộ test pytest (từ gốc repo):
 
 ```powershell
 .\.venv\Scripts\python.exe -m pytest apps/backend/tests -v
 ```
 
-3. Chạy riêng bộ test Scope S2:
+4. Chạy riêng bộ test Scope S2 (gồm kiểm thử cấu hình Docker):
 
 ```powershell
-.\.venv\Scripts\python.exe -m pytest apps/backend/tests/unit/test_core_config_auth_redaction.py apps/backend/tests/unit/test_harness_core.py apps/backend/tests/unit/test_harness_orchestrator.py apps/backend/tests/unit/test_store_s2.py apps/backend/tests/unit/test_review_s2.py apps/backend/tests/smoke/test_web_api_s2.py apps/backend/tests/smoke/test_ui_v2.py -v
+.\.venv\Scripts\python.exe -m pytest apps/backend/tests/unit/test_core_config_auth_redaction.py apps/backend/tests/unit/test_harness_core.py apps/backend/tests/unit/test_harness_orchestrator.py apps/backend/tests/unit/test_store_s2.py apps/backend/tests/unit/test_review_s2.py apps/backend/tests/unit/test_docker_config.py apps/backend/tests/smoke/test_web_api_s2.py apps/backend/tests/smoke/test_ui_v2.py -v
 ```
 
-4. Chạy V1 benchmark trên tập `dev`:
+5. Chạy V1 benchmark trên tập `dev`:
 
 ```powershell
 cd apps/backend

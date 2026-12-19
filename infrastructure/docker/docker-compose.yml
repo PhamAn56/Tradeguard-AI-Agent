@@ -29,6 +29,9 @@ services:
       TG_SEED: ${TG_SEED:-1}
       TG_AUTH_MODE: ${TG_AUTH_MODE:-demo}
       TG_AUTH_TOKENS_JSON: ${TG_AUTH_TOKENS_JSON:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      TG_EXTRACTION_MODEL: ${TG_EXTRACTION_MODEL:-}
+      TG_AGENT_MODEL: ${TG_AGENT_MODEL:-}
     ports:
       - "8000:8000"
 

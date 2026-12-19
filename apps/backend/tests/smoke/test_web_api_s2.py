@@ -13,6 +13,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 
 from app.api.v1.endpoints.web import create_app  # noqa: E402
 from app.core.config import ConfigError, load_approval_policy, load_harness_config  # noqa: E402
+from app.domain.trust_boundary import strip_server_fields_for_client  # noqa: E402
 
 FIX = Path(__file__).resolve().parents[4] / "datasets" / "synthetic"
 TENANT = "t-harbourline"
@@ -75,7 +76,8 @@ def _clean_payload(tx_id: str = "TX-S2-001", multiplier: int = 1, currency: str 
         p["payment_instruction"]["amount"]["value"] = (
             f"{float(p['payment_instruction']['amount']['value']) * multiplier:.2f}"
         )
-    return p
+    # Trusted master/approval data comes from the server (S1 Trusted Boundary), never the client.
+    return strip_server_fields_for_client(p)
 
 
 @pytest.fixture
@@ -164,7 +166,7 @@ def test_strict_mode_blocks_unauthenticated_and_cross_tenant_reads_and_seed(_ac,
 
 @pytest.mark.parametrize("_ac", ["AC-06"])
 def test_agent_principal_forbidden_on_all_human_action_endpoints(_ac, demo_client):
-    p = json.loads((FIX / "case3_beneficiary_change.json").read_text(encoding="utf-8"))
+    p = strip_server_fields_for_client(json.loads((FIX / "case3_beneficiary_change.json").read_text(encoding="utf-8")))
     rid = demo_client.post("/api/runs/json", json=p).json()["run_id"]
     detail = demo_client.get(f"/api/runs/{rid}").json()
     task_id = detail["resolution"]["tasks"][0]["task_id"]
@@ -232,7 +234,7 @@ def test_rbac_roles_enforced_in_demo_when_role_header_present(_ac, demo_client):
 @pytest.mark.parametrize("_ac", ["AC-05"])
 def test_blocked_and_needs_review_approval_guards_with_rbac(_ac, demo_client):
     # Blocked run cannot be approved even by CFO
-    blocked_payload = json.loads((FIX / "case2_mismatch.json").read_text(encoding="utf-8"))
+    blocked_payload = strip_server_fields_for_client(json.loads((FIX / "case2_mismatch.json").read_text(encoding="utf-8")))
     rid_blocked = demo_client.post("/api/runs/json", json=blocked_payload).json()["run_id"]
     r = demo_client.post(
         f"/api/runs/{rid_blocked}/review",
@@ -256,7 +258,42 @@ def test_blocked_and_needs_review_approval_guards_with_rbac(_ac, demo_client):
         json={"action": "approve", "reviewer": "FM Minh"},
         headers={"X-Role": "finance_manager"},
     )
-    assert r_no_ack.status_code == 409 and r_no_ack.json()["code"] == "unacknowledged"
+    # P0-A: ack + note is not a waiver (RULE-031); NEEDS_REVIEW needs a separate, valid waiver
+    assert r_no_ack.status_code == 409 and r_no_ack.json()["code"] == "needs_waiver"
+    keys = detail["approval"]["requires_ack"]
+    assert detail["approval"]["can_approve"] is False and detail["approval"]["block_reason"] == "needs_waiver"
+    r_ack = demo_client.post(
+        f"/api/runs/{rid_nr}/review",
+        json={"action": "approve", "reviewer": "FM Minh", "note": "ok", "acknowledged": keys},
+        headers={"X-Role": "finance_manager"},
+    )
+    assert r_ack.status_code == 409 and r_ack.json()["code"] == "needs_waiver"
+
+    waiver = {"finding_key": keys[0], "reason": "draft B/L accepted per bank", "evidence_ref": "email-123",
+              "reviewer": "Ctrl Hoa"}
+    # approvers cannot waive (separation of duties), agents cannot, legacy (no role) cannot
+    assert demo_client.post(f"/api/runs/{rid_nr}/waivers", json=waiver,
+                            headers={"X-Role": "finance_manager"}).status_code == 403
+    assert demo_client.post(f"/api/runs/{rid_nr}/waivers", json=waiver,
+                            headers={"X-Principal-Type": "agent"}).status_code == 403
+    assert demo_client.post(f"/api/runs/{rid_nr}/waivers", json=waiver).status_code == 403
+    assert demo_client.post(f"/api/runs/{rid_nr}/waivers", json={**waiver, "evidence_ref": ""},
+                            headers={"X-Role": "controller"}).json()["code"] == "missing_evidence"
+    for k in keys:
+        r_w = demo_client.post(f"/api/runs/{rid_nr}/waivers", json={**waiver, "finding_key": k},
+                               headers={"X-Role": "controller"})
+        assert r_w.status_code == 200, r_w.json()
+        assert r_w.json()["context_hash"] == detail["context_hash"]
+
+    detail = demo_client.get(f"/api/runs/{rid_nr}", headers={"X-Role": "finance_manager"}).json()
+    assert detail["approval"]["can_approve"] is True
+    assert len(detail["waivers"]) == len(keys)
+    r_ok = demo_client.post(
+        f"/api/runs/{rid_nr}/review",
+        json={"action": "approve", "reviewer": "FM Minh", "note": "waived by controller", "acknowledged": keys},
+        headers={"X-Role": "finance_manager"},
+    )
+    assert r_ok.status_code == 200, r_ok.json()
 
 
 # ---------------------------------------------------------------------------
@@ -451,7 +488,7 @@ def test_redaction_across_detail_supporting_docs_trace_harness_report_and_config
     raw_iban = "DE89370400440532013000"
     raw_acct = "19035566778899"
 
-    p = json.loads((FIX / "case3_beneficiary_change.json").read_text(encoding="utf-8"))
+    p = strip_server_fields_for_client(json.loads((FIX / "case3_beneficiary_change.json").read_text(encoding="utf-8")))
     p["transaction_id"] = "TX-REDACT-S2"
     p["supporting_docs"] = [
         {
@@ -519,10 +556,17 @@ def test_redaction_across_detail_supporting_docs_trace_harness_report_and_config
 
 @pytest.mark.parametrize("_ac", ["AC-15"])
 def test_v1_backward_compatibility_in_demo_mode(_ac, demo_client):
-    rid = demo_client.post(
-        "/api/runs/json", json=_clean_payload("TX-V1-COMPAT", multiplier=5)
+    # Legacy (no role header) may not skip two-level approval on a large amount
+    rid_big = demo_client.post(
+        "/api/runs/json", json=_clean_payload("TX-V1-BIG", multiplier=5)
     ).json()["run_id"]
-    # Without X-Role / X-Principal-Type in demo mode, V1 single-step review still works
+    r_big = demo_client.post(f"/api/runs/{rid_big}/review", json={"action": "approve", "reviewer": "AP Lead"})
+    assert r_big.status_code == 403 and r_big.json()["code"] == "role_required"
+
+    rid = demo_client.post(
+        "/api/runs/json", json=_clean_payload("TX-V1-COMPAT", multiplier=1)
+    ).json()["run_id"]
+    # Without X-Role / X-Principal-Type in demo mode, V1 single-step review still works under the threshold
     r = demo_client.post(
         f"/api/runs/{rid}/review",
         json={"action": "approve", "reviewer": "AP Lead"},
@@ -579,7 +623,7 @@ def test_strict_mode_blocks_uploads_query_tenant_fixtures_and_enforces_actor_id(
 
     # Strict mode enforces by = principal.actor_id (ignores forged body["by"]) on checklist & tasks
     ap_headers = {"X-Auth-Token": "tok-ap-1", "X-Role": "ap", "X-Tenant-Id": TENANT}
-    bec_payload = json.loads((FIX / "case3_beneficiary_change.json").read_text(encoding="utf-8"))
+    bec_payload = strip_server_fields_for_client(json.loads((FIX / "case3_beneficiary_change.json").read_text(encoding="utf-8")))
     bec_payload["transaction_id"] = "TX-STRICT-BY"
     rid = strict_client.post("/api/runs/json", json=bec_payload, headers=ap_headers).json()["run_id"]
     detail = strict_client.get(f"/api/runs/{rid}", headers=ap_headers).json()
@@ -676,7 +720,7 @@ def test_ac03_poc_rejects_experience_memory_evidence_bypass_on_runs_json(_ac, de
 
 @pytest.mark.parametrize("_ac", ["AC-07"])
 def test_checklist_and_tasks_allowed_after_snapshot_change_on_approved_run(_ac, demo_client):
-    p = json.loads((FIX / "case3_beneficiary_change.json").read_text(encoding="utf-8"))
+    p = strip_server_fields_for_client(json.loads((FIX / "case3_beneficiary_change.json").read_text(encoding="utf-8")))
     p["transaction_id"] = "TX-SNAP-TASK"
     rid = demo_client.post("/api/runs/json", json=p).json()["run_id"]
     detail = demo_client.get(f"/api/runs/{rid}").json()
@@ -708,3 +752,11 @@ def test_checklist_and_tasks_allowed_after_snapshot_change_on_approved_run(_ac, 
     rep = demo_client.get(f"/api/runs/{rid}/report")
     assert rep.status_code == 200
     assert st["context_hash"] in rep.text
+
+
+@pytest.mark.parametrize("_ac", ["AC-13"])
+def test_nested_experience_memory_tag_rejected_as_evidence(_ac, demo_client):
+    p = _clean_payload("TX-MEM-NESTED")
+    p["invoice"]["total"]["source_type"] = "experience_memory"
+    r = demo_client.post("/api/runs/json", json=p)
+    assert r.status_code == 422

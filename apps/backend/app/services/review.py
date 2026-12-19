@@ -20,6 +20,7 @@ Approving never moves money; it records a decision.
 from __future__ import annotations
 
 import math
+from datetime import datetime, timedelta, timezone
 from typing import Any, NoReturn, Optional
 
 from app.core.auth import Principal
@@ -54,6 +55,47 @@ def finding_key(f: dict) -> str:
 def open_findings(state: dict) -> list[dict]:
     d = state.get("decision") or {}
     return [f for f in d.get("findings", []) if f["outcome"] != "pass" and f["severity"] != "info"]
+
+
+def _v2_approval_blocker(state: dict) -> tuple[str, str] | None:
+    """Temporary fail-closed compatibility guard (P0-A) until S4 Policy Gate + S2 READY-only approval land.
+
+    For any V2 Payment Request run (payload contains ``_payment_request`` or ``_server_context``),
+    refuses approval unless trusted server context is present, non-stale, ``v2_readiness_status == "READY"``,
+    and deterministic verification findings exist with ``ready_for_approval``.
+    """
+    payload = state.get("payload")
+    if not isinstance(payload, dict):
+        return None
+    sc = payload.get("_server_context")
+    has_pr = "_payment_request" in payload
+    if not has_pr and not isinstance(sc, dict):
+        return None  # V1 baseline run (no Payment Request / V2 server context)
+
+    if not isinstance(sc, dict):
+        return ("not_assessed: missing trusted _server_context for V2 Payment Request", "not_assessed")
+    if sc.get("stale") is True:
+        reasons = ", ".join(sc.get("stale_reasons") or ["context_changed"])
+        return (f"stale_context: trusted context changed ({reasons}); re-verify before approval", "stale_context")
+
+    readiness = sc.get("v2_readiness_status")
+    if not readiness or readiness == "NOT_ASSESSED":
+        pending = ", ".join(sc.get("pending_v2_obligations") or ["OBL-PR", "OBL-AMT"])
+        return (f"not_assessed: V2 mandatory obligations pending ({pending}); cannot approve via V1 path", "not_assessed")
+    if readiness != "READY":
+        return (f"not_ready: V2 readiness is '{readiness}'; only READY Payment Requests may be approved", "not_ready")
+
+    decision = state.get("decision") or {}
+    findings = decision.get("findings") or []
+    if not findings:
+        return ("not_assessed: missing trusted verification findings for V2 Payment Request", "not_assessed")
+    if decision.get("status") != "ready_for_approval":
+        return (
+            f"not_ready: underlying verification status is '{decision.get('status')}', not ready_for_approval",
+            "not_ready",
+        )
+    return None
+
 
 
 def compute_readiness_status(state: dict) -> str:
@@ -277,6 +319,72 @@ def _resolve_actor_id(principal: Principal, reviewer: Optional[str] = None) -> s
     return (principal.actor_id or reviewer or "").strip().lower()
 
 
+def _is_integrity_error(exc: BaseException) -> bool:
+    """sqlite3.IntegrityError or psycopg IntegrityError/UniqueViolation: a concurrent writer won."""
+    return any(c.__name__ == "IntegrityError" for c in type(exc).__mro__)
+
+
+def _now_utc() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def active_waivers(store: RunStore, state: dict, policy: ApprovalPolicyConfig) -> dict[str, dict[str, Any]]:
+    """finding_key -> waiver that still holds: same snapshot, not expired, rule still waivable, role still may waive."""
+    run_id, tenant_id = state.get("run_id"), state.get("tenant_id")
+    if not run_id or not isinstance(tenant_id, str) or store.load(run_id, tenant_id) is None:
+        return {}
+    current_hash = state.get("context_hash") or ""
+    now_iso = _now_utc().isoformat()
+    out: dict[str, dict[str, Any]] = {}
+    for w in store.list_waivers(run_id, tenant_id):
+        rp = policy.roles.get(w["role"])
+        if (w["context_hash"] == current_hash and w["expires_at"] > now_iso
+                and w["rule_id"] in policy.waiver.waivable_rule_ids and rp is not None and rp.can_waive):
+            out[w["finding_key"]] = w
+    return out
+
+
+def _add_step_once(store: RunStore, run_id: str, **kw: Any) -> dict[str, Any]:
+    """Insert an approval step; a concurrent approver on the same snapshot loses with 409, never a 500."""
+    try:
+        return store.add_approval_step(run_id, **kw)
+    except Exception as exc:
+        if _is_integrity_error(exc):
+            raise ReviewError("another approval on this snapshot was recorded first; reload", "concurrent_approval") from exc
+        raise
+
+
+def approval_gate(
+    store: RunStore, state: dict, policy: ApprovalPolicyConfig, *, require_waivers: bool
+) -> Optional[tuple[str, str]]:
+    """The one server-side approval gate; submit_review and approval_view both read it.
+
+    Returns (message, code) when approval must be refused, else None. With require_waivers
+    (every S2 principal), NEEDS_REVIEW is approvable only when each open finding carries a valid
+    waiver: an acknowledgement or a note is not a waiver (S4 RULE-031).
+    """
+    v2 = _v2_approval_blocker(state)
+    if v2 is not None:
+        return v2
+    readiness = compute_readiness_status(state)
+    if readiness == "NOT_ASSESSED":
+        return ("not_assessed: mandatory verification must complete before approval", "not_assessed")
+    if readiness == "BLOCKED":
+        return ("blocked: resolve critical findings and upload a revision first", "blocked")
+    opens = open_findings(state)
+    if any(str(f.get("severity") or "").lower() == "critical" for f in opens):
+        return ("critical findings cannot be waived or approved", "critical_finding_open")
+    if require_waivers and readiness == "NEEDS_REVIEW":
+        if not opens:
+            return ("needs_review without open findings: re-verify before approval", "not_assessed")
+        waived = active_waivers(store, state, policy)
+        missing = [k for k in (finding_key(f) for f in opens) if k not in waived]
+        if missing:
+            return (f"needs_waiver: open findings need a valid waiver or a corrected document: "
+                    f"{', '.join(missing)}", "needs_waiver")
+    return None
+
+
 def submit_review(
     store: RunStore,
     run_id: str,
@@ -426,19 +534,10 @@ def submit_review(
 
     readiness = compute_readiness_status(state)
     if action == "approve":
-        if readiness == "NOT_ASSESSED":
-            raise ReviewError(
-                "not_assessed: mandatory verification must complete before approval",
-                "not_assessed",
-            )
-        if readiness == "BLOCKED":
-            raise ReviewError(
-                "blocked: resolve critical findings and upload a revision first",
-                "blocked",
-            )
+        blocked = approval_gate(store, state, policy or load_approval_policy(), require_waivers=enforce_s2)
+        if blocked is not None:
+            raise ReviewError(*blocked)
         opens = open_findings(state)
-        if any(str(f.get("severity") or "").lower() == "critical" for f in opens):
-            raise ReviewError("critical findings cannot be waived or approved", "critical_finding_open")
         missing = [k for k in (finding_key(f) for f in opens) if k not in acknowledged]
         if missing:
             raise ReviewError(
@@ -476,6 +575,13 @@ def submit_review(
         return rec
 
     if not enforce_s2:
+        # Legacy demo path (no role header, V1 runs only): never a way around two-level approval.
+        legacy_policy = policy or load_approval_policy()
+        amt, _ccy, unknown = _evaluate_amount_usd(state, legacy_policy)
+        if _requires_two_level(amt, unknown, legacy_policy):
+            raise ReviewForbiddenError(
+                "amount requires two-level approval; send X-Role (finance_manager then cfo)", "role_required"
+            )
         rec = store.add_review(run_id, action, reviewer, note, current_hash, acknowledged)
         store.set_status(run_id, ACTIONS[action])
         store.add_step(run_id, "human_review", True, detail=f"{action} by {reviewer}")
@@ -508,7 +614,8 @@ def submit_review(
     )
 
     if not two_level:
-        step = store.add_approval_step(
+        step = _add_step_once(
+            store,
             run_id,
             tenant_id=tenant_id,
             step_no=1,
@@ -555,7 +662,8 @@ def submit_review(
                 message=f"Role '{role}' cannot perform step-1 approval above threshold",
                 detail={"role": role, "amount_usd": amount_usd, "unknown_currency": unknown_currency},
             )
-        step1 = store.add_approval_step(
+        step1 = _add_step_once(
+            store,
             run_id,
             tenant_id=tenant_id,
             step_no=1,
@@ -626,7 +734,8 @@ def submit_review(
             detail={"actor_id": actor_id, "step1_actor_id": step1_actor},
         )
 
-    step2 = store.add_approval_step(
+    step2 = _add_step_once(
+        store,
         run_id,
         tenant_id=tenant_id,
         step_no=2,
@@ -880,6 +989,81 @@ def submit_feedback(
     return rec
 
 
+def grant_waiver(
+    store: RunStore,
+    run_id: str,
+    tenant_id: str,
+    principal: Principal,
+    finding_key_: str,
+    reason: str,
+    evidence_ref: str,
+    *,
+    expires_at: Optional[str] = None,
+    policy: Optional[ApprovalPolicyConfig] = None,
+) -> dict[str, Any]:
+    """S2-04: waive one open, waivable finding. Separate action from approval, bound to the
+    current snapshot (context_hash) and expiring; a snapshot change voids it automatically."""
+    policy = policy or load_approval_policy()
+    detail = {"finding_key": finding_key_}
+    if principal is None or principal.principal_type != "human":
+        _deny(store, run_id, tenant_id, principal=principal, event_type="waiver_attempt",
+              reason_code="agent_forbidden", message="AI Agent principal is forbidden from waiving findings",
+              detail=detail)
+    role = (principal.role or "").strip().lower()
+    rp = policy.roles.get(role)
+    if principal.legacy_bypass or rp is None or not rp.can_waive:
+        _deny(store, run_id, tenant_id, principal=principal, event_type="waiver_attempt",
+              reason_code="role_cannot_waive", message=f"Role '{role or 'none'}' is not allowed to waive findings",
+              detail=detail)
+    actor_id = _resolve_actor_id(principal)
+    if not actor_id:
+        _deny(store, run_id, tenant_id, principal=principal, event_type="waiver_attempt",
+              reason_code="missing_actor_id", message="actor_id is required", detail=detail)
+
+    state = store.load(run_id, tenant_id)
+    if state is None:
+        raise ReviewError("run not found", "not_found")
+    if state["status"] not in _OPEN_REVIEW_STATUSES:
+        raise ReviewError(f"run is '{state['status']}', not open for review", "not_reviewable")
+    clean_reason, clean_ref = (reason or "").strip(), (evidence_ref or "").strip()
+    if not clean_reason:
+        raise ReviewError("reason is required to waive a finding", "missing_reason")
+    if not clean_ref:
+        raise ReviewError("evidence_ref is required to waive a finding", "missing_evidence")
+
+    finding = next((f for f in open_findings(state) if finding_key(f) == finding_key_), None)
+    if finding is None:
+        raise ReviewError(f"'{finding_key_}' is not an open finding of this run", "unknown_finding")
+    if str(finding.get("severity") or "").lower() == "critical":
+        raise ReviewError("critical findings are never waived", "not_waivable")
+    if finding["rule_id"] not in policy.waiver.waivable_rule_ids:
+        raise ReviewError(f"rule {finding['rule_id']} cannot be waived; fix or verify it", "not_waivable")
+
+    now_ = _now_utc()
+    latest = now_ + timedelta(days=policy.waiver.max_days)
+    if expires_at:
+        try:
+            exp = datetime.fromisoformat(expires_at.replace("Z", "+00:00"))
+        except ValueError as exc:
+            raise ReviewError("expires_at must be an ISO-8601 datetime", "bad_expiry") from exc
+        if exp.tzinfo is None:
+            exp = exp.replace(tzinfo=timezone.utc)
+        if exp <= now_ or exp > latest:
+            raise ReviewError(f"expires_at must be in the next {policy.waiver.max_days} days", "bad_expiry")
+    else:
+        exp = latest
+
+    rec = store.add_waiver(run_id, tenant_id=tenant_id, finding_key=finding_key_, rule_id=finding["rule_id"],
+                           actor_id=actor_id, role=role, reason=clean_reason, evidence_ref=clean_ref,
+                           context_hash=state.get("context_hash") or "",
+                           expires_at=exp.astimezone(timezone.utc).isoformat())
+    _audit(store, run_id, tenant_id, principal=principal, event_type="waiver_granted", allowed=True,
+           reason_code="waived", detail={**detail, "rule_id": finding["rule_id"], "expires_at": rec["expires_at"],
+                                         "context_hash": rec["context_hash"]})
+    store.add_step(run_id, "waiver", True, detail=f"{finding_key_} waived by {actor_id} ({role})")
+    return rec
+
+
 def approval_view(
     store: RunStore,
     state: dict,
@@ -917,25 +1101,22 @@ def approval_view(
     )
 
     statuses = compute_statuses(state, snapshot_changed=snapshot_changed)
-    readiness = statuses["readiness_status"]
     opens = open_findings(state)
-    has_critical_open = any(str(f.get("severity") or "").lower() == "critical" for f in opens)
 
     open_ = state["status"] in _OPEN_REVIEW_STATUSES or (
         snapshot_changed and state["status"] == "approved"
     )
-    can_approve = open_ and readiness not in ("BLOCKED", "NOT_ASSESSED") and not has_critical_open
+    effective_policy = policy or load_approval_policy()
+    require_waivers = principal is not None and not principal.legacy_bypass
+    gate = approval_gate(store, state, effective_policy, require_waivers=require_waivers)
+    can_approve = open_ and gate is None
     block_reason: Optional[str] = None
     if not open_:
         block_reason = "superseded" if state["status"] == "superseded" else "not_reviewable"
-    elif readiness == "BLOCKED":
-        block_reason = "blocked"
-    elif readiness == "NOT_ASSESSED":
-        block_reason = "not_assessed"
-    elif has_critical_open:
-        block_reason = "critical_finding_open"
+    elif gate is not None:
+        block_reason = gate[1]
+    waived = active_waivers(store, state, effective_policy)
 
-    effective_policy = policy or load_approval_policy()
     amount_usd, currency, unknown_currency = _evaluate_amount_usd(state, effective_policy)
     requires_two_level = _requires_two_level(amount_usd, unknown_currency, effective_policy)
 
@@ -990,7 +1171,15 @@ def approval_view(
         "can_review": open_,
         "can_approve": can_approve,
         "block_reason": block_reason,
+        "block_detail": gate[0] if gate else None,
+        "v2_block_reason": (v2 := _v2_approval_blocker(state)) and v2[0],  # S1 contract (test_trusted_boundary)
         "requires_ack": [finding_key(f) for f in opens],
+        "waivable_findings": [
+            finding_key(f) for f in opens
+            if f.get("rule_id") in effective_policy.waiver.waivable_rule_ids
+            and str(f.get("severity") or "").lower() != "critical"
+        ],
+        "active_waivers": list(waived.values()),
         "reviews": reviews,
         "last": last,
         "approval_valid": approval_valid,

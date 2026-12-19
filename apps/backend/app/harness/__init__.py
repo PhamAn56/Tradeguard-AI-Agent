@@ -1,4 +1,6 @@
-"""Controlled Agent Harness core package (Scope S2)."""
+"""Controlled Agent Harness (Scope S2, owner Hiệp). Canonical for the V2 runtime: the S3 tool-use
+loop dispatches every tool call through AgentHarness.execute_tool (see agents/runtime/service.py).
+"""
 
 from app.harness.audit import HarnessAuditLogger
 from app.harness.budget import CircuitBreaker, ExecutionBudget, canonical_call_signature

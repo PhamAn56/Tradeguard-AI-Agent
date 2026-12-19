@@ -85,6 +85,11 @@
       return { can: false, cls: "notice-bad", reason: t("reasonBlocked") };
     }
     if (readiness === "NOT_ASSESSED") return { can: false, cls: "notice-bad", reason: t("reasonNotAssessed") };
+    // Server gate is the authority (S2-04): a note/ack is not a waiver; V2 runs need READY.
+    if (appr.block_reason === "needs_waiver") return { can: false, cls: "notice-warn", reason: t("reasonNeedWaiver") };
+    if (["not_ready", "stale_context", "not_assessed"].includes(appr.block_reason)) {
+      return { can: false, cls: "notice-bad", reason: appr.block_detail || t("reasonNotAssessed") };
+    }
     if (role === "ap") return { can: false, cls: "notice-warn", reason: t("reasonAp") };
     if (role === "controller") return { can: false, cls: "notice-warn", reason: t("reasonController") };
 
@@ -634,6 +639,33 @@
           </div>
         </details>
 
+        <details id="waiverDetails" class="card side-disclosure" ${isController && (d.approval?.waivable_findings || []).length ? "open" : ""}>
+          <summary class="disclosure-summary">
+            <span class="disclosure-title">${esc(t("waiverTitle"))}</span>
+            <span class="disclosure-right">
+              <span class="badge badge-xs badge-neutral">Controller</span>
+              ${ICON.chevronDown}
+            </span>
+          </summary>
+          <div class="card-body form-stack disclosure-body">
+            ${(d.approval?.waivable_findings || []).length ? `
+            <div class="field-group">
+              <label for="waiverFinding">${esc(t("waiverFindingLabel"))}</label>
+              <select id="waiverFinding" class="select">${(d.approval.waivable_findings).map((k) => `<option value="${esc(k)}">${esc(k)}</option>`).join("")}</select>
+            </div>
+            <div class="field-group">
+              <label for="waiverReason">${esc(t("trustedReasonLabel"))}</label>
+              <input id="waiverReason" class="input" type="text">
+            </div>
+            <div class="field-group">
+              <label for="waiverEvidence">${esc(t("trustedEvLabel"))}</label>
+              <input id="waiverEvidence" class="input" type="text">
+            </div>
+            <button id="waiverBtn" class="btn btn-sm" type="button" ${isController ? "" : "disabled"}>${esc(t("waiverBtn"))}</button>` : `<p class="small muted">${esc(t("waiverNone"))}</p>`}
+            ${(d.approval?.active_waivers || []).length ? `<ul class="mini-list">${d.approval.active_waivers.map((w) => `<li><span class="mono small">${esc(w.finding_key)} · ${esc(w.evidence_ref)}</span><span class="small muted">${esc(w.actor_id)} → ${esc(String(w.expires_at).slice(0, 10))}</span></li>`).join("")}</ul>` : ""}
+          </div>
+        </details>
+
         <details id="feedbackDetails" class="card side-disclosure">
           <summary class="disclosure-summary">
             <span class="disclosure-title">${esc(t("feedbackTitle"))}</span>
@@ -677,6 +709,25 @@
             json: { field_name, reason, evidence_ref, reviewer: who }
           });
           toast(t("trustedSaved"));
+          render(ui.app, d.run_id);
+        } catch (e) {
+          toast(e.message, true);
+        }
+      });
+
+      document.getElementById("waiverBtn")?.addEventListener("click", async () => {
+        const who = (state.reviewer || "").trim();
+        if (!who) { toast(t("needReviewer"), true); return; }
+        const finding_key = document.getElementById("waiverFinding")?.value || "";
+        const reason = (document.getElementById("waiverReason")?.value || "").trim();
+        const evidence_ref = (document.getElementById("waiverEvidence")?.value || "").trim();
+        if (!reason || !evidence_ref) { toast(t("needTrustedFields"), true); return; }
+        try {
+          await request(`/api/runs/${encodeURIComponent(d.run_id)}/waivers`, {
+            method: "POST",
+            json: { finding_key, reason, evidence_ref, reviewer: who }
+          });
+          toast(t("waiverSaved"));
           render(ui.app, d.run_id);
         } catch (e) {
           toast(e.message, true);

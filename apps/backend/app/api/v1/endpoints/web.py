@@ -13,11 +13,20 @@ import json
 import re
 from typing import Any, Optional
 
-from fastapi import Body, FastAPI, File, Form, Header, HTTPException, Query, Request, UploadFile
+from fastapi import Body, Depends, FastAPI, File, Form, Header, HTTPException, Query, Request, UploadFile
 from fastapi.responses import HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
+from pydantic import ValidationError
+
 from app.agents.orchestrator.graph import Engine, default_registry
+from app.agents.providers.base import ModelProvider
+from app.documents.extraction.cache import ExtractionCache
+from app.documents.extraction.hybrid import default_extraction_provider
+from app.domain.context_builder import ServerContextBuilder, compute_documents_hash
+from app.domain.payment_request import IdempotencyConflictError, PaymentRequestService
+from app.domain.trust_boundary import TrustedBoundaryError, validate_client_submission
+from app.schemas.v2_contracts import PaymentRequestCreate
 from app.agents.resolution_agent.resolution import TASK_STATUSES, build_resolution
 from app.core.auth import AuthError, Principal, require_human, resolve_principal
 from app.core.config import (
@@ -38,6 +47,7 @@ from app.services.review import (
     approval_view,
     compute_readiness_status,
     confirm_trusted_data,
+    grant_waiver,
     submit_feedback,
     submit_review,
 )
@@ -63,6 +73,7 @@ def create_app(
     harness_config: Optional[HarnessConfig] = None,
     approval_policy: Optional[ApprovalPolicyConfig] = None,
     tokens_map: Optional[dict[str, dict[str, Any]]] = None,
+    extraction_provider: Optional[ModelProvider] = None,
 ) -> FastAPI:
     # Fail-closed configuration loading (AC-10)
     h_cfg = harness_config if harness_config is not None else load_harness_config()
@@ -72,12 +83,24 @@ def create_app(
     store = RunStore(db_path)
     engine = Engine(store=store, registry=default_registry())
     harness = AgentHarness(h_cfg)
+    pr_service = PaymentRequestService(store=store)
+    ctx_builder = ServerContextBuilder(store=store)
+    extraction_cache = ExtractionCache()
+    if extraction_provider is not None:
+        resolved_provider: Optional[ModelProvider] = extraction_provider
+        provider_status = f"injected:{getattr(extraction_provider, 'model', 'custom')}"
+    else:
+        resolved_provider, provider_status = default_extraction_provider()
 
     app.state.engine = engine
     app.state.store = store
     app.state.harness = harness
     app.state.harness_config = h_cfg
     app.state.approval_policy = a_policy
+    app.state.pr_service = pr_service
+    app.state.extraction_cache = extraction_cache
+    app.state.extraction_provider = resolved_provider
+    app.state.extraction_provider_status = provider_status
 
     @app.exception_handler(AuthError)
     def _handle_auth_error(_request: Request, exc: AuthError) -> JSONResponse:
@@ -160,6 +183,37 @@ def create_app(
                     f"Role '{principal.role}' is not permitted for {event_type}",
                     403,
                 )
+
+    def principal_dep(
+        x_tenant_id: Optional[str] = Header(None),
+        x_principal_type: Optional[str] = Header(None),
+        x_role: Optional[str] = Header(None),
+        x_auth_token: Optional[str] = Header(None),
+        authorization: Optional[str] = Header(None),
+    ) -> Principal:
+        """Same principal/tenant check as the S2 routes, for the S1 Payment Request and S3 agent routes."""
+        return _resolve(
+            tenant_of(x_tenant_id),
+            x_principal_type=x_principal_type,
+            x_role=x_role,
+            x_auth_token=x_auth_token,
+            authorization=authorization,
+            require_role_header=False,
+        )
+
+    def _live_stale_reasons(st: dict, tenant: str) -> list[str]:
+        """Re-check master/policy/history/documents now, not as stored at run time (S2-05)."""
+        pr_doc = (st.get("payload") or {}).get("_payment_request")
+        pr_id = pr_doc.get("id") if isinstance(pr_doc, dict) else None
+        if not pr_id:
+            return []  # V1 run: no Payment Request context to re-verify
+        pr = pr_service.get(tenant, pr_id)
+        if pr is None:
+            return ["payment_request_missing"]
+        meta = ctx_builder.inspect_payment_request_context(
+            tenant, pr, run_context=st.get("context") or st.get("payload")
+        )
+        return list(meta.stale_reasons or [])
 
     def load_or_404(run_id: str, tenant: str) -> dict:
         st = store.load(run_id, tenant)
@@ -264,20 +318,24 @@ def create_app(
     def run_payload(payload: dict, tenant: str, revision_of: Optional[str]) -> dict:
         if not isinstance(payload, dict):
             raise HTTPException(400, "body must be a JSON object")
-        if payload.get("tenant_id") != tenant:
+        if payload.get("tenant_id") is not None and payload.get("tenant_id") != tenant:
             raise HTTPException(403, "payload tenant does not match your tenant")
-        if revision_of and payload.get("transaction_id") != revision_of:
-            raise HTTPException(
-                400,
-                f"revision must be for transaction {revision_of}, "
-                f"file is for {payload.get('transaction_id')}",
-            )
         embedded_sources: list[Any] = []
-        if "evidence_sources" in payload and payload["evidence_sources"] is not None:
-            raw_emb = payload["evidence_sources"]
-            embedded_sources.extend(raw_emb if isinstance(raw_emb, list) else [raw_emb])
-        if "source_type" in payload:
-            embedded_sources.append({"source_type": payload["source_type"]})
+
+        def _collect(node: Any) -> None:  # nested source tags count too (Invariant #11)
+            if isinstance(node, dict):
+                if node.get("source_type") is not None:
+                    embedded_sources.append({"source_type": node["source_type"]})
+                raw_emb = node.get("evidence_sources")
+                if raw_emb is not None:
+                    embedded_sources.extend(raw_emb if isinstance(raw_emb, list) else [raw_emb])
+                for v in node.values():
+                    _collect(v)
+            elif isinstance(node, list):
+                for v in node:
+                    _collect(v)
+
+        _collect(payload)
         if embedded_sources:
             try:
                 validate_evidence_sources(
@@ -289,7 +347,25 @@ def create_app(
                     status_code=422,
                     content=redact_obj({"detail": str(exc), "reason_code": exc.code}),
                 )
-        st = engine.run(payload)
+        try:
+            submission = validate_client_submission(payload)
+        except TrustedBoundaryError as err:
+            return JSONResponse(
+                {"code": err.code, "detail": err.message, "forbidden_fields": err.forbidden_fields},
+                status_code=422,
+            )
+        if revision_of and submission.transaction_id != revision_of:
+            raise HTTPException(400, f"revision must be for transaction {revision_of}, "
+                                     f"file is for {submission.transaction_id}")
+        linked_pr = (
+            pr_service.get(tenant, submission.payment_request_id)
+            if submission.payment_request_id
+            else None
+        )
+        hydrated, _meta = ctx_builder.build_from_client_submission(
+            tenant, submission, payment_request=linked_pr
+        )
+        st = engine.run(hydrated)
         if st["status"] in ("failed", "rejected"):
             raise HTTPException(
                 422,
@@ -540,6 +616,117 @@ def create_app(
         )
         return run_payload(payload, tenant, revision_of)
 
+    # ---------------------------------------------- S1-03 Payment Request APIs
+    @app.post("/api/payment-requests")
+    def create_payment_request(
+        body: dict = Body(...),
+        principal: Principal = Depends(principal_dep),
+        x_tenant_id: Optional[str] = Header(None),
+        x_actor_id: Optional[str] = Header(None),
+    ):
+        tenant = tenant_of(x_tenant_id)
+        try:
+            req = PaymentRequestCreate.model_validate(body)
+        except ValidationError as err:
+            return JSONResponse(
+                {"code": "trusted_boundary_violation", "detail": str(err), "errors": err.errors()},
+                status_code=422,
+            )
+        if principal.auth_mode == "strict":
+            actor = principal.actor_id
+        else:
+            actor = (x_actor_id or "ap.demo").strip() or "ap.demo"
+        try:
+            pr, meta, deduplicated = pr_service.create(tenant, req, created_by=actor)
+        except IdempotencyConflictError as err:
+            return JSONResponse({"code": err.code, "detail": err.message}, status_code=409)
+        return {
+            "payment_request": pr.model_dump(mode="json"),
+            "server_context": redact_obj(meta.model_dump(mode="json")),
+            "v2_readiness_status": meta.v2_readiness_status,
+            "deduplicated": deduplicated,
+        }
+
+    @app.get("/api/payment-requests")
+    def list_payment_requests(
+        invoice_ref: Optional[str] = Query(None),
+        principal: Principal = Depends(principal_dep),
+        x_tenant_id: Optional[str] = Header(None),
+    ):
+        tenant = tenant_of(x_tenant_id)
+        return [p.model_dump(mode="json") for p in pr_service.list(tenant, invoice_ref=invoice_ref)]
+
+    @app.get("/api/payment-requests/{pr_id}")
+    def get_payment_request(pr_id: str, principal: Principal = Depends(principal_dep), x_tenant_id: Optional[str] = Header(None)):
+        tenant = tenant_of(x_tenant_id)
+        pr = pr_service.get(tenant, pr_id)
+        if pr is None:
+            raise HTTPException(404, "payment request not found")
+        run_ctx = pr_service.latest_run_context(tenant, pr)
+        meta = ctx_builder.inspect_payment_request_context(tenant, pr, run_context=run_ctx)
+        return {
+            "payment_request": pr.model_dump(mode="json"),
+            "server_context": redact_obj(meta.model_dump(mode="json")),
+            "v2_readiness_status": meta.v2_readiness_status,
+        }
+
+    @app.post("/api/payment-requests/{pr_id}/documents")
+    async def upload_payment_request_documents(
+        pr_id: str,
+        principal: Principal = Depends(principal_dep),
+        files: list[UploadFile] = File(...),
+        revision_of: Optional[str] = Form(None),
+        x_tenant_id: Optional[str] = Header(None),
+    ):
+        tenant = tenant_of(x_tenant_id)
+        pr = pr_service.get(tenant, pr_id)
+        if pr is None:
+            raise HTTPException(404, "payment request not found")
+        if len(files) > MAX_FILES:
+            raise HTTPException(413, f"at most {MAX_FILES} files per upload")
+        blobs = []
+        for f in files:
+            data = await f.read(10 * 1024 * 1024 + 1)
+            blobs.append((f.filename or "file", data))
+        tx_hint = revision_of or pr.transaction_id
+        if revision_of and not store.list_runs(tenant, revision_of):
+            raise HTTPException(404, "transaction to revise not found")
+        pre_meta = ctx_builder.inspect_payment_request_context(tenant, pr)
+        job = process_batch(
+            store,
+            engine,
+            tenant,
+            blobs,
+            transaction_id=tx_hint,
+            revision_of=revision_of,
+            payment_request=pr.model_dump(mode="json"),
+            server_context_meta=pre_meta.model_dump(mode="json"),
+            use_hybrid=True,
+            provider=getattr(app.state, "extraction_provider", None),
+            extraction_cache=extraction_cache,
+        )
+        if job["status"] != "done":
+            return JSONResponse({"detail": job.get("error") or "upload failed", "job": job}, status_code=422)
+        st = store.load(job["run_id"], tenant)
+        run_ctx = (st.get("context") or st.get("payload")) if st else None
+        docs_hash = compute_documents_hash(run_ctx)
+        updated_pr = pr_service.link_batch(
+            tenant,
+            pr_id,
+            job_id=job["job_id"],
+            run_id=job.get("run_id"),
+            transaction_id=job.get("transaction_id"),
+            documents_hash=docs_hash,
+        )
+        meta = ctx_builder.inspect_payment_request_context(tenant, updated_pr, run_context=run_ctx)
+        return {
+            "payment_request": updated_pr.model_dump(mode="json"),
+            "server_context": redact_obj(meta.model_dump(mode="json")),
+            "v2_readiness_status": meta.v2_readiness_status,
+            "job": job,
+            "run": summary(st) if st else None,
+        }
+
     @app.get("/api/runs/{run_id}")
     def run_detail(
         run_id: str,
@@ -603,6 +790,8 @@ def create_app(
                 "harness_summary": _build_harness_summary(audit_events),
                 "trusted_confirmations": trusted_confs,
                 "review_feedback": feedbacks,
+                "waivers": store.list_waivers(run_id, tenant),
+                "agent": st.get("agent_v2"),
                 "engine_version": st.get("engine_version"),
                 "catalog_version": st.get("catalog_version"),
             }
@@ -641,6 +830,29 @@ def create_app(
                 "review_feedback": feedbacks,
             }
         )
+
+    # ---- V2 agent (S3-03). The deterministic decision above stays the gate; these
+    # endpoints only add the agent's investigation and explanation.
+    @app.post("/api/runs/{run_id}/evaluate")
+    def evaluate_run(run_id: str, principal: Principal = Depends(principal_dep), body: dict = Body(default={}), x_tenant_id: Optional[str] = Header(None)):
+        from app.agents.runtime.service import evaluate  # noqa: PLC0415
+        st = load_or_404(run_id, tenant_of(x_tenant_id))
+        variant = (body or {}).get("variant", "v2")
+        if variant not in ("v2", "v1_75"):
+            raise HTTPException(400, "variant must be 'v2' or 'v1_75'")
+        return redact_obj(evaluate(st, store, variant=variant))
+
+    @app.get("/api/runs/{run_id}/agent")
+    def agent_result(run_id: str, principal: Principal = Depends(principal_dep), x_tenant_id: Optional[str] = Header(None)):
+        st = load_or_404(run_id, tenant_of(x_tenant_id))
+        return redact_obj(st.get("agent_v2") or {"ran": False, "reason": "not evaluated yet"})
+
+    @app.get("/api/runs/{run_id}/explain")
+    def explain_run(run_id: str, principal: Principal = Depends(principal_dep), audience: str = Query("ap"), x_tenant_id: Optional[str] = Header(None)):
+        from app.agents.runtime.explain import explain  # noqa: PLC0415
+        if audience not in ("ap", "cfo"):
+            raise HTTPException(400, "audience must be 'ap' or 'cfo'")
+        return explain(load_or_404(run_id, tenant_of(x_tenant_id)), audience)
 
     @app.post("/api/runs/{run_id}/checklist/{idx}")
     def tick(
@@ -747,6 +959,15 @@ def create_app(
             reviewer=body.get("reviewer"),
             require_role_header=True,
         )
+        st = store.load(run_id, tenant)
+        if body.get("action") == "approve" and st is not None:
+            stale = _live_stale_reasons(st, tenant)
+            if stale:
+                return JSONResponse(
+                    {"detail": f"stale_context: trusted context changed ({', '.join(stale)}); "
+                               "re-verify before approval", "code": "stale_context"},
+                    status_code=409,
+                )
         try:
             rec = submit_review(
                 store,
@@ -757,6 +978,43 @@ def create_app(
                 body.get("note"),
                 body.get("acknowledged") or [],
                 principal=principal,
+                policy=a_policy,
+            )
+        except ReviewError as err:
+            code = 404 if err.code == "not_found" else 409
+            return JSONResponse({"detail": str(err), "code": err.code}, status_code=code)
+        return redact_obj(rec)
+
+    @app.post("/api/runs/{run_id}/waivers")
+    def waive(
+        run_id: str,
+        body: dict = Body(...),
+        x_tenant_id: Optional[str] = Header(None),
+        x_principal_type: Optional[str] = Header(None),
+        x_role: Optional[str] = Header(None),
+        x_auth_token: Optional[str] = Header(None),
+        authorization: Optional[str] = Header(None),
+    ):
+        tenant = tenant_of(x_tenant_id)
+        principal = _resolve(
+            tenant,
+            x_principal_type=x_principal_type,
+            x_role=x_role,
+            x_auth_token=x_auth_token,
+            authorization=authorization,
+            reviewer=body.get("reviewer"),
+            require_role_header=True,
+        )
+        try:
+            rec = grant_waiver(
+                store,
+                run_id,
+                tenant,
+                principal,
+                body.get("finding_key", ""),
+                body.get("reason", ""),
+                body.get("evidence_ref", ""),
+                expires_at=body.get("expires_at"),
                 policy=a_policy,
             )
         except ReviewError as err:

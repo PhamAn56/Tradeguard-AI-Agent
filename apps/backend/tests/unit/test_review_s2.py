@@ -13,6 +13,7 @@ from app.core.auth import Principal
 from app.core.config import load_approval_policy
 from app.repositories.store import RunStore, now
 from app.services.review import (
+    grant_waiver,
     ReviewError,
     ReviewForbiddenError,
     approval_view,
@@ -153,7 +154,7 @@ def test_ac05_needs_review_ack_critical_checklist_and_note(_ac):
     assert exc_crit.value.code == "critical_finding_open"
 
     # NEEDS_REVIEW with warning finding + callback checklist
-    warn_finding = {"rule_id": "E01-04", "subject": "qty", "outcome": "warn", "severity": "warning"}
+    warn_finding = {"rule_id": "SHP-002", "subject": "gross", "outcome": "warn", "severity": "warning"}
     _seed_run(
         store,
         run_id="run-nr",
@@ -161,6 +162,15 @@ def test_ac05_needs_review_ack_critical_checklist_and_note(_ac):
         findings=[warn_finding],
         callback_checklist=[{"step": "Call verified phone"}, {"step": "Confirm bank suffix"}],
     )
+
+    # P0-A: no waiver -> refused even with ack + note (a note is not a waiver)
+    with pytest.raises(ReviewError) as exc_w:
+        submit_review(store, "run-nr", "t-test", "approve", "Alice", "fine", [finding_key(warn_finding)],
+                      principal=fm, policy=policy)
+    assert exc_w.value.code == "needs_waiver"
+    ctrl = _make_principal(role="controller", actor_id="ctrl.hoa")
+    grant_waiver(store, "run-nr", "t-test", ctrl, finding_key(warn_finding), "within tolerance", "doc-7",
+                 policy=policy)
 
     # Missing ack
     with pytest.raises(ReviewError) as exc_ack:
@@ -281,9 +291,14 @@ def test_ac06_blocks_same_actor_maker_checker_and_non_cfo_step2(_ac):
 @pytest.mark.parametrize("_ac", ["AC-06"])
 def test_ac06_v1_legacy_call_signature_remains_compatible(_ac):
     store = RunStore(":memory:")
-    _seed_run(store, run_id="run-v1", amount=120000.0, currency="USD")
+    _seed_run(store, run_id="run-big", amount=120000.0, currency="USD")
+    # legacy caller can no longer skip two-level approval on a large amount (ATTENTION.md bypass)
+    with pytest.raises(ReviewForbiddenError) as e:
+        submit_review(store, "run-big", "t-test", "approve", "Legacy Reviewer", "ok", [])
+    assert e.value.code == "role_required"
 
-    # V1 caller passes no principal and no policy -> approves directly without 2-level block
+    _seed_run(store, run_id="run-v1", amount=12000.0, currency="USD")
+    # V1 caller passes no principal and no policy -> single approval below the threshold
     rec = submit_review(store, "run-v1", "t-test", "approve", "Legacy Reviewer", "ok", [])
     assert rec["action"] == "approve"
     state = store.load("run-v1", "t-test")
@@ -731,3 +746,63 @@ def test_ac11_reapprove_step1_same_context_hash_after_request_fix(_ac):
     assert s2["approval_status"] == "approved"
     assert s2["step_no"] == 2
     assert store.load("run-fix-reapp", "t-test")["status"] == "approved"
+
+
+@pytest.mark.parametrize("_ac", ["AC-05"])
+def test_p0a_waiver_rules_snapshot_and_expiry(_ac):
+    """S2-04 waiver: role, waivable rule, never critical, evidence, expiry, bound to snapshot."""
+    store = RunStore(":memory:")
+    policy = load_approval_policy()
+    fm = _make_principal(role="finance_manager", actor_id="fm.alice")
+    ctrl = _make_principal(role="controller", actor_id="ctrl.hoa")
+    agent = _make_principal(principal_type="agent", role=None, actor_id="agent")
+    waivable = {"rule_id": "SHP-002", "subject": "gross", "outcome": "warn", "severity": "warning"}
+    fixed_only = {"rule_id": "DOC-023", "subject": "L1", "outcome": "warn", "severity": "warning"}
+    _seed_run(store, run_id="r", decision_status="needs_review", findings=[waivable, fixed_only])
+    k_w, k_f = finding_key(waivable), finding_key(fixed_only)
+
+    for who, code in ((fm, "role_cannot_waive"), (agent, "agent_forbidden")):
+        with pytest.raises(ReviewForbiddenError) as e:
+            grant_waiver(store, "r", "t-test", who, k_w, "r", "ev", policy=policy)
+        assert e.value.code == code
+    for args, code in (((k_f, "r", "ev"), "not_waivable"), ((k_w, "r", ""), "missing_evidence"),
+                       ((k_w, "", "ev"), "missing_reason"), (("X|y", "r", "ev"), "unknown_finding")):
+        with pytest.raises(ReviewError) as e:
+            grant_waiver(store, "r", "t-test", ctrl, *args, policy=policy)
+        assert e.value.code == code
+    with pytest.raises(ReviewError) as e:
+        grant_waiver(store, "r", "t-test", ctrl, k_w, "r", "ev", expires_at="2999-01-01T00:00:00Z", policy=policy)
+    assert e.value.code == "bad_expiry"
+
+    grant_waiver(store, "r", "t-test", ctrl, k_w, "r", "ev", policy=policy)
+    # the non-waivable finding still blocks approval
+    with pytest.raises(ReviewError) as e:
+        submit_review(store, "r", "t-test", "approve", "Alice", "n", [k_w, k_f], principal=fm, policy=policy)
+    assert e.value.code == "needs_waiver" and k_f in str(e.value) and k_w not in str(e.value)
+
+    # snapshot change voids the waiver
+    _seed_run(store, run_id="r2", decision_status="needs_review", findings=[waivable])
+    grant_waiver(store, "r2", "t-test", ctrl, k_w, "r", "ev", policy=policy)
+    st = store.load("r2", "t-test")
+    assert approval_view(store, st, principal=fm, policy=policy)["can_approve"] is True
+    st["context_hash"] = "hash-v2"
+    store.save(st)
+    view = approval_view(store, store.load("r2", "t-test"), principal=fm, policy=policy)
+    assert view["can_approve"] is False and view["block_reason"] == "needs_waiver"
+
+
+@pytest.mark.parametrize("_ac", ["AC-07"])
+def test_concurrent_approval_same_snapshot_has_one_winner(_ac):
+    """S2-05: the loser of a race on the same snapshot gets a 409-style ReviewError, not a crash."""
+    store = RunStore(":memory:")
+    policy = load_approval_policy()
+    _seed_run(store, run_id="race")
+    # the other approver's step landed between our read and our insert
+    store.add_approval_step("race", tenant_id="t-test", step_no=1, actor_id="fm.bob", role="finance_manager",
+                            reviewer="Bob", context_hash="hash-v1")
+    store.list_approval_steps = lambda *a, **k: []  # our stale read saw no step
+    with pytest.raises(ReviewError) as e:
+        submit_review(store, "race", "t-test", "approve", "Alice", None, [],
+                      principal=_make_principal(), policy=policy)
+    assert e.value.code == "concurrent_approval"
+    assert store.load("race", "t-test")["status"] == "awaiting_review"
