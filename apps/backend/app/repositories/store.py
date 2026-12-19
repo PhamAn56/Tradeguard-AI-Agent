@@ -85,6 +85,7 @@ CREATE TABLE IF NOT EXISTS payment_history (
     currency TEXT NOT NULL,
     status TEXT NOT NULL,
     entries_json TEXT NOT NULL,
+    source TEXT,
     confirmed_by TEXT,
     confirmed_at TEXT,
     updated_at TEXT NOT NULL,
@@ -119,21 +120,49 @@ class RunStore:
                 self._db.commit()
 
     def _ensure_migrations(self) -> None:
-        """Additive, non-destructive column migrations for existing SQLite/PostgreSQL DBs."""
+        """Additive, non-destructive column migrations & safe backfill for SQLite/PostgreSQL DBs."""
+        from app.engines.normalize import norm_code
+
         if self.pg:
             self._db.execute("ALTER TABLE payment_requests ADD COLUMN IF NOT EXISTS invoice_ref_norm TEXT")
             self._db.execute(
                 "CREATE INDEX IF NOT EXISTS ix_pr_tenant_sup_inv_norm "
                 "ON payment_requests(tenant_id, supplier_id, invoice_ref_norm)"
             )
+            self._db.execute("ALTER TABLE payment_history ADD COLUMN IF NOT EXISTS source TEXT")
         else:
-            cols = {r["name"] for r in self._db.execute("PRAGMA table_info(payment_requests)").fetchall()}
-            if "invoice_ref_norm" not in cols:
+            pr_cols = {r["name"] for r in self._db.execute("PRAGMA table_info(payment_requests)").fetchall()}
+            if "invoice_ref_norm" not in pr_cols:
                 self._db.execute("ALTER TABLE payment_requests ADD COLUMN invoice_ref_norm TEXT")
             self._db.execute(
                 "CREATE INDEX IF NOT EXISTS ix_pr_tenant_sup_inv_norm "
                 "ON payment_requests(tenant_id, supplier_id, invoice_ref_norm)"
             )
+            ph_cols = {r["name"] for r in self._db.execute("PRAGMA table_info(payment_history)").fetchall()}
+            if "source" not in ph_cols:
+                self._db.execute("ALTER TABLE payment_history ADD COLUMN source TEXT")
+
+        # Non-destructive backfill of invoice_ref_norm for legacy payment_requests rows (NULL only)
+        missing_norm = self._db.execute(
+            self._q("SELECT pr_id, invoice_ref FROM payment_requests WHERE invoice_ref_norm IS NULL")
+        ).fetchall()
+        for row in missing_norm:
+            pr_id = row["pr_id"]
+            inv_norm = norm_code(row["invoice_ref"])
+            self._db.execute(
+                self._q("UPDATE payment_requests SET invoice_ref_norm=? WHERE pr_id=?"),
+                (inv_norm, pr_id),
+            )
+
+        # Enforce idempotency uniqueness at DB level (SQLite & PostgreSQL partial unique index)
+        try:
+            self._db.execute(
+                "CREATE UNIQUE INDEX IF NOT EXISTS ux_pr_tenant_idem "
+                "ON payment_requests(tenant_id, idempotency_key) WHERE idempotency_key IS NOT NULL"
+            )
+        except Exception:
+            # Never fail startup on pre-existing duplicate legacy data; application lock still guards new writes
+            pass
 
     # ------------------------------------------------------------ plumbing
     def _q(self, sql: str) -> str:
@@ -376,19 +405,22 @@ class RunStore:
         status: str,
         entries: list[dict[str, Any]],
         *,
+        source: Optional[str] = None,
         confirmed_by: Optional[str] = None,
         confirmed_at: Optional[str] = None,
     ) -> None:
         curr = currency.strip().upper()
+        src = source.strip() if isinstance(source, str) and source.strip() else None
         with self._tx():
             self._x(
                 """INSERT INTO payment_history(
                        tenant_id, supplier_id, invoice_ref, currency, status,
-                       entries_json, confirmed_by, confirmed_at, updated_at
-                   ) VALUES (?,?,?,?,?,?,?,?,?)
+                       entries_json, source, confirmed_by, confirmed_at, updated_at
+                   ) VALUES (?,?,?,?,?,?,?,?,?,?)
                    ON CONFLICT(tenant_id, supplier_id, invoice_ref, currency) DO UPDATE SET
                        status=excluded.status,
                        entries_json=excluded.entries_json,
+                       source=excluded.source,
                        confirmed_by=excluded.confirmed_by,
                        confirmed_at=excluded.confirmed_at,
                        updated_at=excluded.updated_at""",
@@ -399,6 +431,7 @@ class RunStore:
                     curr,
                     status,
                     json.dumps(entries, default=str),
+                    src,
                     confirmed_by,
                     confirmed_at,
                     now(),
