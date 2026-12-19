@@ -338,6 +338,69 @@ def test_stale_context_detects_documents_master_and_policy_changes(tmp_path):
     assert set(meta1.stale_reasons) == {"documents_changed", "master_changed", "policy_changed"}
 
 
+def test_s4_unified_find_payment_requests_normalized_and_migrated(tmp_path):
+    """Unified RunStore.find_payment_requests supports S4 OBL-AMT/RULE-036 normalized invoice lookup."""
+    import sqlite3
+
+    db_path = tmp_path / "legacy_pr.sqlite"
+    # Simulate an existing DB created before invoice_ref_norm existed (non-destructive migration)
+    conn = sqlite3.connect(str(db_path))
+    conn.execute(
+        """CREATE TABLE payment_requests (
+            pr_id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, idempotency_key TEXT,
+            transaction_id TEXT, supplier_id TEXT NOT NULL, invoice_ref TEXT NOT NULL,
+            amount TEXT NOT NULL, currency TEXT NOT NULL, due_basis TEXT NOT NULL,
+            detail_json TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+        )"""
+    )
+    conn.commit()
+    conn.close()
+
+    store = RunStore(str(db_path))
+    try:
+        svc = PaymentRequestService(store)
+        pr1, _, _ = svc.create(
+            "t-harbourline",
+            PaymentRequestCreate(
+                supplier_id="SUP-VN-ANPHU",
+                invoice_ref="INV-2026/0042",
+                amount=Decimal("4500.50"),
+                currency="USD",
+                due_basis="deposit",
+            ),
+            created_by="ap.one",
+        )
+        pr2, _, _ = svc.create(
+            "t-harbourline",
+            PaymentRequestCreate(
+                supplier_id="SUP-VN-ANPHU",
+                invoice_ref="inv 2026-0042",
+                amount=Decimal("5500.00"),
+                currency="USD",
+                due_basis="balance",
+            ),
+            created_by="ap.two",
+        )
+        # Different tenant must be isolated
+        svc.create(
+            "t-other",
+            PaymentRequestCreate(
+                supplier_id="SUP-VN-ANPHU",
+                invoice_ref="INV-2026-0042",
+                amount=Decimal("1000.00"),
+                currency="USD",
+                due_basis="balance",
+            ),
+            created_by="ap.other",
+        )
+
+        found = store.find_payment_requests("t-harbourline", "SUP-VN-ANPHU", "INV20260042")
+        assert [r["id"] for r in found] == [pr1.id, pr2.id]
+        assert Decimal(str(found[0]["amount"])) == Decimal("4500.50")
+    finally:
+        store._db.close()
+
+
 # --------------------------------------------------------------------------- #
 # PostgreSQL integration test (aligned with backend-ci.yml TG_PG_URL)
 # --------------------------------------------------------------------------- #

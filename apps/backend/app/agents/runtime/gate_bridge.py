@@ -1,6 +1,6 @@
 """Interim bridge from the V1 decision to a V2 obligation/gate view.
 
-S4 (An) owns the Obligation Ledger (S4-02) and the deterministic Policy Gate
+S4-Rules (Hợp) owns the Obligation Ledger (S4-02) and the deterministic Policy Gate
 (S4-03) in `app/policies/`. Until those land, the Agent reads this read-only
 view built from the V1 decision. It never computes READY on its own: the gate
 here is copied from the deterministic V1 result, and a missing decision maps to

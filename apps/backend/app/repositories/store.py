@@ -68,6 +68,7 @@ CREATE TABLE IF NOT EXISTS payment_requests (
     transaction_id TEXT,
     supplier_id TEXT NOT NULL,
     invoice_ref TEXT NOT NULL,
+    invoice_ref_norm TEXT,
     amount TEXT NOT NULL,
     currency TEXT NOT NULL,
     due_basis TEXT NOT NULL,
@@ -113,8 +114,26 @@ class RunStore:
         with self._lock:
             for stmt in [s.strip() for s in schema.split(";") if s.strip()]:
                 self._db.execute(stmt)
+            self._ensure_migrations()
             if not self.pg:
                 self._db.commit()
+
+    def _ensure_migrations(self) -> None:
+        """Additive, non-destructive column migrations for existing SQLite/PostgreSQL DBs."""
+        if self.pg:
+            self._db.execute("ALTER TABLE payment_requests ADD COLUMN IF NOT EXISTS invoice_ref_norm TEXT")
+            self._db.execute(
+                "CREATE INDEX IF NOT EXISTS ix_pr_tenant_sup_inv_norm "
+                "ON payment_requests(tenant_id, supplier_id, invoice_ref_norm)"
+            )
+        else:
+            cols = {r["name"] for r in self._db.execute("PRAGMA table_info(payment_requests)").fetchall()}
+            if "invoice_ref_norm" not in cols:
+                self._db.execute("ALTER TABLE payment_requests ADD COLUMN invoice_ref_norm TEXT")
+            self._db.execute(
+                "CREATE INDEX IF NOT EXISTS ix_pr_tenant_sup_inv_norm "
+                "ON payment_requests(tenant_id, supplier_id, invoice_ref_norm)"
+            )
 
     # ------------------------------------------------------------ plumbing
     def _q(self, sql: str) -> str:
@@ -274,17 +293,22 @@ class RunStore:
         return {r["idx"]: {"done": bool(r["done"]), "by": r["by_who"], "at": r["at"]}
                 for r in self._all("SELECT * FROM checklist WHERE run_id=?", (run_id,))}
 
-    # ------------------------------------------------- payment requests (S1-03)
+    # ------------------------------------------------- payment requests (S1-03 / S4-04 unified)
     def save_payment_request(self, pr: dict[str, Any]) -> None:
+        from app.engines.normalize import norm_code
+
         ts = now()
+        inv_norm = pr.get("invoice_ref_norm") or norm_code(pr["invoice_ref"])
         with self._tx():
             self._x(
                 """INSERT INTO payment_requests(
                        pr_id, tenant_id, idempotency_key, transaction_id, supplier_id,
-                       invoice_ref, amount, currency, due_basis, detail_json, created_at, updated_at
-                   ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
+                       invoice_ref, invoice_ref_norm, amount, currency, due_basis,
+                       detail_json, created_at, updated_at
+                   ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)
                    ON CONFLICT(pr_id) DO UPDATE SET
                        transaction_id=excluded.transaction_id,
+                       invoice_ref_norm=excluded.invoice_ref_norm,
                        detail_json=excluded.detail_json,
                        updated_at=excluded.updated_at""",
                 (
@@ -294,6 +318,7 @@ class RunStore:
                     pr.get("transaction_id"),
                     pr["supplier_id"],
                     pr["invoice_ref"],
+                    inv_norm,
                     str(pr["amount"]),
                     pr["currency"],
                     pr["due_basis"],
@@ -325,6 +350,21 @@ class RunStore:
             q += " AND invoice_ref=?"
             args.append(invoice_ref)
         return [json.loads(r["detail_json"]) for r in self._all(q + " ORDER BY created_at DESC", args)]
+
+    def find_payment_requests(
+        self, tenant_id: str, supplier_id: str, invoice_ref_norm: str
+    ) -> list[dict[str, Any]]:
+        """Unified S1/S4 lookup for duplicate & partial payment checks (OBL-AMT / RULE-036)."""
+        from app.engines.normalize import norm_code
+
+        key = norm_code(invoice_ref_norm)
+        rows = self._all(
+            """SELECT detail_json FROM payment_requests
+               WHERE tenant_id=? AND supplier_id=? AND invoice_ref_norm=?
+               ORDER BY created_at ASC""",
+            (tenant_id, supplier_id.strip(), key),
+        )
+        return [json.loads(r["detail_json"]) for r in rows]
 
     # -------------------------------------------------- payment history (S1-03)
     def save_payment_history(
