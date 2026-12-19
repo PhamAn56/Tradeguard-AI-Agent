@@ -47,7 +47,7 @@ from app.policies.cache import ResultCache, result_key
 from app.policies.catalog import MANDATORY_TOOLS
 from app.policies.gate import GateResult, gate, stop_reason_from_halt
 from app.schemas.transaction import (
-    Finding, Outcome, PaymentRequest, ReadinessStatus, Severity, StopReason, TransactionContext,
+    Finding, Outcome, PaymentRequestView, ReadinessStatus, Severity, StopReason, TransactionContext,
 )
 
 ENGINE_NAME = "policy_gate_v1"
@@ -63,7 +63,7 @@ assert set(_DEFAULT_TOOLS) == set(MANDATORY_TOOLS), "policy lists a mandatory to
 SUPERSEDED_V1 = {"payment_check": frozenset({"PAY-006"})}
 # (tenant_id, supplier_id, normalised invoice_ref) -> earlier payment requests; built by
 # app.policies.payment_context.StorePaymentLookups over the S1 RunStore.find_payment_requests
-PaymentRequestLookup = Callable[[str, str, str], list[PaymentRequest]]
+PaymentRequestLookup = Callable[[str, str, str], list[PaymentRequestView]]
 _DECISION = {
     ReadinessStatus.NOT_ASSESSED: "not_assessed",
     ReadinessStatus.READY: "ready_for_approval",
@@ -122,7 +122,7 @@ class PolicyGateRunner:
         The value in the payload is always discarded: it is a lookup result, not client data, so a
         client cannot hide an earlier request by sending an empty list. Without a lookup, or without
         a supplier / invoice reference to look up, it stays None and RULE-036 abstains."""
-        found: Optional[list[PaymentRequest]] = None
+        found: Optional[list[PaymentRequestView]] = None
         pr = ctx.payment_request
         supplier = resolve_supplier(ctx).supplier  # trusted sources that agree with the request, else None
         refs = {norm_code(r) for r in (pr.invoice_ref if pr else None,

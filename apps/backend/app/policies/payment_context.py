@@ -28,9 +28,9 @@ from __future__ import annotations
 from typing import Any, Mapping, Optional, Protocol, Union
 
 from app.domain.context_builder import load_payment_history_snapshot
-from app.schemas.transaction import PaidItem, PaidKind, TransactionContext
-from app.schemas.transaction import PaymentHistory as PaymentHistoryView
-from app.schemas.transaction import PaymentRequest as PaymentRequestView
+from app.schemas.transaction import (
+    PaidItem, PaidKind, PaymentHistoryView, PaymentRequestView, TransactionContext,
+)
 from app.schemas.v2_contracts import (
     PaymentHistorySnapshot, PaymentHistoryStatus, PaymentRequest, TrustLevel,
 )

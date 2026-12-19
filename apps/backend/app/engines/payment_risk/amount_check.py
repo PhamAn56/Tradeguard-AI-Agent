@@ -36,7 +36,7 @@ from typing import Optional
 from app.engines.base import RuleTableEmitter
 from app.engines.normalize import dec_str, money, norm_code
 from app.schemas.transaction import (
-    Evidence, Finding, Outcome, PaidKind, PaymentRequest, Severity, TransactionContext,
+    Evidence, Finding, Outcome, PaidKind, PaymentRequestView, Severity, TransactionContext,
 )
 
 C, M = Severity.CRITICAL, Severity.MAJOR
@@ -74,7 +74,7 @@ def _blank(v: Optional[str]) -> bool:
     return v is None or not v.strip()
 
 
-def _ev(pr: Optional[PaymentRequest]) -> list[Evidence]:
+def _ev(pr: Optional[PaymentRequestView]) -> list[Evidence]:
     return [Evidence(doc_id=f"payment_request:{pr.id}", field="payment_request")] if pr and pr.id else []
 
 

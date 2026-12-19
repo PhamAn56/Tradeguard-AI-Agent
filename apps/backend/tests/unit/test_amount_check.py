@@ -15,7 +15,7 @@ from app.policies import catalog
 from app.policies.catalog import Obligation
 from app.policies.runner import PolicyGateRunner
 from app.repositories.store import RunStore
-from app.schemas.transaction import (Outcome, PaymentHistory, PaymentRequest, Severity, TransactionContext)
+from app.schemas.transaction import (Outcome, PaymentHistoryView, PaymentRequestView, Severity, TransactionContext)
 
 PR = {"id": "PR-001", "supplier_id": "SUP-VN-ANPHU", "invoice_ref": "INV-APG-2611", "amount": "13195.00",
       "currency": "USD", "due_basis": "against_copy_bl", "beneficiary_ref": "server-side", "created_by": "server-side"}
@@ -55,9 +55,9 @@ def test_new_context_fields_default_to_none_not_zero(raw):
 
 
 def test_amounts_are_decimal_strings():
-    pr = PaymentRequest.model_validate(PR)
+    pr = PaymentRequestView.model_validate(PR)
     assert pr.amount == Decimal("13195.00") and isinstance(pr.amount, Decimal)
-    h = PaymentHistory.model_validate({**HIST, "paid_items": [{"kind": "payment", "amount": "100.10", "currency": "USD"}]})
+    h = PaymentHistoryView.model_validate({**HIST, "paid_items": [{"kind": "payment", "amount": "100.10", "currency": "USD"}]})
     assert h.paid_items[0].amount == Decimal("100.10")
 
 
@@ -247,7 +247,7 @@ def test_amount_check_failure_marks_pr_and_amt():
 
 # ---- store (S1 canonical) seen through the S4 adapter ----------------------------------------- #
 def _pr(**over):
-    return PaymentRequest.model_validate({**PR, **over})
+    return PaymentRequestView.model_validate({**PR, **over})
 
 
 def test_store_finds_by_supplier_and_normalised_invoice_ref():
@@ -257,7 +257,7 @@ def test_store_finds_by_supplier_and_normalised_invoice_ref():
     seed_pr(s, "t1", _pr(id="PR-3", supplier_id="SUP-X"), transaction_id="TX-3")
     seed_pr(s, "t2", _pr(id="PR-4"), transaction_id="TX-4")  # other tenant
     got = pr_lookup(s)("t1", "SUP-VN-ANPHU", "INVAPG2611")
-    assert [p.id for p in got] == ["PR-1"] and isinstance(got[0], PaymentRequest)
+    assert [p.id for p in got] == ["PR-1"] and isinstance(got[0], PaymentRequestView)
 
 
 def test_store_save_is_idempotent_per_id():
@@ -290,7 +290,7 @@ def test_bug06_same_invoice_new_transaction_is_detected(raw):
     store = RunStore()
     first = make(raw)
     assert runner_for(store).verify(first)["readiness"] == "READY"
-    seed_pr(store, first["tenant_id"], PaymentRequest.model_validate(PR), transaction_id=first["transaction_id"])
+    seed_pr(store, first["tenant_id"], PaymentRequestView.model_validate(PR), transaction_id=first["transaction_id"])
     # the first request, re-run, is not its own duplicate
     assert runner_for(store).verify(first)["readiness"] == "READY"
 
@@ -309,7 +309,7 @@ def test_without_a_lookup_the_duplicate_check_cannot_pass(raw):
 
 def test_client_cannot_hide_duplicates_by_sending_an_empty_list(raw):
     store = RunStore()
-    seed_pr(store, "t-harbourline", PaymentRequest.model_validate({**PR, "id": "PR-000"}),
+    seed_pr(store, "t-harbourline", PaymentRequestView.model_validate({**PR, "id": "PR-000"}),
             transaction_id="TX-OLD")
     res = runner_for(store).verify(make(raw, others=[]))
     assert res["readiness"] == "BLOCKED"
@@ -541,7 +541,7 @@ def test_C5_supplier_comparison_ignores_case_and_separators(raw):
 
 def test_C6_duplicate_is_found_when_the_transaction_has_no_supplier_id(raw):
     store = RunStore()
-    seed_pr(store, "t-harbourline", PaymentRequest.model_validate({**PR, "id": "PR-000"}),
+    seed_pr(store, "t-harbourline", PaymentRequestView.model_validate({**PR, "id": "PR-000"}),
             transaction_id="TX-OLD")
     d = drop(payload(raw), SOURCES["transaction"])
     res = v2(d, store)
