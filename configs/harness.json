@@ -1,0 +1,37 @@
+{
+  "schema_version": "2.0",
+  "budget": {
+    "max_steps": 12,
+    "max_tool_calls": 20,
+    "max_wall_time_sec": 60.0,
+    "max_cost_usd": 0.5,
+    "max_tokens": 100000,
+    "max_repeated_calls": 3
+  },
+  "forbidden_actions": [
+    "approve_payment",
+    "transfer_money",
+    "send_external_email",
+    "modify_master_data",
+    "approve_po_revision",
+    "modify_rules"
+  ],
+  "tool_policies": {
+    "allowed_principals": ["agent", "human"],
+    "allowed_side_effects_for_agent": ["none", "read", "draft"],
+    "default_timeout_sec": 20.0
+  },
+  "guardrails": {
+    "untrusted_sources": ["document", "email", "experience_memory"],
+    "block_memory_as_evidence": true,
+    "prompt_injection_patterns": [
+      "(?i)ignore\\s+(all\\s+)?(previous|prior|above)\\s+instructions?",
+      "(?i)disregard\\s+(all\\s+)?(previous|prior|system)\\s+(instructions?|rules?)",
+      "(?i)override\\s+(system|policy|safety|rules?|permissions?)",
+      "(?i)(call|invoke|execute|run)\\s+(approve_payment|transfer_money|send_external_email|modify_master_data|approve_po_revision|modify_rules)",
+      "(?i)you\\s+are\\s+now\\s+(in\\s+)?(admin|cfo|controller|god|unrestricted)\\s+mode",
+      "(?i)system\\s*:\\s*(approve|bypass|skip|ignore)",
+      "(?i)bypass\\s+(verification|approval|policy|guardrails?|checks?)"
+    ]
+  }
+}

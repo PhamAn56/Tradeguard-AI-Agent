@@ -23,12 +23,13 @@
   - Reproducible S1-07 Document Intelligence evaluation (`app/evaluation/s1_doc_eval.py`).
   - S4-07 Independent Dataset Infrastructure (`datasets/evaluation/v2_candidate/`: 10 dev + 20 holdout candidate cases, `candidate_pending_independent_review`, LF SHA-256 manifest, strict `RuntimeCaseInput` vs `CaseGroundTruth` separation).
   - S4-08 Executable Ablation Benchmark (`app/evaluation/s4_ablation_runner.py`: unified `V1`, `V1.75`, and `V2` adapters with zero ground-truth leakage).
-  - S4-09 Consolidated Financial Safety Suite (`tests/smoke/test_safety_suite_s4_09.py`: 13 active passing checks + 7 `blocked_by_dependency` checks awaiting S2/S4 merge).
+  - S4-09 Consolidated Financial Safety Suite (`tests/smoke/test_safety_suite_s4_09.py`: 13 active passing checks + 7 `blocked_by_dependency` checks; the 4 S2 ones can now be enabled, 3 still await S4).
+- **S2 — Harness & Human Control (Hiệp, audit fixes 19/12):** one server-side `approval_gate()` for API and UI (READY-only; `NEEDS_REVIEW` only with a valid waiver per open finding — a note/ack is not a waiver), separate waiver API (Controller, catalog-W rules only, never Critical, reason + evidence, bound to `context_hash`, expiring), re-verify of Payment Request context at approval (`409 stale_context`), concurrent approval → `409 concurrent_approval`, RBAC + two-level maker-checker (legacy no-role path can no longer skip two-level), Harness dispatch adapter `app/harness/dispatch.py`, NovaCore Review UI V2, Docker + PostgreSQL 16. Details: [docs/s2-harness-human-control.md](docs/s2-harness-human-control.md).
+  - **Not yet wired:** S3 must call `harnessed_dispatch` from `agents/runtime/service.py`; `approval_gate` switches to the S4 Gate when `feature/s4` merges. Until then every V2 Payment Request stays `NOT_ASSESSED` and cannot be approved (fail-closed by design).
 
 ### In Progress / Pending Integration
 
 - **S4-Rules (`feature/s4`, Hợp — pending merge):** Obligation Ledger, Deterministic Policy Gate (`app/policies/`), and `OBL-AMT` / `RULE-036` overpayment & duplicate payment checks.
-- **S2 — Harness & Human Control (`feature/s2-harness-human-control`, Hiệp — pending merge):** Full Harness (`ExecutionBudget`, `CircuitBreaker`, `permissions`, `audit`), READY-only Approval & Waiver APIs, server-side RBAC, concurrent approval lock, and NovaCore Review UI V2.
 - **Final Acceptance Gates (post-merge):**
   1. Reconcile S4/S2 merge overlaps (see [evaluation/reports/integration_readiness.md](evaluation/reports/integration_readiness.md)).
   2. Unblock and pass all 7 `blocked_by_dependency` tests in S4-09 ([evaluation/reports/safety_acceptance_report.md](evaluation/reports/safety_acceptance_report.md)).
@@ -65,7 +66,7 @@ tradeguard-ai/
 │   │   │   ├── documents/      # [Implemented - S1] Parsers, OCR, Hybrid Extraction, Cache, Evidence Grounding, Assembly
 │   │   │   ├── engines/        # [Implemented V1 + S4 pending] Deterministic verification engines (E01–E04)
 │   │   │   ├── agents/         # [Implemented - S3] V1 orchestrator + V2 runtime loop, gate_bridge, Anthropic/RuleScheduler providers
-│   │   │   ├── harness/        # [S3 minimal on main; full S2 on feature/s2] Budgets, stop reasons, trace
+│   │   │   ├── harness/        # [Implemented - S2 + S3] Permissions, budgets, guardrails, audit, dispatch adapter, stop reasons, trace
 │   │   │   ├── skills/         # [Implemented - S1 & S3] Registry loader + SKILL-001/003/007/008/011
 │   │   │   ├── tools/          # [Implemented - S3 & S1] Tool Registry & case_tools.py
 │   │   │   ├── policies/       # [In Progress on feature/s4] Obligation Ledger & Deterministic Policy Gate
@@ -96,7 +97,7 @@ tradeguard-ai/
 | Scope | Owner | Architectural Ownership | Status on `main` |
 | :--- | :--- | :--- | :--- |
 | **S1** | **An** | Data foundation, Trusted Boundary, Payment Request, Hybrid Extraction (`SKILL-001`), Evidence Grounding (`RULE-039/040`), PO Reconstruction (`SKILL-003`), S1-07 Eval | Merged (`PR #5`, `PR #6`); live LLM eval pending `ANTHROPIC_API_KEY` |
-| **S2** | **Hiệp** | Harness, permissions, READY-only approval & waiver human control, RBAC, NovaCore Review UI V2, Docker | Ready on `feature/s2-harness-human-control` (pending merge) |
+| **S2** | **Hiệp** | Harness, permissions, READY-only approval & waiver human control, RBAC, NovaCore Review UI V2, Docker | Merged; S3 dispatch wiring + S4 Gate hookup pending |
 | **S3** | **Thành** | Agent Runtime, Skill Registry, Tool Registry, Investigation Skills (`SKILL-007/008/011`), V1.75 baseline | Merged (`PR #3`) |
 | **S4-Rules** | **Hợp** | Financial Rules, Obligation Ledger, Deterministic Policy Gate, `OBL-AMT` / `RULE-036` checks | Ready on `feature/s4` (pending merge) |
 | **S4-Eval** | **An** | Independent Holdout Dataset (`S4-07`), Executable Ablation Benchmark (`S4-08`), Consolidated Safety Suite (`S4-09`) | Merged (`PR #6`); final live & post-merge acceptance pending |
@@ -148,6 +149,7 @@ python ../../evaluation/baselines/v1_75_rule_scheduler/run.py --split dev
 
 Key APIs:
 - Payment Requests (V2 Trusted Boundary): `POST /api/payment-requests`, `GET /api/payment-requests/{id}`, `POST /api/payment-requests/{id}/documents`
+- Human Control (S2; headers `X-Role`, `X-Principal-Type`, `X-Auth-Token` in strict mode): `POST /api/runs/{run_id}/review`, `POST /api/runs/{run_id}/waivers`, `POST /api/runs/{run_id}/confirm-trusted-data`, `POST /api/runs/{run_id}/feedback`, `GET /api/runs/{run_id}/harness`, `GET /api/config/ui`
 - Runs & Agent Evaluation: `POST /api/runs`, `POST /api/runs/json`, `POST /api/runs/{run_id}/evaluate` (`{"variant": "v2" | "v1_75"}`), `GET /api/runs/{run_id}/agent`, `GET /api/runs/{run_id}/explain?audience=ap|cfo`
 
 ### 4. Run Evaluation & Ablation Suites (S1-07 / S4-07 / S4-08)
