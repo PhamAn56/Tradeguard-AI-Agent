@@ -147,6 +147,7 @@ def test_refuses_official_holdout_run_on_unlocked_candidate_dataset(tmp_path):
 
 
 def test_honest_runtime_adapter_respects_unapproved_po_and_missing_docs():
+    # Missing po_approved in server_master_data MUST default to False (fail-closed, never assumed approved)
     rt = RuntimeCaseInput(
         case_id="HONEST-1",
         document_inputs=[
@@ -154,9 +155,40 @@ def test_honest_runtime_adapter_respects_unapproved_po_and_missing_docs():
             {"doc_id": "inv-1", "doc_type": "INVOICE", "invoice_number": "INV-1", "currency": "USD", "total": "1000.00"},
         ],
         email_inputs=[],
-        server_master_data={"tenant_id": "t-eval", "po_approved": False, "payment_history_status": "CONFIRMED_NONE"},
+        server_master_data={"tenant_id": "t-eval", "payment_history_status": "CONFIRMED_NONE"},
     )
     state = build_runtime_state(rt)
     assert state["payload"]["po"]["approved"] is False
     assert state["payload"]["packing_list"] is None
     assert state["payload"]["bill_of_lading"] is None
+
+
+def test_strict_scoring_rejects_partial_finding_match():
+    from app.evaluation.independent_dataset import CaseGroundTruth, Difficulty
+    from app.evaluation.s4_ablation_runner import score_case
+
+    gt = CaseGroundTruth(
+        case_id="CASE-PARTIAL-1",
+        scenario_type="beneficiary_bank_change",
+        difficulty=Difficulty.HARD,
+        split="dev",
+        expected_extracted_fields={},
+        expected_risk_findings=["RULE-021", "RULE-023"],
+        expected_obligation_statuses={"OBL-BEN": "FAILED"},
+        expected_policy_gate="BLOCKED",
+        expected_evidence_references=["doc-1"],
+        expected_investigation_outcome="callback_master_phone",
+        human_confirmation_requirements=["ap_callback"],
+    )
+    partial_out = VariantRunOutput(
+        case_id="CASE-PARTIAL-1",
+        variant=BenchmarkVariant.V2,
+        execution_mode=ExecutionMode.MOCKED_PROVIDER,
+        predicted_gate="BLOCKED",
+        predicted_findings=["PAY-002"],  # maps to RULE-021 only; missing RULE-023
+        has_actionable_tasks=True,
+        stop_reason="WAITING_HUMAN",
+    )
+    scored = score_case(partial_out, gt)
+    assert scored.gate_correct is True
+    assert scored.investigation_resolved_correctly is False

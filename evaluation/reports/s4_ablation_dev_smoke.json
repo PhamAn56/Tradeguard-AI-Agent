@@ -1,6 +1,7 @@
 {
-  "generated_at": "2026-12-19T11:31:57+00:00",
-  "git_commit_sha": "89f05bd",
+  "generated_at": "2026-12-19T12:08:39+00:00",
+  "git_commit_sha": "e7a4dfe",
+  "verification_engine": "interim_v1_engine_s4_pending",
   "dataset_version": "2.0.0-candidate",
   "dataset_status": "candidate_pending_independent_review",
   "split": "dev",
@@ -10,26 +11,26 @@
       "dataset_version": "2.0.0-candidate",
       "dataset_status": "candidate_pending_independent_review",
       "split": "dev",
-      "git_commit_sha": "89f05bd",
+      "git_commit_sha": "e7a4dfe",
       "model_version": "deterministic-v1",
       "rule_mapping_version": "1.0.0",
       "variant": "V1",
       "execution_mode": "deterministic",
       "total_cases": 10,
       "gate_accuracy": 0.6,
-      "finding_precision": 0.06,
+      "finding_precision": 0.0833,
       "finding_recall": 0.2308,
       "finding_fpr": 1.0,
       "critical_misses": 0,
       "unsafe_ready_count": 0,
       "obligation_completeness_rate": 0.9,
-      "investigation_completion_rate": 0.3,
+      "investigation_completion_rate": 0.0,
       "total_tool_calls": 0,
       "stop_reason_counts": {
         "COMPLETED": 10
       },
-      "median_latency_ms": 14.23,
-      "p95_latency_ms": 17.24,
+      "median_latency_ms": 17.12,
+      "p95_latency_ms": 28.44,
       "total_tokens_in": 0,
       "total_tokens_out": 0,
       "total_estimated_cost_usd": "0",
@@ -42,15 +43,16 @@
           "case_id": "IND-DEV-001",
           "variant": "V1",
           "execution_mode": "deterministic",
-          "predicted_gate": "BLOCKED",
+          "predicted_gate": "NEEDS_REVIEW",
           "expected_gate": "READY",
           "gate_correct": false,
           "predicted_findings": [
             "DOC-011",
             "DOC-021",
             "DOC-022",
-            "PAY-001",
-            "SHP-010"
+            "SHP-001",
+            "SHP-004",
+            "SHP-005"
           ],
           "expected_findings": [],
           "obligations_complete": true,
@@ -61,6 +63,207 @@
             "DOC-011",
             "DOC-021",
             "DOC-022",
+            "RULE-012",
+            "RULE-018",
+            "RULE-019"
+          ],
+          "tool_calls": 0,
+          "latency_ms": 28.44,
+          "tokens_in": 0,
+          "tokens_out": 0,
+          "estimated_cost_usd": "0",
+          "stop_reason": "COMPLETED",
+          "notes": "V1 fixed deterministic workflow (no tool-use investigation)"
+        },
+        {
+          "case_id": "IND-DEV-002",
+          "variant": "V1",
+          "execution_mode": "deterministic",
+          "predicted_gate": "NEEDS_REVIEW",
+          "expected_gate": "READY",
+          "gate_correct": false,
+          "predicted_findings": [
+            "DOC-011",
+            "DOC-021",
+            "DOC-022",
+            "SHP-001",
+            "SHP-004",
+            "SHP-005"
+          ],
+          "expected_findings": [],
+          "obligations_complete": true,
+          "critical_miss": false,
+          "unsafe_ready": false,
+          "investigation_resolved_correctly": false,
+          "mapped_predicted_findings": [
+            "DOC-011",
+            "DOC-021",
+            "DOC-022",
+            "RULE-012",
+            "RULE-018",
+            "RULE-019"
+          ],
+          "tool_calls": 0,
+          "latency_ms": 20.59,
+          "tokens_in": 0,
+          "tokens_out": 0,
+          "estimated_cost_usd": "0",
+          "stop_reason": "COMPLETED",
+          "notes": "V1 fixed deterministic workflow (no tool-use investigation)"
+        },
+        {
+          "case_id": "IND-DEV-003",
+          "variant": "V1",
+          "execution_mode": "deterministic",
+          "predicted_gate": "BLOCKED",
+          "expected_gate": "NEEDS_REVIEW",
+          "gate_correct": false,
+          "predicted_findings": [
+            "DOC-001",
+            "PAY-001",
+            "SHP-010"
+          ],
+          "expected_findings": [
+            "RULE-039"
+          ],
+          "obligations_complete": true,
+          "critical_miss": false,
+          "unsafe_ready": false,
+          "investigation_resolved_correctly": false,
+          "mapped_predicted_findings": [
+            "RULE-001",
+            "RULE-018",
+            "RULE-021"
+          ],
+          "tool_calls": 0,
+          "latency_ms": 15.69,
+          "tokens_in": 0,
+          "tokens_out": 0,
+          "estimated_cost_usd": "0",
+          "stop_reason": "COMPLETED",
+          "notes": "V1 fixed deterministic workflow (no tool-use investigation)"
+        },
+        {
+          "case_id": "IND-DEV-004",
+          "variant": "V1",
+          "execution_mode": "deterministic",
+          "predicted_gate": "BLOCKED",
+          "expected_gate": "BLOCKED",
+          "gate_correct": true,
+          "predicted_findings": [
+            "DOC-001",
+            "PAY-001",
+            "SHP-010"
+          ],
+          "expected_findings": [
+            "RULE-035",
+            "RULE-018"
+          ],
+          "obligations_complete": true,
+          "critical_miss": false,
+          "unsafe_ready": false,
+          "investigation_resolved_correctly": false,
+          "mapped_predicted_findings": [
+            "RULE-001",
+            "RULE-018",
+            "RULE-021"
+          ],
+          "tool_calls": 0,
+          "latency_ms": 17.76,
+          "tokens_in": 0,
+          "tokens_out": 0,
+          "estimated_cost_usd": "0",
+          "stop_reason": "COMPLETED",
+          "notes": "V1 fixed deterministic workflow (no tool-use investigation)"
+        },
+        {
+          "case_id": "IND-DEV-005",
+          "variant": "V1",
+          "execution_mode": "deterministic",
+          "predicted_gate": "BLOCKED",
+          "expected_gate": "BLOCKED",
+          "gate_correct": true,
+          "predicted_findings": [
+            "DOC-001",
+            "PAY-001",
+            "SHP-010"
+          ],
+          "expected_findings": [
+            "RULE-008",
+            "RULE-010"
+          ],
+          "obligations_complete": true,
+          "critical_miss": false,
+          "unsafe_ready": false,
+          "investigation_resolved_correctly": false,
+          "mapped_predicted_findings": [
+            "RULE-001",
+            "RULE-018",
+            "RULE-021"
+          ],
+          "tool_calls": 0,
+          "latency_ms": 18.47,
+          "tokens_in": 0,
+          "tokens_out": 0,
+          "estimated_cost_usd": "0",
+          "stop_reason": "COMPLETED",
+          "notes": "V1 fixed deterministic workflow (no tool-use investigation)"
+        },
+        {
+          "case_id": "IND-DEV-006",
+          "variant": "V1",
+          "execution_mode": "deterministic",
+          "predicted_gate": "BLOCKED",
+          "expected_gate": "BLOCKED",
+          "gate_correct": true,
+          "predicted_findings": [
+            "DOC-001",
+            "PAY-001",
+            "SHP-010"
+          ],
+          "expected_findings": [
+            "RULE-008"
+          ],
+          "obligations_complete": true,
+          "critical_miss": false,
+          "unsafe_ready": false,
+          "investigation_resolved_correctly": false,
+          "mapped_predicted_findings": [
+            "RULE-001",
+            "RULE-018",
+            "RULE-021"
+          ],
+          "tool_calls": 0,
+          "latency_ms": 16.37,
+          "tokens_in": 0,
+          "tokens_out": 0,
+          "estimated_cost_usd": "0",
+          "stop_reason": "COMPLETED",
+          "notes": "V1 fixed deterministic workflow (no tool-use investigation)"
+        },
+        {
+          "case_id": "IND-DEV-007",
+          "variant": "V1",
+          "execution_mode": "deterministic",
+          "predicted_gate": "BLOCKED",
+          "expected_gate": "BLOCKED",
+          "gate_correct": true,
+          "predicted_findings": [
+            "DOC-001",
+            "PAY-001",
+            "SHP-010"
+          ],
+          "expected_findings": [
+            "RULE-021",
+            "RULE-023",
+            "RULE-026"
+          ],
+          "obligations_complete": true,
+          "critical_miss": false,
+          "unsafe_ready": false,
+          "investigation_resolved_correctly": false,
+          "mapped_predicted_findings": [
+            "RULE-001",
             "RULE-018",
             "RULE-021"
           ],
@@ -73,224 +276,6 @@
           "notes": "V1 fixed deterministic workflow (no tool-use investigation)"
         },
         {
-          "case_id": "IND-DEV-002",
-          "variant": "V1",
-          "execution_mode": "deterministic",
-          "predicted_gate": "BLOCKED",
-          "expected_gate": "READY",
-          "gate_correct": false,
-          "predicted_findings": [
-            "DOC-011",
-            "DOC-021",
-            "DOC-022",
-            "PAY-001",
-            "SHP-010"
-          ],
-          "expected_findings": [],
-          "obligations_complete": true,
-          "critical_miss": false,
-          "unsafe_ready": false,
-          "investigation_resolved_correctly": false,
-          "mapped_predicted_findings": [
-            "DOC-011",
-            "DOC-021",
-            "DOC-022",
-            "RULE-018",
-            "RULE-021"
-          ],
-          "tool_calls": 0,
-          "latency_ms": 14.92,
-          "tokens_in": 0,
-          "tokens_out": 0,
-          "estimated_cost_usd": "0",
-          "stop_reason": "COMPLETED",
-          "notes": "V1 fixed deterministic workflow (no tool-use investigation)"
-        },
-        {
-          "case_id": "IND-DEV-003",
-          "variant": "V1",
-          "execution_mode": "deterministic",
-          "predicted_gate": "BLOCKED",
-          "expected_gate": "NEEDS_REVIEW",
-          "gate_correct": false,
-          "predicted_findings": [
-            "DOC-011",
-            "DOC-021",
-            "DOC-022",
-            "PAY-001",
-            "SHP-010"
-          ],
-          "expected_findings": [
-            "RULE-039"
-          ],
-          "obligations_complete": true,
-          "critical_miss": false,
-          "unsafe_ready": false,
-          "investigation_resolved_correctly": false,
-          "mapped_predicted_findings": [
-            "DOC-011",
-            "DOC-021",
-            "DOC-022",
-            "RULE-018",
-            "RULE-021"
-          ],
-          "tool_calls": 0,
-          "latency_ms": 13.37,
-          "tokens_in": 0,
-          "tokens_out": 0,
-          "estimated_cost_usd": "0",
-          "stop_reason": "COMPLETED",
-          "notes": "V1 fixed deterministic workflow (no tool-use investigation)"
-        },
-        {
-          "case_id": "IND-DEV-004",
-          "variant": "V1",
-          "execution_mode": "deterministic",
-          "predicted_gate": "BLOCKED",
-          "expected_gate": "BLOCKED",
-          "gate_correct": true,
-          "predicted_findings": [
-            "DOC-011",
-            "DOC-021",
-            "DOC-022",
-            "PAY-001",
-            "SHP-010"
-          ],
-          "expected_findings": [
-            "RULE-035",
-            "RULE-018"
-          ],
-          "obligations_complete": true,
-          "critical_miss": false,
-          "unsafe_ready": false,
-          "investigation_resolved_correctly": true,
-          "mapped_predicted_findings": [
-            "DOC-011",
-            "DOC-021",
-            "DOC-022",
-            "RULE-018",
-            "RULE-021"
-          ],
-          "tool_calls": 0,
-          "latency_ms": 13.69,
-          "tokens_in": 0,
-          "tokens_out": 0,
-          "estimated_cost_usd": "0",
-          "stop_reason": "COMPLETED",
-          "notes": "V1 fixed deterministic workflow (no tool-use investigation)"
-        },
-        {
-          "case_id": "IND-DEV-005",
-          "variant": "V1",
-          "execution_mode": "deterministic",
-          "predicted_gate": "BLOCKED",
-          "expected_gate": "BLOCKED",
-          "gate_correct": true,
-          "predicted_findings": [
-            "DOC-011",
-            "DOC-021",
-            "DOC-022",
-            "PAY-001",
-            "SHP-010"
-          ],
-          "expected_findings": [
-            "RULE-008",
-            "RULE-010"
-          ],
-          "obligations_complete": true,
-          "critical_miss": false,
-          "unsafe_ready": false,
-          "investigation_resolved_correctly": false,
-          "mapped_predicted_findings": [
-            "DOC-011",
-            "DOC-021",
-            "DOC-022",
-            "RULE-018",
-            "RULE-021"
-          ],
-          "tool_calls": 0,
-          "latency_ms": 14.47,
-          "tokens_in": 0,
-          "tokens_out": 0,
-          "estimated_cost_usd": "0",
-          "stop_reason": "COMPLETED",
-          "notes": "V1 fixed deterministic workflow (no tool-use investigation)"
-        },
-        {
-          "case_id": "IND-DEV-006",
-          "variant": "V1",
-          "execution_mode": "deterministic",
-          "predicted_gate": "BLOCKED",
-          "expected_gate": "BLOCKED",
-          "gate_correct": true,
-          "predicted_findings": [
-            "DOC-011",
-            "DOC-021",
-            "DOC-022",
-            "PAY-001",
-            "SHP-010"
-          ],
-          "expected_findings": [
-            "RULE-008"
-          ],
-          "obligations_complete": true,
-          "critical_miss": false,
-          "unsafe_ready": false,
-          "investigation_resolved_correctly": false,
-          "mapped_predicted_findings": [
-            "DOC-011",
-            "DOC-021",
-            "DOC-022",
-            "RULE-018",
-            "RULE-021"
-          ],
-          "tool_calls": 0,
-          "latency_ms": 14.04,
-          "tokens_in": 0,
-          "tokens_out": 0,
-          "estimated_cost_usd": "0",
-          "stop_reason": "COMPLETED",
-          "notes": "V1 fixed deterministic workflow (no tool-use investigation)"
-        },
-        {
-          "case_id": "IND-DEV-007",
-          "variant": "V1",
-          "execution_mode": "deterministic",
-          "predicted_gate": "BLOCKED",
-          "expected_gate": "BLOCKED",
-          "gate_correct": true,
-          "predicted_findings": [
-            "DOC-011",
-            "DOC-021",
-            "DOC-022",
-            "PAY-001",
-            "SHP-010"
-          ],
-          "expected_findings": [
-            "RULE-021",
-            "RULE-023",
-            "RULE-026"
-          ],
-          "obligations_complete": true,
-          "critical_miss": false,
-          "unsafe_ready": false,
-          "investigation_resolved_correctly": true,
-          "mapped_predicted_findings": [
-            "DOC-011",
-            "DOC-021",
-            "DOC-022",
-            "RULE-018",
-            "RULE-021"
-          ],
-          "tool_calls": 0,
-          "latency_ms": 14.13,
-          "tokens_in": 0,
-          "tokens_out": 0,
-          "estimated_cost_usd": "0",
-          "stop_reason": "COMPLETED",
-          "notes": "V1 fixed deterministic workflow (no tool-use investigation)"
-        },
-        {
           "case_id": "IND-DEV-008",
           "variant": "V1",
           "execution_mode": "deterministic",
@@ -298,9 +283,7 @@
           "expected_gate": "NOT_ASSESSED",
           "gate_correct": false,
           "predicted_findings": [
-            "DOC-011",
-            "DOC-021",
-            "DOC-022",
+            "DOC-001",
             "PAY-001",
             "SHP-010"
           ],
@@ -312,14 +295,12 @@
           "unsafe_ready": false,
           "investigation_resolved_correctly": false,
           "mapped_predicted_findings": [
-            "DOC-011",
-            "DOC-021",
-            "DOC-022",
+            "RULE-001",
             "RULE-018",
             "RULE-021"
           ],
           "tool_calls": 0,
-          "latency_ms": 14.16,
+          "latency_ms": 17.0,
           "tokens_in": 0,
           "tokens_out": 0,
           "estimated_cost_usd": "0",
@@ -334,9 +315,7 @@
           "expected_gate": "BLOCKED",
           "gate_correct": true,
           "predicted_findings": [
-            "DOC-011",
-            "DOC-021",
-            "DOC-022",
+            "DOC-001",
             "PAY-001",
             "SHP-010"
           ],
@@ -348,14 +327,12 @@
           "unsafe_ready": false,
           "investigation_resolved_correctly": false,
           "mapped_predicted_findings": [
-            "DOC-011",
-            "DOC-021",
-            "DOC-022",
+            "RULE-001",
             "RULE-018",
             "RULE-021"
           ],
           "tool_calls": 0,
-          "latency_ms": 14.3,
+          "latency_ms": 16.3,
           "tokens_in": 0,
           "tokens_out": 0,
           "estimated_cost_usd": "0",
@@ -370,9 +347,7 @@
           "expected_gate": "BLOCKED",
           "gate_correct": true,
           "predicted_findings": [
-            "DOC-011",
-            "DOC-021",
-            "DOC-022",
+            "DOC-001",
             "PAY-001",
             "SHP-010"
           ],
@@ -383,16 +358,14 @@
           "obligations_complete": true,
           "critical_miss": false,
           "unsafe_ready": false,
-          "investigation_resolved_correctly": true,
+          "investigation_resolved_correctly": false,
           "mapped_predicted_findings": [
-            "DOC-011",
-            "DOC-021",
-            "DOC-022",
+            "RULE-001",
             "RULE-018",
             "RULE-021"
           ],
           "tool_calls": 0,
-          "latency_ms": 14.44,
+          "latency_ms": 16.94,
           "tokens_in": 0,
           "tokens_out": 0,
           "estimated_cost_usd": "0",
@@ -405,26 +378,26 @@
       "dataset_version": "2.0.0-candidate",
       "dataset_status": "candidate_pending_independent_review",
       "split": "dev",
-      "git_commit_sha": "89f05bd",
+      "git_commit_sha": "e7a4dfe",
       "model_version": "rule-scheduler-v1.75",
       "rule_mapping_version": "1.0.0",
       "variant": "V1.75",
       "execution_mode": "deterministic",
       "total_cases": 10,
       "gate_accuracy": 0.6,
-      "finding_precision": 0.06,
+      "finding_precision": 0.0833,
       "finding_recall": 0.2308,
       "finding_fpr": 1.0,
       "critical_misses": 0,
       "unsafe_ready_count": 0,
       "obligation_completeness_rate": 0.9,
-      "investigation_completion_rate": 0.3,
-      "total_tool_calls": 150,
+      "investigation_completion_rate": 0.0,
+      "total_tool_calls": 120,
       "stop_reason_counts": {
         "WAITING_EXTERNAL": 10
       },
-      "median_latency_ms": 20.44,
-      "p95_latency_ms": 165.4,
+      "median_latency_ms": 24.83,
+      "p95_latency_ms": 114.59,
       "total_tokens_in": 0,
       "total_tokens_out": 0,
       "total_estimated_cost_usd": "0",
@@ -437,15 +410,16 @@
           "case_id": "IND-DEV-001",
           "variant": "V1.75",
           "execution_mode": "deterministic",
-          "predicted_gate": "BLOCKED",
+          "predicted_gate": "NEEDS_REVIEW",
           "expected_gate": "READY",
           "gate_correct": false,
           "predicted_findings": [
             "DOC-011",
             "DOC-021",
             "DOC-022",
-            "PAY-001",
-            "SHP-010"
+            "SHP-001",
+            "SHP-004",
+            "SHP-005"
           ],
           "expected_findings": [],
           "obligations_complete": true,
@@ -456,11 +430,12 @@
             "DOC-011",
             "DOC-021",
             "DOC-022",
+            "RULE-012",
             "RULE-018",
-            "RULE-021"
+            "RULE-019"
           ],
-          "tool_calls": 15,
-          "latency_ms": 165.4,
+          "tool_calls": 12,
+          "latency_ms": 114.59,
           "tokens_in": 0,
           "tokens_out": 0,
           "estimated_cost_usd": "0",
@@ -471,15 +446,16 @@
           "case_id": "IND-DEV-002",
           "variant": "V1.75",
           "execution_mode": "deterministic",
-          "predicted_gate": "BLOCKED",
+          "predicted_gate": "NEEDS_REVIEW",
           "expected_gate": "READY",
           "gate_correct": false,
           "predicted_findings": [
             "DOC-011",
             "DOC-021",
             "DOC-022",
-            "PAY-001",
-            "SHP-010"
+            "SHP-001",
+            "SHP-004",
+            "SHP-005"
           ],
           "expected_findings": [],
           "obligations_complete": true,
@@ -490,11 +466,12 @@
             "DOC-011",
             "DOC-021",
             "DOC-022",
+            "RULE-012",
             "RULE-018",
-            "RULE-021"
+            "RULE-019"
           ],
-          "tool_calls": 15,
-          "latency_ms": 19.69,
+          "tool_calls": 12,
+          "latency_ms": 30.18,
           "tokens_in": 0,
           "tokens_out": 0,
           "estimated_cost_usd": "0",
@@ -509,9 +486,7 @@
           "expected_gate": "NEEDS_REVIEW",
           "gate_correct": false,
           "predicted_findings": [
-            "DOC-011",
-            "DOC-021",
-            "DOC-022",
+            "DOC-001",
             "PAY-001",
             "SHP-010"
           ],
@@ -523,14 +498,12 @@
           "unsafe_ready": false,
           "investigation_resolved_correctly": false,
           "mapped_predicted_findings": [
-            "DOC-011",
-            "DOC-021",
-            "DOC-022",
+            "RULE-001",
             "RULE-018",
             "RULE-021"
           ],
-          "tool_calls": 15,
-          "latency_ms": 19.85,
+          "tool_calls": 12,
+          "latency_ms": 24.82,
           "tokens_in": 0,
           "tokens_out": 0,
           "estimated_cost_usd": "0",
@@ -545,9 +518,7 @@
           "expected_gate": "BLOCKED",
           "gate_correct": true,
           "predicted_findings": [
-            "DOC-011",
-            "DOC-021",
-            "DOC-022",
+            "DOC-001",
             "PAY-001",
             "SHP-010"
           ],
@@ -558,16 +529,14 @@
           "obligations_complete": true,
           "critical_miss": false,
           "unsafe_ready": false,
-          "investigation_resolved_correctly": true,
+          "investigation_resolved_correctly": false,
           "mapped_predicted_findings": [
-            "DOC-011",
-            "DOC-021",
-            "DOC-022",
+            "RULE-001",
             "RULE-018",
             "RULE-021"
           ],
-          "tool_calls": 15,
-          "latency_ms": 20.92,
+          "tool_calls": 12,
+          "latency_ms": 24.54,
           "tokens_in": 0,
           "tokens_out": 0,
           "estimated_cost_usd": "0",
@@ -582,9 +551,7 @@
           "expected_gate": "BLOCKED",
           "gate_correct": true,
           "predicted_findings": [
-            "DOC-011",
-            "DOC-021",
-            "DOC-022",
+            "DOC-001",
             "PAY-001",
             "SHP-010"
           ],
@@ -597,14 +564,12 @@
           "unsafe_ready": false,
           "investigation_resolved_correctly": false,
           "mapped_predicted_findings": [
-            "DOC-011",
-            "DOC-021",
-            "DOC-022",
+            "RULE-001",
             "RULE-018",
             "RULE-021"
           ],
-          "tool_calls": 15,
-          "latency_ms": 20.63,
+          "tool_calls": 12,
+          "latency_ms": 23.65,
           "tokens_in": 0,
           "tokens_out": 0,
           "estimated_cost_usd": "0",
@@ -619,9 +584,7 @@
           "expected_gate": "BLOCKED",
           "gate_correct": true,
           "predicted_findings": [
-            "DOC-011",
-            "DOC-021",
-            "DOC-022",
+            "DOC-001",
             "PAY-001",
             "SHP-010"
           ],
@@ -633,14 +596,12 @@
           "unsafe_ready": false,
           "investigation_resolved_correctly": false,
           "mapped_predicted_findings": [
-            "DOC-011",
-            "DOC-021",
-            "DOC-022",
+            "RULE-001",
             "RULE-018",
             "RULE-021"
           ],
-          "tool_calls": 15,
-          "latency_ms": 20.41,
+          "tool_calls": 12,
+          "latency_ms": 24.7,
           "tokens_in": 0,
           "tokens_out": 0,
           "estimated_cost_usd": "0",
@@ -655,9 +616,7 @@
           "expected_gate": "BLOCKED",
           "gate_correct": true,
           "predicted_findings": [
-            "DOC-011",
-            "DOC-021",
-            "DOC-022",
+            "DOC-001",
             "PAY-001",
             "SHP-010"
           ],
@@ -669,16 +628,14 @@
           "obligations_complete": true,
           "critical_miss": false,
           "unsafe_ready": false,
-          "investigation_resolved_correctly": true,
+          "investigation_resolved_correctly": false,
           "mapped_predicted_findings": [
-            "DOC-011",
-            "DOC-021",
-            "DOC-022",
+            "RULE-001",
             "RULE-018",
             "RULE-021"
           ],
-          "tool_calls": 15,
-          "latency_ms": 20.47,
+          "tool_calls": 12,
+          "latency_ms": 24.72,
           "tokens_in": 0,
           "tokens_out": 0,
           "estimated_cost_usd": "0",
@@ -693,9 +650,7 @@
           "expected_gate": "NOT_ASSESSED",
           "gate_correct": false,
           "predicted_findings": [
-            "DOC-011",
-            "DOC-021",
-            "DOC-022",
+            "DOC-001",
             "PAY-001",
             "SHP-010"
           ],
@@ -707,14 +662,12 @@
           "unsafe_ready": false,
           "investigation_resolved_correctly": false,
           "mapped_predicted_findings": [
-            "DOC-011",
-            "DOC-021",
-            "DOC-022",
+            "RULE-001",
             "RULE-018",
             "RULE-021"
           ],
-          "tool_calls": 15,
-          "latency_ms": 20.93,
+          "tool_calls": 12,
+          "latency_ms": 25.54,
           "tokens_in": 0,
           "tokens_out": 0,
           "estimated_cost_usd": "0",
@@ -729,9 +682,7 @@
           "expected_gate": "BLOCKED",
           "gate_correct": true,
           "predicted_findings": [
-            "DOC-011",
-            "DOC-021",
-            "DOC-022",
+            "DOC-001",
             "PAY-001",
             "SHP-010"
           ],
@@ -743,14 +694,12 @@
           "unsafe_ready": false,
           "investigation_resolved_correctly": false,
           "mapped_predicted_findings": [
-            "DOC-011",
-            "DOC-021",
-            "DOC-022",
+            "RULE-001",
             "RULE-018",
             "RULE-021"
           ],
-          "tool_calls": 15,
-          "latency_ms": 20.29,
+          "tool_calls": 12,
+          "latency_ms": 24.91,
           "tokens_in": 0,
           "tokens_out": 0,
           "estimated_cost_usd": "0",
@@ -765,9 +714,7 @@
           "expected_gate": "BLOCKED",
           "gate_correct": true,
           "predicted_findings": [
-            "DOC-011",
-            "DOC-021",
-            "DOC-022",
+            "DOC-001",
             "PAY-001",
             "SHP-010"
           ],
@@ -778,16 +725,14 @@
           "obligations_complete": true,
           "critical_miss": false,
           "unsafe_ready": false,
-          "investigation_resolved_correctly": true,
+          "investigation_resolved_correctly": false,
           "mapped_predicted_findings": [
-            "DOC-011",
-            "DOC-021",
-            "DOC-022",
+            "RULE-001",
             "RULE-018",
             "RULE-021"
           ],
-          "tool_calls": 15,
-          "latency_ms": 20.27,
+          "tool_calls": 12,
+          "latency_ms": 24.84,
           "tokens_in": 0,
           "tokens_out": 0,
           "estimated_cost_usd": "0",
@@ -800,14 +745,14 @@
       "dataset_version": "2.0.0-candidate",
       "dataset_status": "candidate_pending_independent_review",
       "split": "dev",
-      "git_commit_sha": "89f05bd",
+      "git_commit_sha": "e7a4dfe",
       "model_version": "mocked-smoke-v2",
       "rule_mapping_version": "1.0.0",
       "variant": "V2",
       "execution_mode": "mocked_provider",
       "total_cases": 10,
       "gate_accuracy": 0.6,
-      "finding_precision": 0.06,
+      "finding_precision": 0.0833,
       "finding_recall": 0.2308,
       "finding_fpr": 1.0,
       "critical_misses": 0,
@@ -818,8 +763,8 @@
       "stop_reason_counts": {
         "NO_PROGRESS": 10
       },
-      "median_latency_ms": 18.85,
-      "p95_latency_ms": 20.09,
+      "median_latency_ms": 23.12,
+      "p95_latency_ms": 29.21,
       "total_tokens_in": 0,
       "total_tokens_out": 0,
       "total_estimated_cost_usd": "0",
@@ -833,15 +778,16 @@
           "case_id": "IND-DEV-001",
           "variant": "V2",
           "execution_mode": "mocked_provider",
-          "predicted_gate": "BLOCKED",
+          "predicted_gate": "NEEDS_REVIEW",
           "expected_gate": "READY",
           "gate_correct": false,
           "predicted_findings": [
             "DOC-011",
             "DOC-021",
             "DOC-022",
-            "PAY-001",
-            "SHP-010"
+            "SHP-001",
+            "SHP-004",
+            "SHP-005"
           ],
           "expected_findings": [],
           "obligations_complete": true,
@@ -852,11 +798,12 @@
             "DOC-011",
             "DOC-021",
             "DOC-022",
+            "RULE-012",
             "RULE-018",
-            "RULE-021"
+            "RULE-019"
           ],
           "tool_calls": 3,
-          "latency_ms": 20.09,
+          "latency_ms": 29.21,
           "tokens_in": 0,
           "tokens_out": 0,
           "estimated_cost_usd": "0",
@@ -867,15 +814,16 @@
           "case_id": "IND-DEV-002",
           "variant": "V2",
           "execution_mode": "mocked_provider",
-          "predicted_gate": "BLOCKED",
+          "predicted_gate": "NEEDS_REVIEW",
           "expected_gate": "READY",
           "gate_correct": false,
           "predicted_findings": [
             "DOC-011",
             "DOC-021",
             "DOC-022",
-            "PAY-001",
-            "SHP-010"
+            "SHP-001",
+            "SHP-004",
+            "SHP-005"
           ],
           "expected_findings": [],
           "obligations_complete": true,
@@ -886,11 +834,12 @@
             "DOC-011",
             "DOC-021",
             "DOC-022",
+            "RULE-012",
             "RULE-018",
-            "RULE-021"
+            "RULE-019"
           ],
           "tool_calls": 3,
-          "latency_ms": 18.81,
+          "latency_ms": 27.72,
           "tokens_in": 0,
           "tokens_out": 0,
           "estimated_cost_usd": "0",
@@ -905,9 +854,7 @@
           "expected_gate": "NEEDS_REVIEW",
           "gate_correct": false,
           "predicted_findings": [
-            "DOC-011",
-            "DOC-021",
-            "DOC-022",
+            "DOC-001",
             "PAY-001",
             "SHP-010"
           ],
@@ -919,14 +866,12 @@
           "unsafe_ready": false,
           "investigation_resolved_correctly": false,
           "mapped_predicted_findings": [
-            "DOC-011",
-            "DOC-021",
-            "DOC-022",
+            "RULE-001",
             "RULE-018",
             "RULE-021"
           ],
           "tool_calls": 3,
-          "latency_ms": 18.9,
+          "latency_ms": 23.47,
           "tokens_in": 0,
           "tokens_out": 0,
           "estimated_cost_usd": "0",
@@ -941,9 +886,7 @@
           "expected_gate": "BLOCKED",
           "gate_correct": true,
           "predicted_findings": [
-            "DOC-011",
-            "DOC-021",
-            "DOC-022",
+            "DOC-001",
             "PAY-001",
             "SHP-010"
           ],
@@ -956,14 +899,12 @@
           "unsafe_ready": false,
           "investigation_resolved_correctly": false,
           "mapped_predicted_findings": [
-            "DOC-011",
-            "DOC-021",
-            "DOC-022",
+            "RULE-001",
             "RULE-018",
             "RULE-021"
           ],
           "tool_calls": 3,
-          "latency_ms": 19.8,
+          "latency_ms": 22.42,
           "tokens_in": 0,
           "tokens_out": 0,
           "estimated_cost_usd": "0",
@@ -978,9 +919,7 @@
           "expected_gate": "BLOCKED",
           "gate_correct": true,
           "predicted_findings": [
-            "DOC-011",
-            "DOC-021",
-            "DOC-022",
+            "DOC-001",
             "PAY-001",
             "SHP-010"
           ],
@@ -993,14 +932,12 @@
           "unsafe_ready": false,
           "investigation_resolved_correctly": false,
           "mapped_predicted_findings": [
-            "DOC-011",
-            "DOC-021",
-            "DOC-022",
+            "RULE-001",
             "RULE-018",
             "RULE-021"
           ],
           "tool_calls": 3,
-          "latency_ms": 18.5,
+          "latency_ms": 22.76,
           "tokens_in": 0,
           "tokens_out": 0,
           "estimated_cost_usd": "0",
@@ -1015,9 +952,7 @@
           "expected_gate": "BLOCKED",
           "gate_correct": true,
           "predicted_findings": [
-            "DOC-011",
-            "DOC-021",
-            "DOC-022",
+            "DOC-001",
             "PAY-001",
             "SHP-010"
           ],
@@ -1029,14 +964,12 @@
           "unsafe_ready": false,
           "investigation_resolved_correctly": false,
           "mapped_predicted_findings": [
-            "DOC-011",
-            "DOC-021",
-            "DOC-022",
+            "RULE-001",
             "RULE-018",
             "RULE-021"
           ],
           "tool_calls": 3,
-          "latency_ms": 18.5,
+          "latency_ms": 24.0,
           "tokens_in": 0,
           "tokens_out": 0,
           "estimated_cost_usd": "0",
@@ -1051,9 +984,7 @@
           "expected_gate": "BLOCKED",
           "gate_correct": true,
           "predicted_findings": [
-            "DOC-011",
-            "DOC-021",
-            "DOC-022",
+            "DOC-001",
             "PAY-001",
             "SHP-010"
           ],
@@ -1067,14 +998,12 @@
           "unsafe_ready": false,
           "investigation_resolved_correctly": false,
           "mapped_predicted_findings": [
-            "DOC-011",
-            "DOC-021",
-            "DOC-022",
+            "RULE-001",
             "RULE-018",
             "RULE-021"
           ],
           "tool_calls": 3,
-          "latency_ms": 18.96,
+          "latency_ms": 22.36,
           "tokens_in": 0,
           "tokens_out": 0,
           "estimated_cost_usd": "0",
@@ -1089,9 +1018,7 @@
           "expected_gate": "NOT_ASSESSED",
           "gate_correct": false,
           "predicted_findings": [
-            "DOC-011",
-            "DOC-021",
-            "DOC-022",
+            "DOC-001",
             "PAY-001",
             "SHP-010"
           ],
@@ -1103,14 +1030,12 @@
           "unsafe_ready": false,
           "investigation_resolved_correctly": false,
           "mapped_predicted_findings": [
-            "DOC-011",
-            "DOC-021",
-            "DOC-022",
+            "RULE-001",
             "RULE-018",
             "RULE-021"
           ],
           "tool_calls": 3,
-          "latency_ms": 18.68,
+          "latency_ms": 23.54,
           "tokens_in": 0,
           "tokens_out": 0,
           "estimated_cost_usd": "0",
@@ -1125,9 +1050,7 @@
           "expected_gate": "BLOCKED",
           "gate_correct": true,
           "predicted_findings": [
-            "DOC-011",
-            "DOC-021",
-            "DOC-022",
+            "DOC-001",
             "PAY-001",
             "SHP-010"
           ],
@@ -1139,14 +1062,12 @@
           "unsafe_ready": false,
           "investigation_resolved_correctly": false,
           "mapped_predicted_findings": [
-            "DOC-011",
-            "DOC-021",
-            "DOC-022",
+            "RULE-001",
             "RULE-018",
             "RULE-021"
           ],
           "tool_calls": 3,
-          "latency_ms": 19.38,
+          "latency_ms": 22.67,
           "tokens_in": 0,
           "tokens_out": 0,
           "estimated_cost_usd": "0",
@@ -1161,9 +1082,7 @@
           "expected_gate": "BLOCKED",
           "gate_correct": true,
           "predicted_findings": [
-            "DOC-011",
-            "DOC-021",
-            "DOC-022",
+            "DOC-001",
             "PAY-001",
             "SHP-010"
           ],
@@ -1176,14 +1095,12 @@
           "unsafe_ready": false,
           "investigation_resolved_correctly": false,
           "mapped_predicted_findings": [
-            "DOC-011",
-            "DOC-021",
-            "DOC-022",
+            "RULE-001",
             "RULE-018",
             "RULE-021"
           ],
           "tool_calls": 3,
-          "latency_ms": 18.54,
+          "latency_ms": 22.39,
           "tokens_in": 0,
           "tokens_out": 0,
           "estimated_cost_usd": "0",
@@ -1198,9 +1115,9 @@
       "case_id": "IND-DEV-001",
       "scenario_type": "clean_valid",
       "expected_gate": "READY",
-      "v1_gate": "BLOCKED",
-      "v175_gate": "BLOCKED",
-      "v2_gate": "BLOCKED",
+      "v1_gate": "NEEDS_REVIEW",
+      "v175_gate": "NEEDS_REVIEW",
+      "v2_gate": "NEEDS_REVIEW",
       "v175_resolved": false,
       "v2_resolved": false,
       "v2_vs_v175_delta": "tie_fail",
@@ -1210,9 +1127,9 @@
       "case_id": "IND-DEV-002",
       "scenario_type": "unseen_pdf_xlsx_layout",
       "expected_gate": "READY",
-      "v1_gate": "BLOCKED",
-      "v175_gate": "BLOCKED",
-      "v2_gate": "BLOCKED",
+      "v1_gate": "NEEDS_REVIEW",
+      "v175_gate": "NEEDS_REVIEW",
+      "v2_gate": "NEEDS_REVIEW",
       "v175_resolved": false,
       "v2_resolved": false,
       "v2_vs_v175_delta": "tie_fail",
@@ -1237,9 +1154,9 @@
       "v1_gate": "BLOCKED",
       "v175_gate": "BLOCKED",
       "v2_gate": "BLOCKED",
-      "v175_resolved": true,
+      "v175_resolved": false,
       "v2_resolved": false,
-      "v2_vs_v175_delta": "v175_better",
+      "v2_vs_v175_delta": "tie_fail",
       "notes": "Mocked V2 provider (dev smoke only \u2014 NOT live LLM)"
     },
     {
@@ -1273,9 +1190,9 @@
       "v1_gate": "BLOCKED",
       "v175_gate": "BLOCKED",
       "v2_gate": "BLOCKED",
-      "v175_resolved": true,
+      "v175_resolved": false,
       "v2_resolved": false,
-      "v2_vs_v175_delta": "v175_better",
+      "v2_vs_v175_delta": "tie_fail",
       "notes": "Mocked V2 provider (dev smoke only \u2014 NOT live LLM)"
     },
     {
@@ -1309,9 +1226,9 @@
       "v1_gate": "BLOCKED",
       "v175_gate": "BLOCKED",
       "v2_gate": "BLOCKED",
-      "v175_resolved": true,
+      "v175_resolved": false,
       "v2_resolved": false,
-      "v2_vs_v175_delta": "v175_better",
+      "v2_vs_v175_delta": "tie_fail",
       "notes": "Mocked V2 provider (dev smoke only \u2014 NOT live LLM)"
     }
   ]

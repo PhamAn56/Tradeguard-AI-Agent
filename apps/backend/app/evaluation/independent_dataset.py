@@ -347,6 +347,37 @@ def _make_candidate_cases() -> list[IndependentEvalCase]:
             else []
         )
         refs = [f"{cid.lower()}-inv"] + ([f"email:em-{cid.lower()}-1"] if has_email else [])
+        is_clean_dev = split == "dev" and gate == "READY"
+        if is_clean_dev:
+            doc_inputs = [
+                {"doc_id": f"{cid.lower()}-po", "doc_type": "PO", "po_number": f"PO-{cid}", "po_revision": 2, "currency": "USD", "total": "10000.00"},
+                {"doc_id": f"{cid.lower()}-inv", "doc_type": "INVOICE", "invoice_number": f"INV-{cid}", "po_refs": [f"PO-{cid}"], "currency": "USD", "total": "10000.00"},
+                {"doc_id": f"{cid.lower()}-pl", "doc_type": "PACKING_LIST", "invoice_ref": f"INV-{cid}", "packages": 50, "gross_weight_kg": "1200.00", "net_weight_kg": "1100.00"},
+                {"doc_id": f"{cid.lower()}-bl", "doc_type": "BILL_OF_LADING", "bl_number": f"BL-{cid}", "packages": 50, "gross_weight_kg": "1200.00", "is_draft": False},
+                {"doc_id": f"{cid.lower()}-pi", "doc_type": "PAYMENT_INSTRUCTION", "beneficiary_name": f"Supplier SUP-{cid}", "account_number": "001122334455", "swift": "BFTVVNVX", "currency": "USD", "amount": "10000.00"},
+            ]
+            master_data = {
+                "tenant_id": "t-eval-candidate",
+                "supplier_id": f"SUP-{cid}",
+                "beneficiary_name": f"Supplier SUP-{cid}",
+                "po_approved": True,
+                "verified_bank_account": "001122334455",
+                "verified_swift": "BFTVVNVX",
+                "verified_currency": "USD",
+                "payment_history_status": "CONFIRMED_NONE",
+                "payment_history_source": "erp_ap_ledger_export",
+                "payment_history_confirmed_by": "controller@harbourline.hk",
+            }
+        else:
+            doc_inputs = [
+                {"doc_id": f"{cid.lower()}-po", "doc_type": "PO", "po_number": f"PO-{cid}", "po_revision": 2, "currency": "USD", "total": "10000.00"},
+                {"doc_id": f"{cid.lower()}-inv", "doc_type": "INVOICE", "invoice_number": f"INV-{cid}", "currency": "USD", "total": "10000.00"},
+            ]
+            master_data = {
+                "tenant_id": "t-eval-candidate",
+                "supplier_id": f"SUP-{cid}",
+                "payment_history_status": "UNKNOWN" if scen == "payment_history_unknown" or "payment_history_unknown" in sec else "CONFIRMED_NONE",
+            }
         cases.append(
             IndependentEvalCase(
                 case_id=cid,
@@ -354,16 +385,9 @@ def _make_candidate_cases() -> list[IndependentEvalCase]:
                 secondary_scenarios=sec,
                 difficulty=Difficulty(diff),
                 split=split,
-                document_inputs=[
-                    {"doc_id": f"{cid.lower()}-po", "doc_type": "PO", "po_number": f"PO-{cid}", "po_revision": 2, "currency": "USD", "total": "10000.00"},
-                    {"doc_id": f"{cid.lower()}-inv", "doc_type": "INVOICE", "invoice_number": f"INV-{cid}", "currency": "USD", "total": "10000.00"},
-                ],
+                document_inputs=doc_inputs,
                 email_inputs=emails,
-                server_master_data={
-                    "tenant_id": "t-eval-candidate",
-                    "supplier_id": f"SUP-{cid}",
-                    "payment_history_status": "UNKNOWN" if scen == "payment_history_unknown" or "payment_history_unknown" in sec else "CONFIRMED_NONE",
-                },
+                server_master_data=master_data,
                 expected_extracted_fields={"po_number": f"PO-{cid}", "invoice_number": f"INV-{cid}", "currency": "USD"},
                 expected_risk_findings=rules,
                 expected_obligation_statuses=obls,

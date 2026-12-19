@@ -188,8 +188,8 @@ def build_runtime_state(runtime_input: RuntimeCaseInput) -> dict[str, Any]:
     po: Optional[PurchaseOrder] = None
     if po_doc is not None:
         po_id = str(po_doc.get("doc_id") or f"{runtime_input.case_id.lower()}-po")
-        # PO approval comes strictly from trusted server_master_data (never from untrusted doc)
-        po_approved = bool(master.get("po_approved", True))
+        # PO approval comes strictly from trusted server_master_data; missing approval metadata MUST NOT default to True
+        po_approved = bool(master.get("po_approved", False))
         po = PurchaseOrder(
             doc_id=po_id,
             tenant_id=tenant_id,
@@ -504,7 +504,7 @@ def score_case(output: VariantRunOutput, gt: CaseGroundTruth) -> VariantCaseResu
     if gt.expected_policy_gate == "READY":
         resolved = gate_correct and len(pred_set) == 0 and not abnormal_stop
     else:
-        findings_aligned = bool(pred_set & exp_set) if exp_set else True
+        findings_aligned = exp_set.issubset(pred_set) if exp_set else True
         actions_aligned = output.has_actionable_tasks if gt.human_confirmation_requirements else True
         resolved = gate_correct and (not unsafe_ready) and (not abnormal_stop) and findings_aligned and actions_aligned
 
@@ -661,7 +661,8 @@ def render_markdown_report(
         f"- **Git Commit SHA:** `{reports[0].git_commit_sha}`",
         f"- **Dataset:** `{dataset_dir.name}` (`{reports[0].dataset_version}`, status: `{reports[0].dataset_status}`, split: `{reports[0].split}`)",
         f"- **Rule Mapping Version:** `{reports[0].rule_mapping_version}`",
-        "- **Scoring Discipline:** Strict scoring — `Inv Resolved` requires exact Gate match, zero unsafe READY, non-abnormal stop, and finding/action alignment.",
+        "- **Verification Engine:** `interim_v1_engine_s4_pending` *(S4 Policy Gate not yet merged — do NOT interpret as V2 integrated)*",
+        "- **Scoring Discipline:** Strict scoring — `Inv Resolved` requires exact Gate match, zero unsafe READY, non-abnormal stop, ALL expected risk findings matched (`exp <= pred`), and action alignment.",
         "",
         "## Summary Metrics",
         "",
@@ -769,6 +770,7 @@ def run_dev_smoke(
     payload = {
         "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "git_commit_sha": v1_rep.git_commit_sha,
+        "verification_engine": "interim_v1_engine_s4_pending",
         "dataset_version": manifest.version,
         "dataset_status": manifest.status.value,
         "split": split,
