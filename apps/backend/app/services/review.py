@@ -36,21 +36,42 @@ def open_findings(state: dict) -> list[dict]:
 
 
 def _v2_approval_blocker(state: dict) -> tuple[str, str] | None:
-    """Fail-closed guard (P0-A): V1 ready_for_approval cannot approve an unassessed or stale V2 Payment Request."""
+    """Temporary fail-closed compatibility guard (P0-A) until S4 Policy Gate + S2 READY-only approval land.
+
+    For any V2 Payment Request run (payload contains ``_payment_request`` or ``_server_context``),
+    refuses approval unless trusted server context is present, non-stale, ``v2_readiness_status == "READY"``,
+    and deterministic verification findings exist with ``ready_for_approval``.
+    """
     payload = state.get("payload")
     if not isinstance(payload, dict):
         return None
     sc = payload.get("_server_context")
     has_pr = "_payment_request" in payload
-    if isinstance(sc, dict):
-        if sc.get("stale") is True:
-            reasons = ", ".join(sc.get("stale_reasons") or ["context_changed"])
-            return (f"stale_context: trusted context changed ({reasons}); re-verify before approval", "stale_context")
-        if sc.get("v2_readiness_status") == "NOT_ASSESSED":
-            pending = ", ".join(sc.get("pending_v2_obligations") or ["OBL-PR", "OBL-AMT"])
-            return (f"not_assessed: V2 mandatory obligations pending ({pending}); cannot approve via V1 path", "not_assessed")
-    elif has_pr:
-        return ("not_assessed: V2 Payment Request obligations are not yet assessed by Policy Gate", "not_assessed")
+    if not has_pr and not isinstance(sc, dict):
+        return None  # V1 baseline run (no Payment Request / V2 server context)
+
+    if not isinstance(sc, dict):
+        return ("not_assessed: missing trusted _server_context for V2 Payment Request", "not_assessed")
+    if sc.get("stale") is True:
+        reasons = ", ".join(sc.get("stale_reasons") or ["context_changed"])
+        return (f"stale_context: trusted context changed ({reasons}); re-verify before approval", "stale_context")
+
+    readiness = sc.get("v2_readiness_status")
+    if not readiness or readiness == "NOT_ASSESSED":
+        pending = ", ".join(sc.get("pending_v2_obligations") or ["OBL-PR", "OBL-AMT"])
+        return (f"not_assessed: V2 mandatory obligations pending ({pending}); cannot approve via V1 path", "not_assessed")
+    if readiness != "READY":
+        return (f"not_ready: V2 readiness is '{readiness}'; only READY Payment Requests may be approved", "not_ready")
+
+    decision = state.get("decision") or {}
+    findings = decision.get("findings") or []
+    if not findings:
+        return ("not_assessed: missing trusted verification findings for V2 Payment Request", "not_assessed")
+    if decision.get("status") != "ready_for_approval":
+        return (
+            f"not_ready: underlying verification status is '{decision.get('status')}', not ready_for_approval",
+            "not_ready",
+        )
     return None
 
 

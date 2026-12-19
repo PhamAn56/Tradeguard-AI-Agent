@@ -224,5 +224,21 @@ def test_p0a_v1_ready_cannot_approve_v2_not_assessed_or_stale_payment_request(tm
         with pytest.raises(ReviewError) as exc2:
             submit_review(store, "run-v2-stale", "t-harbourline", "approve", "cfo@harbourline.hk", note="ok")
         assert exc2.value.code == "stale_context"
+
+        # Fail-closed matrix: missing server_context, missing readiness, NEEDS_REVIEW, BLOCKED, empty findings
+        fail_cases = [
+            ("run-v2-no-sc", {"_payment_request": {"id": "pr-2"}}, base_state["decision"], "not_assessed"),
+            ("run-v2-no-ready", {"_server_context": {"stale": False}}, base_state["decision"], "not_assessed"),
+            ("run-v2-nr", {"_server_context": {"v2_readiness_status": "NEEDS_REVIEW", "stale": False}}, base_state["decision"], "not_ready"),
+            ("run-v2-blk", {"_server_context": {"v2_readiness_status": "BLOCKED", "stale": False}}, base_state["decision"], "not_ready"),
+            ("run-v2-empty", {"_server_context": {"v2_readiness_status": "READY", "stale": False}}, {"status": "ready_for_approval", "findings": []}, "not_assessed"),
+        ]
+        for rid, pl, dec, expected_code in fail_cases:
+            st = {**base_state, "run_id": rid, "run_key": rid, "payload": pl, "decision": dec}
+            store.save(st)
+            assert approval_view(store, st)["can_approve"] is False
+            with pytest.raises(ReviewError) as exc_i:
+                submit_review(store, rid, "t-harbourline", "approve", "cfo@harbourline.hk", note="ok")
+            assert exc_i.value.code == expected_code
     finally:
         store._db.close()
