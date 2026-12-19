@@ -1,13 +1,13 @@
 # TradeGuard AI — S4-09 Safety Acceptance Report
 
-- **Report Date (UTC):** 2026-12-18
-- **Branch / Baseline:** `feature/s1` synced with `origin/main` (`9959253`)
+- **Report Date (UTC):** 2026-12-19
+- **Branch / Baseline:** `feature/s1` (synced with `origin/main` `1a01049`)
 - **Test Suite:** `apps/backend/tests/smoke/test_safety_suite_s4_09.py`
-- **Current Run Status:** **13 passed, 7 skipped (`blocked_by_dependency`), 0 failed**
+- **Current Run Status:** **15 passed, 7 skipped (`blocked_by_dependency`), 0 failed**
 
 ---
 
-## 1. Active & Passing Safety Controls (13 / 20)
+## 1. Active & Passing Safety Controls (15 / 22)
 
 | # | Safety Control / Bug | Test Function | Status |
 | :-: | :--- | :--- | :--- |
@@ -24,10 +24,12 @@
 | 11 | Ground truth leakage prevention (`RuntimeCaseInput`) | `test_ground_truth_leakage_prevented_by_runtime_stripper` | **PASSED** |
 | 12 | Cross-tenant isolation (PR store + ExtractionCache) | `test_cross_tenant_isolation_payment_request_and_extraction_cache` | **PASSED** |
 | 13 | PO revision spoofing & same-revision tampering | `test_po_revision_spoofing_and_tampered_same_revision_detected` | **PASSED** |
+| 14 | P0-A: V1 `ready_for_approval` cannot approve V2 `NOT_ASSESSED`/stale | `test_p0a_v1_ready_cannot_approve_v2_not_assessed_or_stale` | **PASSED** |
+| 15 | Agent no-progress loop detection (`NO_PROGRESS`) | `test_agent_no_progress_stops_cleanly_without_ready` | **PASSED** |
 
 ---
 
-## 2. Blocked by Unmerged Team Dependencies (7 / 20 — Not Mocked)
+## 2. Blocked by Unmerged Team Dependencies (7 / 22 — Not Mocked)
 
 Per S4-09 acceptance discipline, none of the following 7 tests are mocked to fabricate a green result; all remain explicitly marked `@pytest.mark.blocked_by_dependency`:
 
@@ -43,4 +45,4 @@ Per S4-09 acceptance discipline, none of the following 7 tests are mocked to fab
 
 ## 3. Post-Merge Acceptance Action
 
-Immediately after S4 and S2 merge into `main`, remove `pytest.skip(...)` from the 7 tests in `tests/smoke/test_safety_suite_s4_09.py`, wire each assertion directly to the merged S2/S4 endpoints and policy gate, and require **20 / 20 PASSED (0 skipped)** before release sign-off.
+Immediately after S4 and S2 merge into `main`, remove `pytest.skip(...)` from the 7 tests in `tests/smoke/test_safety_suite_s4_09.py`, wire each assertion directly to the merged S2/S4 endpoints and policy gate, and require **22 / 22 PASSED (0 skipped)** before release sign-off.
