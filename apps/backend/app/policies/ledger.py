@@ -15,6 +15,10 @@
 * ``waive`` / ``revoke_waiver`` keep the active waiver separate from the waiver
   history. Who may waive, expiry and snapshot binding are checked by S2-04; the
   ledger only refuses waivers the catalog forbids.
+* A waiver is scoped to a finding: ``waive(..., subject=...)`` covers one open subject of the rule
+  (an invoice line, a document), and the rule becomes WAIVED only when every open subject has one.
+  Confirming one subject never waives the whole rule. Without ``subject`` the whole rule is waived
+  explicitly (all its open subjects at once). A rule id may be a V1 code or the canonical RULE-xxx.
 
 Gate note (S4-03): an obligation's single ``status`` shows the worst open state
 and can hide PENDING rules (FAILED + PENDING -> FAILED). The Gate must read the
@@ -92,7 +96,9 @@ class RuleResult(BaseModel):
     messages: list[str] = Field(default_factory=list)
     evidence: list[Evidence] = Field(default_factory=list)
     out_of_scope: list[Finding] = Field(default_factory=list)  # findings received while NOT_APPLICABLE
-    waiver_id: Optional[str] = None  # active waiver only
+    open_subjects: list[str] = Field(default_factory=list)  # subjects of non-passing findings ("" = none given)
+    subject_waivers: dict[str, str] = Field(default_factory=dict)  # subject -> active waiver id (may be partial)
+    waiver_id: Optional[str] = None  # active waiver only (all ids joined when waived per subject)
     waived_status: Optional[ObligationStatus] = None  # the open status the active waiver covers
     waiver_history: list[WaiverRecord] = Field(default_factory=list)
 
@@ -202,6 +208,7 @@ def _reset(ledger: Ledger) -> None:
             r.status = ST.PENDING if r.applicable else ST.NOT_APPLICABLE
             r.level = spec.level
             r.missing_subjects, r.messages, r.evidence, r.out_of_scope = [], [], [], []
+            r.open_subjects = []
 
 
 def _merge(ledger: Ledger, obl: Obligation, r: RuleResult, f: Finding, spec: catalog.RuleSpec,
@@ -221,6 +228,8 @@ def _merge(ledger: Ledger, obl: Obligation, r: RuleResult, f: Finding, spec: cat
         if r.level is None or _LEVEL_RANK[lvl] > _LEVEL_RANK[r.level]:
             r.level = lvl
         r.messages.append(f"{f.rule_id}{' ' + f.subject if f.subject else ''}: {f.message}")
+        if (f.subject or "") not in r.open_subjects:
+            r.open_subjects.append(f.subject or "")
     r.evidence.extend(f.evidence)
     seen.setdefault(r.rule_id, set()).add(f.subject)
 
@@ -250,7 +259,28 @@ def _check_completeness(o: ObligationEntry, seen: dict[str, set], open_subjects:
             r.status = ST.PENDING
 
 
+def _cover_with_subject_waivers(r: RuleResult) -> None:
+    """After (re-)evaluation: keep the subject waivers that still apply and WAIVE only a fully covered rule."""
+    for subj in [x for x in r.subject_waivers if x not in r.open_subjects]:
+        r.waiver_history.append(WaiverRecord(waiver_id=r.subject_waivers.pop(subj),
+                                             ended=f"subject {subj!r} is no longer open; waiver no longer applies"))
+    if r.status in (ST.FAILED, ST.ABSTAIN) and r.level != Severity.CRITICAL:
+        if r.open_subjects and all(x in r.subject_waivers for x in r.open_subjects):
+            r.waived_status, r.status = r.status, ST.WAIVED
+            r.waiver_id = ";".join(sorted(set(r.subject_waivers.values())))
+        else:
+            r.waiver_id = None  # still open for at least one subject
+        return
+    for wid in dict.fromkeys(r.subject_waivers.values()):
+        r.waiver_history.append(WaiverRecord(waiver_id=wid, ended=f"re-evaluated as {r.status.value}; "
+                                                                 "waiver no longer applies"))
+    r.subject_waivers, r.waiver_id, r.waived_status = {}, None, None
+
+
 def _reapply_waiver(r: RuleResult) -> None:
+    if r.subject_waivers:
+        _cover_with_subject_waivers(r)
+        return
     if r.waiver_id is None:
         return
     if r.status in (ST.FAILED, ST.ABSTAIN) and r.level != Severity.CRITICAL:
@@ -309,7 +339,11 @@ def mark_stale(ledger: Ledger, reason: str) -> Ledger:
         for r in o.rule_results:
             if not r.applicable or r.status not in (ST.PASSED, ST.FAILED, ST.ABSTAIN, ST.WAIVED):
                 continue
-            if r.waiver_id is not None:
+            if r.subject_waivers:
+                for wid in dict.fromkeys(r.subject_waivers.values()):
+                    r.waiver_history.append(WaiverRecord(waiver_id=wid, ended=f"result stale: {reason}"))
+                r.subject_waivers, r.waiver_id, r.waived_status = {}, None, None
+            elif r.waiver_id is not None:
                 r.waiver_history.append(WaiverRecord(waiver_id=r.waiver_id, ended=f"result stale: {reason}"))
                 r.waiver_id, r.waived_status = None, None
             r.status = ST.STALE
@@ -319,31 +353,64 @@ def mark_stale(ledger: Ledger, reason: str) -> Ledger:
 
 
 # ---- waivers ----------------------------------------------------------------------------------- #
-def waive(ledger: Ledger, rule_id: str, waiver_id: str) -> Ledger:
+def waive(ledger: Ledger, rule_id: str, waiver_id: str, subject: Optional[str] = None) -> Ledger:
+    """Waive an open rule result. ``rule_id`` is a V1 code or the canonical RULE-xxx id.
+
+    ``subject`` covers one open subject (``""`` = a finding without a subject); the rule is WAIVED only
+    when every open subject is covered. ``subject=None`` waives the whole rule, all its open subjects."""
     if not isinstance(waiver_id, str) or not waiver_id.strip():
         raise WaiverNotAllowedError("waiver_id must be a non-empty id")
+    rule_id = catalog.V1_TO_RULE.get(rule_id, rule_id)
     spec = catalog.RULES.get(rule_id)
     if spec is None or not spec.waivable:
         raise WaiverNotAllowedError(f"{rule_id} cannot be waived (closure has no W)")
     out = ledger.model_copy(deep=True)
     o = out.get(spec.obligation)
     r = next(x for x in o.rule_results if x.rule_id == rule_id)
+    if subject is not None and r.waiver_id is not None and not r.subject_waivers:
+        raise WaiverNotAllowedError(f"{rule_id} is already waived as a whole")
     if r.status not in (ST.FAILED, ST.ABSTAIN):
         raise WaiverNotAllowedError(f"{rule_id} is {r.status.value}; only an open FAILED/ABSTAIN result can be waived")
     if r.level == Severity.CRITICAL:
         raise WaiverNotAllowedError(f"{rule_id} is open at Critical level; Critical results are never waived")
-    r.waived_status, r.status, r.waiver_id = r.status, ST.WAIVED, waiver_id.strip()
+    wid = waiver_id.strip()
+    if subject is None:
+        if r.subject_waivers:
+            raise WaiverNotAllowedError(f"{rule_id} already has per-subject waivers; waive the remaining subjects "
+                                        "or revoke them first")
+        r.waived_status, r.status, r.waiver_id = r.status, ST.WAIVED, wid
+    else:
+        if subject not in r.open_subjects:
+            raise WaiverNotAllowedError(f"{rule_id}: {subject!r} is not an open subject of this rule")
+        if subject in r.subject_waivers:
+            raise WaiverNotAllowedError(f"{rule_id}: {subject!r} already has an active waiver")
+        r.subject_waivers[subject] = wid
+        _cover_with_subject_waivers(r)
     _refresh(o)
     return out
 
 
-def revoke_waiver(ledger: Ledger, rule_id: str, reason: str) -> Ledger:
-    """End the active waiver (revoked, expired, snapshot changed): the open result returns."""
+def revoke_waiver(ledger: Ledger, rule_id: str, reason: str, subject: Optional[str] = None) -> Ledger:
+    """End the active waiver (revoked, expired, snapshot changed): the open result returns.
+
+    With per-subject waivers, ``subject`` ends one of them (none given: all of them)."""
     out = ledger.model_copy(deep=True)
+    rule_id = catalog.V1_TO_RULE.get(rule_id, rule_id)
     spec = catalog.get(rule_id)
     o = out.get(spec.obligation)
     r = next(x for x in o.rule_results if x.rule_id == rule_id)
-    if r.waiver_id is None:
+    if r.subject_waivers:
+        targets = [subject] if subject is not None else list(r.subject_waivers)
+        for subj in targets:
+            if subj not in r.subject_waivers:
+                raise WaiverNotAllowedError(f"{rule_id}: {subj!r} has no active waiver")
+            r.waiver_history.append(WaiverRecord(waiver_id=r.subject_waivers.pop(subj), ended=reason or "revoked"))
+        r.waiver_id = None
+        if r.status == ST.WAIVED:
+            r.status, r.waived_status = r.waived_status or ST.FAILED, None
+        _refresh(o)
+        return out
+    if subject is not None or r.waiver_id is None:
         raise WaiverNotAllowedError(f"{rule_id} has no active waiver")
     r.waiver_history.append(WaiverRecord(waiver_id=r.waiver_id, ended=reason or "revoked"))
     r.status, r.waiver_id, r.waived_status = r.waived_status or ST.FAILED, None, None
