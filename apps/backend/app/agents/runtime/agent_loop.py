@@ -37,7 +37,8 @@ def _result_block(call_id: str, res: ToolResult) -> dict:
     return {"type": "tool_result", "tool_use_id": call_id, "content": text, "is_error": not res.ok}
 
 
-def run_loop(provider: ModelProvider, system: str, brief: str, tools: list[dict], dispatch: Dispatch,
+def run_loop(provider: ModelProvider, system: str, brief: str,
+             tools: list[dict] | Callable[[], list[dict]], dispatch: Dispatch,
              budget: BudgetCounter, no_progress: NoProgressDetector, trace: TraceWriter,
              skill_ids: list[str], is_finished: Callable[[], bool]) -> LoopResult:
     messages: list[dict] = [{"role": "user", "content": brief}]
@@ -49,7 +50,8 @@ def run_loop(provider: ModelProvider, system: str, brief: str, tools: list[dict]
             trace.add(kind="stop", skill_ids=skill_ids, detail=f"budget: {over}")
             return LoopResult(StopReason.BUDGET_EXHAUSTED, over, final_text, calls, messages)
         try:
-            turn = provider.complete(system, messages, tools)
+            # tools are re-read every turn: activating a skill changes what the model may see
+            turn = provider.complete(system, messages, tools() if callable(tools) else tools)
         except ProviderError as e:
             trace.add(kind="stop", skill_ids=skill_ids, ok=False, detail=f"provider: {e}")
             return LoopResult(StopReason.SYSTEM_FAILURE, str(e), final_text, calls, messages)

@@ -6,7 +6,7 @@ version: 0.2.0
 owner: S3 (Thành)
 mode: investigate
 activates_on: OBL-BASE, OBL-COM, OBL-SHP, OBL-AMT
-tools: read_ledger, read_doc_page, search_emails, compare_po_revisions, read_master, propose_fact, create_task, draft_request, finish
+tools: read_ledger, read_doc_page, search_emails, compare_po_revisions, read_master, propose_fact, create_task, draft_request, recall_memory, finish
 ---
 # SKILL-008: Exception Resolution
 
@@ -19,6 +19,8 @@ For each open commercial, shipment or amount finding, find out what happened, wh
 - Any of `OBL-BASE`, `OBL-COM`, `OBL-SHP`, `OBL-AMT` is not PASSED.
 
 ## Instructions
+
+- `recall_memory` returns lessons from earlier human reviews of this supplier. Use them only to decide what to check first; they are not evidence, cannot be cited, and never close an obligation.
 
 1. Call `read_ledger` and read the open findings (rule, expected, actual, documents).
 2. Look for an explanation before asking anyone: `search_emails` with the SKU, PO or invoice number; `compare_po_revisions` for price or quantity changes; `read_doc_page` for the documents involved.

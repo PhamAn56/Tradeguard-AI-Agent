@@ -13,6 +13,7 @@ from collections import OrderedDict
 
 from app.agents.providers.base import ModelTurn
 from app.agents.providers.scripted import call
+from app.agents.runtime.context import CLOSED_STATUSES
 from app.agents.runtime.gate_bridge import obligations_view
 
 OWNER = {"OBL-BEN": ("AP", "internal"), "OBL-COM": ("merchandiser", "merchandiser"),
@@ -37,11 +38,12 @@ class RuleSchedulerProvider:
         inv = ((ctx.get("invoice") or {}).get("invoice_number") or {}).get("value") or ""
         pi_id = (ctx.get("payment_instruction") or {}).get("doc_id")
         steps = [[call("read_ledger")]]
-        open_obl = OrderedDict((k, o) for k, o in view["obligations"].items() if o["status"] != "PASSED")
+        open_obl = OrderedDict((k, o) for k, o in view["obligations"].items() if o["status"] not in CLOSED_STATUSES)
         if "OBL-BEN" in open_obl:
-            steps += [[call("compare_beneficiary"), call("read_master")], [call("search_emails", query=inv or po)]]
+            steps += [[call("select_skill", skill_id="SKILL-007", reason="OBL-BEN open")],
+                      [call("compare_beneficiary"), call("read_master")], [call("search_emails", query=inv or po)]]
             phone = ws.master_phone()
-            refs = [r["rule_id"] for r in open_obl["OBL-BEN"]["open"]] + ([pi_id] if pi_id else [])
+            refs = [r["rule_id"] for r in open_obl["OBL-BEN"]["open"] if r.get("rule_id")] + ([pi_id] if pi_id else [])
             t = dict(owner_role="AP", title="Call the supplier on the master number and confirm bank details",
                      closes="OBL-BEN", evidence_refs=refs)
             if phone:
@@ -49,12 +51,13 @@ class RuleSchedulerProvider:
             steps.append([call("create_task", **t)])
         others = [k for k in open_obl if k != "OBL-BEN"]
         if others:
-            steps += [[call("compare_po_revisions"), call("search_emails", query=po or inv)]]
+            steps += [[call("select_skill", skill_id="SKILL-008", reason=f"{', '.join(others)} open")],
+                      [call("compare_po_revisions"), call("search_emails", query=po or inv)]]
             groups: dict[str, list] = OrderedDict()
             for k in others:
                 owner, rcpt = OWNER[k]
                 for f in open_obl[k]["open"]:
-                    refs = [f["rule_id"]] + [e for e in f["evidence"] if e]
+                    refs = [f["rule_id"]] + [e for e in (f.get("evidence") or []) if e]
                     steps.append([call("create_task", owner_role=owner, title=f"{f['rule_id']}: {f['message']}"[:290],
                                        closes=k, evidence_refs=refs)])
                     groups.setdefault(rcpt, []).append((f, refs))
@@ -64,7 +67,7 @@ class RuleSchedulerProvider:
                 refs = sorted({r for _, rs in items for r in rs})
                 steps.append([call("draft_request", recipient=rcpt, subject=f"Please check {inv or po}",
                                    body=f"Please check and correct:\n{body}", evidence_refs=refs)])
-        all_refs = sorted({f["rule_id"] for o in open_obl.values() for f in o["open"]}) or ["SYS-001"]
+        all_refs = sorted({f["rule_id"] for o in open_obl.values() for f in o["open"] if f.get("rule_id")}) or ["SYS-001"]
         outcome = "waiting_external" if any(k in open_obl for k in ("OBL-SHP", "OBL-BASE")) else "needs_human"
         steps.append([call("finish", summary=f"Rule scheduler opened tasks for {', '.join(open_obl) or 'nothing'}.",
                            outcome=outcome, evidence_refs=all_refs)])

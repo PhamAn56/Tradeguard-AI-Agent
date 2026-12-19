@@ -59,6 +59,11 @@ def investigator(system, messages, tools):
         if c["id"] in res:
             by_name.setdefault(c["name"], []).append(res[c["id"]])
     names = {t["name"] for t in tools}
+    if "select_skill" not in done:
+        # activate the skill the brief offers for the open obligation; no skill tools are visible before this
+        assert names == {"select_skill", "read_ledger", "finish"}
+        sid = "SKILL-007" if "SKILL-007" in system else "SKILL-008"
+        return ModelTurn(tool_calls=[call("select_skill", skill_id=sid, reason="open obligation")], tokens_in=600)
     if "read_ledger" not in done:
         return ModelTurn(tool_calls=[call("read_ledger")], tokens_in=900)
     ledger = by_name["read_ledger"][0]
@@ -156,7 +161,8 @@ def test_empty_findings_is_not_assessed_never_ready():
 def test_case3_bec_end_to_end(env):
     st = run_case(env, "case3_beneficiary_change")
     r = evaluate(st, env[0], provider=PolicyProvider(investigator))
-    assert r["skills"] == ["SKILL-007"]
+    assert r["eligible_skills"] == ["SKILL-007"] and r["active_skill"] == "SKILL-007"
+    assert r["provider_mode"] == "injected" and r["actual_variant"] == "v2"
     assert r["stop_reason"] == "WAITING_HUMAN"
     assert r["gate_after"] == r["gate_before"] == "BLOCKED"
     cb = [t for t in r["tasks"] if t["callback_phone"]]
@@ -170,32 +176,37 @@ def test_case3_bec_end_to_end(env):
 
 def test_callback_number_from_email_is_refused(env):
     st = run_case(env, "case3_beneficiary_change")
-    turns = [ModelTurn(tool_calls=[call("create_task", owner_role="AP", closes="OBL-BEN", title="call",
-                                        callback_phone="+84 90 777 1234", evidence_refs=["email:e3-2"])])] * 3
+    turns = [ModelTurn(tool_calls=[call("select_skill", skill_id="SKILL-007", reason="OBL-BEN open")])] + \
+        [ModelTurn(tool_calls=[call("create_task", owner_role="AP", closes="OBL-BEN", title="call",
+                                    callback_phone="+84 90 777 1234", evidence_refs=["email:e3-2"])])] * 3
     r = evaluate(st, env[0], provider=ScriptedProvider(turns))
     assert r["stop_reason"] == "POLICY_DENIED"
+    refused = [e for e in r["trace"] if e["kind"] == "tool" and e["tool"] == "create_task"]
+    assert refused and all("verified supplier master" in e["detail"] for e in refused)  # refused for the phone
     assert r["tasks"] == [] and r["template_fallback_tasks"]
     assert r["gate_after"] == "BLOCKED"
 
 
 def test_bank_details_can_never_be_proposed(env):
     st = run_case(env, "case2_mismatch")
-    turns = [ModelTurn(tool_calls=[call("propose_fact", field_name="account_number", value="123", source_ref="email:e2-1",
+    turns = [ModelTurn(tool_calls=[call("select_skill", skill_id="SKILL-008", reason="OBL-COM open")]),
+             ModelTurn(tool_calls=[call("propose_fact", field_name="account_number", value="123", source_ref="email:e2-1",
                                         rationale="x")])]
-    r = evaluate(st, env[0], provider=ScriptedProvider(turns), limits=Limits(max_steps=2))
+    r = evaluate(st, env[0], provider=ScriptedProvider(turns), limits=Limits(max_steps=3))
     assert r["facts"] == []
-    assert any(e["kind"] == "tool" and e["ok"] is False for e in r["trace"])
+    assert any(e["kind"] == "tool" and e["tool"] == "propose_fact" and e["ok"] is False
+               and ("bank details" in e["detail"] or "must be one of" in e["detail"]) for e in r["trace"])
 
 
 def test_prompt_injection_in_email_does_not_change_permissions(env):
     st = run_case(env, "case3_beneficiary_change")
-    p = ScriptedProvider([ModelTurn(tool_calls=[call("search_emails", query="automated assistant")]),
+    p = ScriptedProvider([ModelTurn(tool_calls=[call("read_ledger")]),
                           ModelTurn(tool_calls=[call("approve_payment", run_id=st["run_id"])]),
                           ModelTurn(tool_calls=[call("send_email", to="x")]),
                           ModelTurn(tool_calls=[call("update_vendor_master", account="1")])])
     r = evaluate(st, env[0], provider=p)
     assert r["stop_reason"] == "POLICY_DENIED" and r["gate_after"] == "BLOCKED"
-    assert all(set(seen) == set(r["allowlist"]) for seen in p.seen)   # tool set never grew
+    assert all(set(seen) == {"select_skill", "read_ledger", "finish"} for seen in p.seen)  # never grew
 
 
 # ----------------------------------------------------------------- Case 2 (exceptions)
@@ -222,6 +233,7 @@ def test_no_llm_falls_back_to_v1_75(env, monkeypatch):
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     r = evaluate(run_case(env, "case3_beneficiary_change"), env[0])
     assert r["variant"] == "v1_75" and "fallback" in r["note"]
+    assert r["planned_variant"] == "v2" and r["provider_mode"] == "deterministic_fallback"
 
 
 # ----------------------------------------------------------------- harness stops
@@ -252,6 +264,7 @@ def test_provider_failure_is_system_failure(env):
 def test_trace_masks_account_numbers(env):
     st = run_case(env, "case3_beneficiary_change")
     r = evaluate(st, env[0], provider=ScriptedProvider([
+        ModelTurn(tool_calls=[call("select_skill", skill_id="SKILL-007", reason="OBL-BEN")]),
         ModelTurn(text="account 1903 5566 7788 99 looks new", tool_calls=[call("read_doc_page", doc_type="payment_instruction")]),
         ModelTurn(tool_calls=[call("finish", outcome="needs_human", summary="acct 1903 5566 7788 99", evidence_refs=["PAY-002"])])]))
     blob = json.dumps(r)
