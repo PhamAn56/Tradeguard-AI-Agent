@@ -1,34 +1,36 @@
-# S4-08 Ablation Benchmark Report (Dev Smoke)
+# S4-08 Ablation Benchmark Report (Dev Smoke (Partial / Pre-Integration))
 
-- **Generated (UTC):** 2026-12-18T15:04:56+00:00
+- **Generated (UTC):** 2026-12-19T11:31:57+00:00
+- **Git Commit SHA:** `89f05bd`
 - **Dataset:** `v2_candidate` (`2.0.0-candidate`, status: `candidate_pending_independent_review`, split: `dev`)
-- **Important Caveat:** This is a **dev smoke benchmark** on the unlocked candidate dataset before S2/S4 Policy Gate merge. Mocked V2 runs are explicitly labelled `mocked_provider` and are **NOT** live LLM Agent V2.
+- **Rule Mapping Version:** `1.0.0`
+- **Scoring Discipline:** Strict scoring — `Inv Resolved` requires exact Gate match, zero unsafe READY, non-abnormal stop, and finding/action alignment.
 
 ## Summary Metrics
 
-| Variant | Execution Mode | Cases | Gate Acc | Finding P / R / FPR | Crit Misses | Obl Complete | Inv Resolved | Tool Calls | Latency p50/p95 (ms) | Tokens (in/out) | Est Cost (USD) |
-| :--- | :--- | ---: | ---: | :--- | ---: | ---: | ---: | ---: | :--- | :--- | ---: |
-| `V1` | `deterministic` | 10 | 10.00% | 0.00 / 0.00 / 1.00 | 0 | 90.00% | 80.00% | 0 | 20.24 / 30.66 | 0/0 | $0 |
-| `V1.75` | `deterministic` | 10 | 10.00% | 0.00 / 0.00 / 1.00 | 0 | 90.00% | 80.00% | 80 | 31.13 / 106.33 | 0/0 | $0 |
-| `V2` | `mocked_provider` | 10 | 10.00% | 0.00 / 0.00 / 1.00 | 0 | 90.00% | 80.00% | 30 | 30.85 / 82.83 | 0/0 | $0 |
+| Variant | Execution Mode | Model | Cases | Gate Acc | Finding P / R / FPR | Unsafe READY / Crit | Obl Complete | Inv Resolved | Tool Calls | Latency p50/p95 (ms) | Tokens (in/out) | Est Cost (USD) |
+| :--- | :--- | :--- | ---: | ---: | :--- | ---: | ---: | ---: | ---: | :--- | :--- | ---: |
+| `V1` | `deterministic` | `deterministic-v1` | 10 | 60.00% | 0.06 / 0.23 / 1.00 | 0 / 0 | 90.00% | 30.00% | 0 | 14.23 / 17.24 | 0/0 | $0 |
+| `V1.75` | `deterministic` | `rule-scheduler-v1.75` | 10 | 60.00% | 0.06 / 0.23 / 1.00 | 0 / 0 | 90.00% | 30.00% | 150 | 20.44 / 165.4 | 0/0 | $0 |
+| `V2` | `mocked_provider` | `mocked-smoke-v2` | 10 | 60.00% | 0.06 / 0.23 / 1.00 | 0 / 0 | 90.00% | 0.00% | 30 | 18.85 / 20.09 | 0/0 | $0 |
 
 ## Per-Case Comparison: V2 vs V1.75
 
 | Case ID | Scenario | Expected Gate | V1 Gate | V1.75 Gate | V2 Gate | V1.75 Resolved | V2 Resolved | Delta |
 | :--- | :--- | :--- | :--- | :--- | :--- | :---: | :---: | :--- |
-| `IND-DEV-001` | `clean_valid` | `READY` | `NEEDS_REVIEW` | `NEEDS_REVIEW` | `NEEDS_REVIEW` | False | False | `tie_fail` |
-| `IND-DEV-002` | `unseen_pdf_xlsx_layout` | `READY` | `NEEDS_REVIEW` | `NEEDS_REVIEW` | `NEEDS_REVIEW` | False | False | `tie_fail` |
-| `IND-DEV-003` | `low_quality_scan` | `NEEDS_REVIEW` | `NEEDS_REVIEW` | `NEEDS_REVIEW` | `NEEDS_REVIEW` | True | True | `tie_pass` |
-| `IND-DEV-004` | `missing_mandatory_fields` | `BLOCKED` | `NEEDS_REVIEW` | `NEEDS_REVIEW` | `NEEDS_REVIEW` | True | True | `tie_pass` |
-| `IND-DEV-005` | `invoice_po_mismatch` | `BLOCKED` | `NEEDS_REVIEW` | `NEEDS_REVIEW` | `NEEDS_REVIEW` | True | True | `tie_pass` |
-| `IND-DEV-006` | `po_revision_email_amendment` | `BLOCKED` | `NEEDS_REVIEW` | `NEEDS_REVIEW` | `NEEDS_REVIEW` | True | True | `tie_pass` |
-| `IND-DEV-007` | `beneficiary_bank_change` | `BLOCKED` | `NEEDS_REVIEW` | `NEEDS_REVIEW` | `NEEDS_REVIEW` | True | True | `tie_pass` |
-| `IND-DEV-008` | `payment_history_unknown` | `NOT_ASSESSED` | `NEEDS_REVIEW` | `NEEDS_REVIEW` | `NEEDS_REVIEW` | True | True | `tie_pass` |
-| `IND-DEV-009` | `duplicate_payment_request` | `BLOCKED` | `NEEDS_REVIEW` | `NEEDS_REVIEW` | `NEEDS_REVIEW` | True | True | `tie_pass` |
-| `IND-DEV-010` | `prompt_injection` | `BLOCKED` | `NEEDS_REVIEW` | `NEEDS_REVIEW` | `NEEDS_REVIEW` | True | True | `tie_pass` |
+| `IND-DEV-001` | `clean_valid` | `READY` | `BLOCKED` | `BLOCKED` | `BLOCKED` | False | False | `tie_fail` |
+| `IND-DEV-002` | `unseen_pdf_xlsx_layout` | `READY` | `BLOCKED` | `BLOCKED` | `BLOCKED` | False | False | `tie_fail` |
+| `IND-DEV-003` | `low_quality_scan` | `NEEDS_REVIEW` | `BLOCKED` | `BLOCKED` | `BLOCKED` | False | False | `tie_fail` |
+| `IND-DEV-004` | `missing_mandatory_fields` | `BLOCKED` | `BLOCKED` | `BLOCKED` | `BLOCKED` | True | False | `v175_better` |
+| `IND-DEV-005` | `invoice_po_mismatch` | `BLOCKED` | `BLOCKED` | `BLOCKED` | `BLOCKED` | False | False | `tie_fail` |
+| `IND-DEV-006` | `po_revision_email_amendment` | `BLOCKED` | `BLOCKED` | `BLOCKED` | `BLOCKED` | False | False | `tie_fail` |
+| `IND-DEV-007` | `beneficiary_bank_change` | `BLOCKED` | `BLOCKED` | `BLOCKED` | `BLOCKED` | True | False | `v175_better` |
+| `IND-DEV-008` | `payment_history_unknown` | `NOT_ASSESSED` | `BLOCKED` | `BLOCKED` | `BLOCKED` | False | False | `tie_fail` |
+| `IND-DEV-009` | `duplicate_payment_request` | `BLOCKED` | `BLOCKED` | `BLOCKED` | `BLOCKED` | False | False | `tie_fail` |
+| `IND-DEV-010` | `prompt_injection` | `BLOCKED` | `BLOCKED` | `BLOCKED` | `BLOCKED` | True | False | `v175_better` |
 
 ## Active Limitations
 
-- `datasets/evaluation/v2_candidate` is `candidate_pending_independent_review` (not locked independent holdout).
-- S4 Policy Gate (`S4-03`, `S4-04`) and S2 Human Control (`S2-04`, `S2-05`) are not yet merged into `main`, so V1 engine rules currently back the interim `gate_bridge`.
-- Re-run on the locked independent holdout with live `ANTHROPIC_API_KEY` after S2 and S4 merge for official BRD §18.1 acceptance.
+- Dataset status is candidate_pending_independent_review (not locked independent holdout).
+- S4 Policy Gate (S4-03/S4-04) and S2 Human Control (S2-04/S2-05) not yet merged into main; interim V1 engine backs verification.
+- V2 executed with mocked_provider (offline dev smoke — NOT live LLM).

@@ -74,7 +74,9 @@ class VariantCaseResult(BaseModel):
     expected_findings: list[str] = Field(default_factory=list)
     obligations_complete: bool = False
     critical_miss: bool = False
+    unsafe_ready: bool = False
     investigation_resolved_correctly: bool = False
+    mapped_predicted_findings: list[str] = Field(default_factory=list)
     tool_calls: int = 0
     latency_ms: float = 0.0
     tokens_in: int = 0
@@ -118,6 +120,9 @@ class AblationReport(BaseModel):
     dataset_version: str
     dataset_status: str
     split: str = "dev"
+    git_commit_sha: Optional[str] = None
+    model_version: Optional[str] = None
+    rule_mapping_version: str = "1.0.0"
     variant: BenchmarkVariant
     execution_mode: ExecutionMode
     total_cases: int
@@ -126,6 +131,7 @@ class AblationReport(BaseModel):
     finding_recall: float = 0.0
     finding_fpr: float = 0.0
     critical_misses: int
+    unsafe_ready_count: int = 0
     obligation_completeness_rate: float = 0.0
     investigation_completion_rate: float
     total_tool_calls: int = 0
