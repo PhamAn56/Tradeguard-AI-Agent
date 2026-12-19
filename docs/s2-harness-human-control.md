@@ -1,4 +1,6 @@
-# Tài liệu kỹ thuật và bàn giao Scope S2: Agent Harness, Human Control và Review UI V2 (NovaCore)
+# Tài liệu kỹ thuật và bàn giao Scope S2: Agent Harness, Human Control và Review UI V2 (TradeGuard AI)
+
+**TradeGuard AI** là sản phẩm của nhóm **NovaCore**.
 
 Tài liệu này mô tả thiết kế, cấu hình, API, cách vận hành và cách tích hợp phần việc **Scope S2** (phụ trách: Hiệp) trong monorepo TradeGuard AI. Toàn bộ khối code giữ kiến trúc Modular Monolith theo nguyên tắc **Harness verifies, Agent investigates, Human decides**, đồng thời bảo toàn nguyên vẹn V1 baseline và bộ benchmark V1.
 
@@ -8,7 +10,7 @@ Scope S2 quản lý ba khối chính:
 
 1. Lớp **Controlled Agent Harness** (`apps/backend/app/harness/`) và cấu hình runtime (`configs/`): thực thi ma trận quyền công cụ theo principal (`agent` và `human`), giới hạn ngân sách, circuit breaker, phát hiện prompt injection trên dữ liệu untrusted, chặn dùng `experience_memory` làm bằng chứng giao dịch, ghi audit đã redact và điều phối kiểm chứng bắt buộc độc lập với LLM.
 2. Lớp **Human Control và Approval** (`apps/backend/app/core/`, `apps/backend/app/services/review.py`, `apps/backend/app/api/v1/endpoints/web.py`, mở rộng `apps/backend/app/repositories/store.py`): phân quyền RBAC 4 vai trò (`ap`, `finance_manager`, `cfo`, `controller`), hạn mức duyệt quy đổi USD, duyệt 2 cấp maker-checker, chế độ xác thực `demo` và `strict`, ràng buộc phê duyệt với `context_hash`, xác nhận dữ liệu tin cậy nhà cung cấp và ghi nhận phản hồi trên từng finding.
-3. Giao diện **Review UI V2 (NovaCore)** (`apps/frontend/static/`): nâng cấp trực tiếp HTML/CSS/JS thuần chạy qua FastAPI (không thêm bước build Node), gắn thương hiệu và logo `logo.png`, tách riêng ba trạng thái Readiness, Thực thi và Phê duyệt, hỗ trợ xem dạng Lưới thư mục / Danh sách, màn hình chi tiết Split View (Tab 1 và Tab 2), song ngữ VI/EN (mặc định `vi`) và hai chế độ Sáng/Tối (`light`/`dark`, tự nhận `prefers-color-scheme`).
+3. Giao diện **Review UI V2 (TradeGuard AI)** (`apps/frontend/static/`): nâng cấp trực tiếp HTML/CSS/JS thuần chạy qua FastAPI (không thêm bước build Node), gắn thương hiệu và logo `logo.png`, tách riêng ba trạng thái Readiness, Thực thi và Phê duyệt, hỗ trợ xem dạng Lưới thư mục / Danh sách, màn hình chi tiết Split View (Tab 1 và Tab 2), song ngữ VI/EN (mặc định `vi`) và hai chế độ Sáng/Tối (`light`/`dark`, tự nhận `prefers-color-scheme`).
 4. Đóng gói **Docker & PostgreSQL 16** (`infrastructure/docker/Dockerfile`, `infrastructure/docker/docker-compose.yml`, `.env.example`): chạy trọn bộ ứng dụng FastAPI kèm cơ sở dữ liệu PostgreSQL 16 qua một lệnh `docker compose`, có bài kiểm thử cấu hình `tests/unit/test_docker_config.py`.
 
 ### Điểm ghép với các scope khác
@@ -34,7 +36,7 @@ S2 không chạm vào `app/documents/`, `app/domain/`, `app/engines/`, `app/poli
 
 ```mermaid
 flowchart TD
-    UI["Review UI V2 NovaCore (apps/frontend/static)"] -->|HTTP + X-Tenant-Id, X-Role, X-Principal-Type, X-Auth-Token| API["FastAPI Endpoints (web.py)"]
+    UI["Review UI V2 TradeGuard AI (apps/frontend/static)"] -->|HTTP + X-Tenant-Id, X-Role, X-Principal-Type, X-Auth-Token| API["FastAPI Endpoints (web.py)"]
     API --> AUTH["Principal & RBAC (app/core/auth.py)"]
     API --> REDACT["Unified Redaction (app/core/redaction.py)"]
     API --> REV["Human Control (app/services/review.py)"]
@@ -73,7 +75,7 @@ flowchart TD
 | `apps/backend/app/repositories/store.py` | Giữ nguyên 8 bảng V1, bổ sung 4 bảng S2 (`harness_audit`, `approval_steps`, `trusted_confirmations`, `review_feedback`), giữ lock SQLite xuyên suốt `execute` + `fetchone`/`fetchall` để an toàn đa luồng. |
 | `apps/backend/app/services/review.py` | Nâng cấp `submit_review()` và `approval_view()` với RBAC, quy đổi USD (xét giá trị lớn nhất giữa `invoice` và `payment_instruction`, fail-closed khi tiền tệ lạ), duyệt 2 cấp, kiểm tra `context_hash`, bổ sung `confirm_trusted_data()`, `submit_feedback()` và tách 3 trạng thái V2. |
 | `apps/backend/app/api/v1/endpoints/web.py` | Nạp config fail-closed trong `create_app()`, gắn `resolve_principal()`, quét guardrail và chặn `experience_memory` trên `POST /api/runs` và `POST /api/runs/json`, thay redaction cục bộ bằng `app.core.redaction`, bổ sung 4 endpoint V2. |
-| `apps/frontend/static/` | Gồm `index.html`, `styles.css`, `logo.png`, `api.js`, `dashboard.js`, `detail.js`, `app.js`, `i18n.js`. Giao diện NovaCore hỗ trợ logo thương hiệu, chế độ Lưới thư mục / Danh sách, Sáng/Tối tự nhận `prefers-color-scheme`, Split View (Tab 1 & Tab 2), tự ẩn cột lỗi khi hồ sơ sạch, escape toàn bộ dữ liệu bằng `esc()` và không có nút tự gửi email. |
+| `apps/frontend/static/` | Gồm `index.html`, `styles.css`, `logo.png`, `api.js`, `dashboard.js`, `detail.js`, `payment.js`, `app.js`, `i18n.js`. Giao diện TradeGuard AI hỗ trợ logo thương hiệu, chế độ Lưới thư mục / Danh sách, Sáng/Tối tự nhận `prefers-color-scheme`, Split View (Tab 1 & Tab 2), tự ẩn cột lỗi khi hồ sơ sạch, escape toàn bộ dữ liệu bằng `esc()` và không có nút tự gửi email. |
 | `infrastructure/docker/` & `.env.example` | `Dockerfile` và `docker-compose.yml` chạy FastAPI cùng PostgreSQL 16 (`postgres:16-alpine`), hỗ trợ `TG_SEED`, `TG_AUTH_MODE`, `TG_AUTH_TOKENS_JSON`; kiểm chứng bằng `tests/unit/test_docker_config.py`. |
 
 ## 3. Cấu hình runtime
@@ -127,7 +129,7 @@ Toàn bộ API V1 giữ nguyên đường dẫn và hành vi; `/api/transactions
 
 Các header hỗ trợ trên API: `X-Tenant-Id`, `X-Principal-Type` (`human` hoặc `agent`), `X-Role` (`ap`, `finance_manager`, `cfo`, `controller`), `X-Auth-Token` hoặc `Authorization: Bearer <token>`.
 
-### Giao diện Review UI V2 (NovaCore) và đóng gói Docker (commit `eef3a37`)
+### Giao diện Review UI V2 (TradeGuard AI) và đóng gói Docker (commit `eef3a37`)
 
 Bản hoàn thiện trên nhánh `feature/s2-harness-human-control` bổ sung các thành phần UI và đóng gói sau:
 
@@ -139,7 +141,7 @@ Bản hoàn thiện trên nhánh `feature/s2-harness-human-control` bổ sung c�
 
 Từ thư mục gốc repo `C:\Users\Hiep\projects\Tradeguard-AI-Agent` (PowerShell):
 
-1. Khởi chạy trọn bộ bằng Docker Compose (PostgreSQL 16 + FastAPI + NovaCore UI tại `http://localhost:8000`):
+1. Khởi chạy trọn bộ bằng Docker Compose (PostgreSQL 16 + FastAPI + TradeGuard AI UI tại `http://localhost:8000`):
 
 ```powershell
 Copy-Item .env.example .env
@@ -147,7 +149,7 @@ Copy-Item .env.example .env
 docker compose -f infrastructure/docker/docker-compose.yml --env-file .env up --build -d
 ```
 
-2. Khởi chạy web server cục bộ kèm dữ liệu demo (giao diện NovaCore tại `http://127.0.0.1:8000`):
+2. Khởi chạy web server cục bộ kèm dữ liệu demo (giao diện TradeGuard AI tại `http://127.0.0.1:8000`):
 
 ```powershell
 cd apps/backend
@@ -203,3 +205,20 @@ Các hạng mục cần làm tiếp ở giai đoạn tích hợp và trước kh
 2. Bật `TG_AUTH_MODE=strict` trong môi trường triển khai và nâng cấp cơ chế xác thực sang đăng nhập tài khoản doanh nghiệp (JWT/SSO/IdP) thay cho bảng token tĩnh trong biến môi trường.
 3. Chạy lại `tests/smoke/test_postgres.py` trên PostgreSQL thật trong CI và cài `tesseract` + `playwright` trên runner để phủ đủ các bài kiểm tra V1 đang bị skip/fail do môi trường.
 4. Bổ sung mã hóa cấp cột cho dữ liệu nhạy cảm lưu tại DB khi chuyển sang hạ tầng pilot.
+## Hành trình Payment Request V2
+
+Mở `#/payment` để tạo yêu cầu và tải bộ PDF. Upload đầu tiên giữ `NOT_ASSESSED` cho đến khi
+người dùng bấm kiểm tra. `POST /api/runs/{run_id}/evaluate` chạy S4 trước khi điều tra. Agent
+không được gọi endpoint này. Khi bổ sung chứng từ trên giao diện, tải lại bộ đầy đủ cho cùng
+Payment Request. Giao diện gọi evaluate V1.75 cho run trả về. Người dùng có thể chọn V2 sau đó.
+
+`GET /api/runs/{run_id}/ledger` cung cấp sáu nghĩa vụ, kết quả rule, tham chiếu chứng từ, snapshot,
+trạng thái review, trace và lý do dừng. Khi kết quả live thay đổi, kiểm tra lại trước khi duyệt.
+Liên kết chứng từ mở trang review hiện có. Chỉ người có quyền phê duyệt mới được ghi quyết định.
+
+Controller cung cấp lý do và tham chiếu khi cấp miễn trừ. Thu hồi qua
+`POST /api/runs/{run_id}/waivers/{seq}/revoke` với `reviewer` và `reason` trên hồ sơ đang mở.
+Server ghi lịch sử thu hồi, vô hiệu bước duyệt cũ và chấm lại. Với V2, endpoint
+`confirm-trusted-data` nhận `fact_id`, `key` do ledger cấp, `reviewer` và `reason`.
+Chứng cứ xác nhận chỉ có hiệu lực trong phiên bản hồ sơ này. S4 vẫn đối chiếu chứng từ gốc.
+Thay đổi dữ liệu tài chính cần chứng từ sửa hoặc hợp đồng dữ liệu được S1 hỗ trợ.

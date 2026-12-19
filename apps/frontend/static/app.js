@@ -1,4 +1,4 @@
-/* NovaCore UI V2 — App bootstrap, topbar controls, and hash router. */
+/* TradeGuard AI UI V2 — App bootstrap, topbar controls, and hash router. */
 (() => {
   "use strict";
 
@@ -89,6 +89,10 @@
 
   function route() {
     if (!$app) return;
+    if (location.hash.startsWith("#/payment")) {
+      window.renderPayment($app, location.hash.split("/")[2]);
+      return;
+    }
     const m = location.hash.match(/^#\/run\/([^/?#]+)/);
     if (m) {
       let runId = m[1];

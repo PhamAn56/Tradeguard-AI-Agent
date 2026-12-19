@@ -1,4 +1,4 @@
-/* NovaCore UI V2 — Dashboard view (#/). */
+/* TradeGuard AI UI V2 — Dashboard view (#/). */
 (() => {
   "use strict";
 
