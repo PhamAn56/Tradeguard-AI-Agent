@@ -35,6 +35,25 @@ def open_findings(state: dict) -> list[dict]:
     return [f for f in d.get("findings", []) if f["outcome"] != "pass" and f["severity"] != "info"]
 
 
+def _v2_approval_blocker(state: dict) -> tuple[str, str] | None:
+    """Fail-closed guard (P0-A): V1 ready_for_approval cannot approve an unassessed or stale V2 Payment Request."""
+    payload = state.get("payload")
+    if not isinstance(payload, dict):
+        return None
+    sc = payload.get("_server_context")
+    has_pr = "_payment_request" in payload
+    if isinstance(sc, dict):
+        if sc.get("stale") is True:
+            reasons = ", ".join(sc.get("stale_reasons") or ["context_changed"])
+            return (f"stale_context: trusted context changed ({reasons}); re-verify before approval", "stale_context")
+        if sc.get("v2_readiness_status") == "NOT_ASSESSED":
+            pending = ", ".join(sc.get("pending_v2_obligations") or ["OBL-PR", "OBL-AMT"])
+            return (f"not_assessed: V2 mandatory obligations pending ({pending}); cannot approve via V1 path", "not_assessed")
+    elif has_pr:
+        return ("not_assessed: V2 Payment Request obligations are not yet assessed by Policy Gate", "not_assessed")
+    return None
+
+
 def submit_review(store: RunStore, run_id: str, tenant_id: str, action: str, reviewer: str,
                   note: str | None = None, acknowledged: list[str] | None = None) -> dict[str, Any]:
     state = store.load(run_id, tenant_id)
@@ -54,6 +73,9 @@ def submit_review(store: RunStore, run_id: str, tenant_id: str, action: str, rev
 
     decision = state["decision"]["status"]
     if action == "approve":
+        v2_block = _v2_approval_blocker(state)
+        if v2_block is not None:
+            raise ReviewError(v2_block[0], v2_block[1])
         if decision == "blocked":
             raise ReviewError("blocked: resolve critical findings and upload a revision first", "blocked")
         missing = [k for k in (finding_key(f) for f in open_findings(state)) if k not in acknowledged]
@@ -80,9 +102,11 @@ def approval_view(store: RunStore, state: dict) -> dict[str, Any]:
     last = reviews[-1] if reviews else None
     open_ = state["status"] in ("awaiting_review", "fix_requested")
     decision = (state.get("decision") or {}).get("status")
+    v2_block = _v2_approval_blocker(state)
     return {
         "can_review": open_,
-        "can_approve": open_ and decision != "blocked",
+        "can_approve": open_ and decision != "blocked" and v2_block is None,
+        "v2_block_reason": v2_block[0] if v2_block else None,
         "requires_ack": [finding_key(f) for f in open_findings(state)],
         "reviews": reviews,
         "last": last,

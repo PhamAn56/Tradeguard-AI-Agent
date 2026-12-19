@@ -167,3 +167,62 @@ def test_bec_account_in_untrusted_pi_blocked_by_server_master(client):
     resp = client.post("/api/runs/json", json=payload)
     assert resp.status_code == 200, resp.text
     assert resp.json()["decision"] == "blocked"
+
+
+def test_p0a_v1_ready_cannot_approve_v2_not_assessed_or_stale_payment_request(tmp_path):
+    """P0-A regression: V1 ready_for_approval cannot bypass V2 NOT_ASSESSED or stale context via review endpoint."""
+    from app.repositories.store import RunStore
+    from app.services.review import ReviewError, approval_view, submit_review
+
+    store = RunStore(str(tmp_path / "p0a.sqlite"))
+    try:
+        base_state = {
+            "run_id": "run-v2-unassessed",
+            "tenant_id": "t-harbourline",
+            "transaction_id": "TX-V2-001",
+            "run_key": "rk-v2-001",
+            "context_hash": "hash-ctx-1",
+            "created_at": "2026-12-19T00:00:00Z",
+            "status": "awaiting_review",
+            "payload": {
+                "_payment_request": {"id": "pr-1", "amount": "5000.00", "currency": "USD"},
+                "_server_context": {
+                    "v2_readiness_status": "NOT_ASSESSED",
+                    "pending_v2_obligations": ["OBL-PR", "OBL-AMT"],
+                    "stale": False,
+                },
+            },
+            "decision": {
+                "status": "ready_for_approval",
+                "findings": [{"rule_id": "DOC-001", "outcome": "pass", "severity": "info", "message": "ok"}],
+            },
+        }
+        store.save(base_state)
+        view = approval_view(store, base_state)
+        assert view["can_approve"] is False
+        assert "not_assessed" in (view["v2_block_reason"] or "")
+
+        with pytest.raises(ReviewError) as exc:
+            submit_review(store, "run-v2-unassessed", "t-harbourline", "approve", "cfo@harbourline.hk", note="ok")
+        assert exc.value.code == "not_assessed"
+
+        # Stale context must also block approval even if v2_readiness_status were READY
+        stale_state = {
+            **base_state,
+            "run_id": "run-v2-stale",
+            "run_key": "rk-v2-stale",
+            "payload": {
+                "_server_context": {
+                    "v2_readiness_status": "READY",
+                    "stale": True,
+                    "stale_reasons": ["master_changed"],
+                }
+            },
+        }
+        store.save(stale_state)
+        assert approval_view(store, stale_state)["can_approve"] is False
+        with pytest.raises(ReviewError) as exc2:
+            submit_review(store, "run-v2-stale", "t-harbourline", "approve", "cfo@harbourline.hk", note="ok")
+        assert exc2.value.code == "stale_context"
+    finally:
+        store._db.close()
