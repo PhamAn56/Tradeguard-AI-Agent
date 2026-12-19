@@ -25,6 +25,7 @@ from typing import Any, NoReturn, Optional
 
 from app.core.auth import Principal
 from app.core.config import ApprovalPolicyConfig, load_approval_policy
+from app.policies.readiness import effective_decision_status, readiness_of  # noqa: F401 (re-exported: BUG-07 guard)
 from app.repositories.store import RunStore
 
 ACTIONS = {"approve": "approved", "reject": "rejected", "request_fix": "fix_requested"}
@@ -38,19 +39,6 @@ class ReviewError(ValueError):
     def __init__(self, message: str, code: str = "review_refused"):
         super().__init__(message)
         self.code = code
-
-
-def effective_decision_status(state: dict) -> str:
-    """Decision status the review path trusts (BUG-07 guard).
-
-    A decision without findings means nothing was verified, whatever status is stored: a run saved
-    before the BUG-07 fix, or one returned from the idempotency cache, can still say READY with an
-    empty findings list. Only ``blocked`` stays as stored (it is the safe direction)."""
-    d = state.get("decision") or {}
-    status = d.get("status") or "not_assessed"
-    if not d.get("findings") and status != "blocked":
-        return "not_assessed"
-    return status
 
 
 class ReviewForbiddenError(PermissionError):
@@ -112,19 +100,11 @@ def _v2_approval_blocker(state: dict) -> tuple[str, str] | None:
 
 
 def compute_readiness_status(state: dict) -> str:
-    """Return canonical Readiness status: NOT_ASSESSED | NEEDS_REVIEW | BLOCKED | READY."""
-    decision = state.get("decision")
-    if not isinstance(decision, dict):
-        return "NOT_ASSESSED"
-    # BUG-07 guard (S4): a decision without findings verified nothing, whatever status was stored.
-    raw = effective_decision_status(state).strip().lower()
-    if raw in ("ready_for_approval", "ready"):
-        return "READY"
-    if raw == "needs_review":
-        return "NEEDS_REVIEW"
-    if raw == "blocked":
-        return "BLOCKED"
-    return "NOT_ASSESSED"
+    """Return canonical Readiness status: NOT_ASSESSED | NEEDS_REVIEW | BLOCKED | READY.
+
+    One source for Agent, API and Review (S4 ``policies.readiness``): V1 runs read the stored decision through
+    the BUG-07 guard; V2 Payment Request runs count only a stored Policy Gate result bound to this snapshot."""
+    return readiness_of(state).status
 
 
 def compute_statuses(state: dict, *, snapshot_changed: bool = False) -> dict[str, str]:

@@ -11,6 +11,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from app.policies.readiness import obligations_of, readiness_of, stored_gate
+
 # Rule -> obligation (BRD 6 OBL). Interim mapping; S4-01 owns the final RULE_TO_OBL.
 RULE_TO_OBL = {
     "DOC-001": "OBL-BASE", "DOC-002": "OBL-BASE", "SHP-010": "OBL-BASE",
@@ -48,16 +50,15 @@ def _pending_v2_obligations(state: dict) -> list[str]:
 
 
 def gate_of(state: dict) -> str:
-    d = state.get("decision") or {}
-    if not d or not d.get("findings"):
-        return "NOT_ASSESSED"  # BUG-07 family: no findings can never be READY
-    gate = V1_TO_GATE.get(d.get("status"), "NOT_ASSESSED")
-    if gate == "READY" and _pending_v2_obligations(state):
-        return "NOT_ASSESSED"  # V1 ready_for_approval cannot bypass unassessed V2 Payment Request obligations
-    return gate
+    """The run's readiness; one source shared with the API and Human Review (``policies.readiness``)."""
+    return readiness_of(state).status
 
 
 def obligations_view(state: dict) -> dict[str, Any]:
+    if stored_gate(state) is not None:  # the S4 ledger is the truth once the Gate has run
+        view = obligations_of(state)
+        if view is not None:
+            return view
     d = state.get("decision") or {}
     obl: dict[str, dict] = {o: {"status": "PASSED", "open": []} for o in OBLIGATIONS}
     if not d.get("findings"):
@@ -82,4 +83,4 @@ def obligations_view(state: dict) -> dict[str, Any]:
 
 def open_obligations(state: dict) -> list[str]:
     v = obligations_view(state)["obligations"]
-    return [k for k, o in v.items() if o["status"] != "PASSED"]
+    return [k for k, o in v.items() if o["status"] not in ("PASSED", "WAIVED", "NOT_APPLICABLE")]
