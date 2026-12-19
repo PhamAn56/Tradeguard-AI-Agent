@@ -17,6 +17,9 @@ class StubStore:
     def reviews(self, run_id):
         return []
 
+    def invalidate_approval_steps(self, run_id, tenant_id, *, except_context_hash=None):
+        return 0  # the S2 review flow asks the store to drop approval steps of an older snapshot
+
 
 def test_cannot_approve_not_assessed():
     with pytest.raises(ReviewError) as e:

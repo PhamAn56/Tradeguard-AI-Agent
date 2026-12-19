@@ -16,6 +16,8 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 from typing import Any, Iterator, Optional
 
+from app.core.redaction import redact_obj, redact_text
+
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS runs (
     run_id TEXT PRIMARY KEY,
@@ -61,6 +63,77 @@ CREATE TABLE IF NOT EXISTS tasks (
 CREATE TABLE IF NOT EXISTS checklist (
     run_id TEXT NOT NULL, idx INTEGER NOT NULL, done INTEGER NOT NULL, by_who TEXT, at TEXT NOT NULL,
     PRIMARY KEY (run_id, idx)
+);
+CREATE TABLE IF NOT EXISTS harness_audit (
+    run_id TEXT NOT NULL,
+    seq INTEGER NOT NULL,
+    session_id TEXT,
+    principal_type TEXT NOT NULL,
+    role TEXT,
+    actor_id TEXT,
+    event_type TEXT NOT NULL,
+    tool_name TEXT,
+    allowed INTEGER NOT NULL,
+    reason_code TEXT,
+    duration_ms INTEGER NOT NULL,
+    detail_json TEXT NOT NULL,
+    at TEXT NOT NULL,
+    PRIMARY KEY (run_id, seq)
+);
+CREATE TABLE IF NOT EXISTS approval_steps (
+    run_id TEXT NOT NULL,
+    step_no INTEGER NOT NULL,
+    actor_id TEXT NOT NULL,
+    role TEXT NOT NULL,
+    reviewer TEXT NOT NULL,
+    decision TEXT NOT NULL,
+    context_hash TEXT NOT NULL,
+    note TEXT,
+    status TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (run_id, step_no, context_hash)
+);
+CREATE TABLE IF NOT EXISTS trusted_confirmations (
+    run_id TEXT NOT NULL,
+    seq INTEGER NOT NULL,
+    actor_id TEXT NOT NULL,
+    role TEXT NOT NULL,
+    reviewer TEXT,
+    supplier_id TEXT,
+    field_name TEXT NOT NULL,
+    reason TEXT NOT NULL,
+    evidence_ref TEXT,
+    evidence_json TEXT NOT NULL,
+    context_hash TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (run_id, seq)
+);
+CREATE TABLE IF NOT EXISTS review_feedback (
+    run_id TEXT NOT NULL,
+    seq INTEGER NOT NULL,
+    finding_id TEXT NOT NULL,
+    verdict TEXT NOT NULL,
+    note TEXT,
+    actor_id TEXT NOT NULL,
+    role TEXT NOT NULL,
+    reviewer TEXT,
+    context_hash TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (run_id, seq)
+);
+CREATE TABLE IF NOT EXISTS waivers (
+    run_id TEXT NOT NULL,
+    seq INTEGER NOT NULL,
+    finding_key TEXT NOT NULL,
+    rule_id TEXT NOT NULL,
+    actor_id TEXT NOT NULL,
+    role TEXT NOT NULL,
+    reason TEXT NOT NULL,
+    evidence_ref TEXT NOT NULL,
+    context_hash TEXT NOT NULL,
+    expires_at TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (run_id, seq)
 );
 CREATE TABLE IF NOT EXISTS payment_requests (
     pr_id TEXT PRIMARY KEY,
@@ -195,11 +268,13 @@ class RunStore:
             return self._db.execute(self._q(sql), tuple(args))
 
     def _one(self, sql: str, args: tuple | list = ()) -> Optional[dict]:
-        r = self._x(sql, args).fetchone()
-        return dict(r) if r is not None else None
+        with self._lock:
+            r = self._x(sql, args).fetchone()
+            return dict(r) if r is not None else None
 
     def _all(self, sql: str, args: tuple | list = ()) -> list[dict]:
-        return [dict(r) for r in self._x(sql, args).fetchall()]
+        with self._lock:
+            return [dict(r) for r in self._x(sql, args).fetchall()]
 
     @contextmanager
     def _tx(self) -> Iterator[None]:
@@ -343,6 +418,358 @@ class RunStore:
     def checklist_state(self, run_id: str) -> dict[int, dict[str, Any]]:
         return {r["idx"]: {"done": bool(r["done"]), "by": r["by_who"], "at": r["at"]}
                 for r in self._all("SELECT * FROM checklist WHERE run_id=?", (run_id,))}
+
+    # ------------------------------------------------- S2 tenant ownership
+    def _require_run_tenant(self, run_id: str, tenant_id: str) -> None:
+        if not isinstance(tenant_id, str) or not tenant_id.strip():
+            raise ValueError("tenant_id must be a non-empty string")
+        if self.load(run_id, tenant_id) is None:
+            raise PermissionError(f"Run {run_id!r} not accessible for tenant {tenant_id!r}")
+
+    # -------------------------------------------------------- harness_audit
+    def add_harness_audit(
+        self,
+        run_id: str,
+        event: dict[str, Any],
+        *,
+        tenant_id: str,
+    ) -> dict[str, Any]:
+        self._require_run_tenant(run_id, tenant_id)
+        safe_event = redact_obj(dict(event))
+        detail = safe_event.get("detail")
+        if detail is None:
+            detail = {}
+        session_id = safe_event.get("session_id")
+        principal_type = str(safe_event.get("principal_type") or "agent")
+        role = safe_event.get("role")
+        actor_id = safe_event.get("actor_id")
+        event_type = str(safe_event.get("event_type") or "event")
+        tool_name = safe_event.get("tool_name")
+        allowed = bool(safe_event.get("allowed", True))
+        reason_code = safe_event.get("reason_code")
+        duration_ms = int(safe_event.get("duration_ms") or 0)
+        at = str(safe_event.get("at") or now())
+
+        with self._tx():
+            seq = self._next_seq("harness_audit", run_id)
+            self._x(
+                "INSERT INTO harness_audit VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                (
+                    run_id,
+                    seq,
+                    session_id,
+                    principal_type,
+                    role,
+                    actor_id,
+                    event_type,
+                    tool_name,
+                    int(allowed),
+                    reason_code,
+                    duration_ms,
+                    json.dumps(detail, default=str),
+                    at,
+                ),
+            )
+        return {
+            "run_id": run_id,
+            "seq": seq,
+            "session_id": session_id,
+            "principal_type": principal_type,
+            "role": role,
+            "actor_id": actor_id,
+            "event_type": event_type,
+            "tool_name": tool_name,
+            "allowed": allowed,
+            "reason_code": reason_code,
+            "duration_ms": duration_ms,
+            "detail": detail,
+            "at": at,
+        }
+
+    def list_harness_audit(
+        self,
+        run_id: str,
+        tenant_id: str,
+    ) -> list[dict[str, Any]]:
+        self._require_run_tenant(run_id, tenant_id)
+        rows = self._all("SELECT * FROM harness_audit WHERE run_id=? ORDER BY seq", (run_id,))
+        for r in rows:
+            r["allowed"] = bool(r["allowed"])
+            r["detail"] = json.loads(r.pop("detail_json") or "{}")
+        return rows
+
+    # ------------------------------------------------------- approval_steps
+    def add_approval_step(
+        self,
+        run_id: str,
+        *,
+        tenant_id: str,
+        step_no: int,
+        actor_id: str,
+        role: str,
+        reviewer: str,
+        context_hash: str,
+        decision: str = "approve",
+        note: Optional[str] = None,
+        status: str = "active",
+    ) -> dict[str, Any]:
+        self._require_run_tenant(run_id, tenant_id)
+        if step_no < 1:
+            raise ValueError("step_no must be >= 1")
+        if status not in ("active", "invalidated"):
+            raise ValueError(f"Invalid approval step status: {status!r}")
+        safe_note = redact_text(note) if note is not None else None
+        created_at = now()
+        with self._tx():
+            existing = self._one(
+                "SELECT status FROM approval_steps WHERE run_id=? AND step_no=? AND context_hash=?",
+                (run_id, int(step_no), context_hash),
+            )
+            if existing is not None:
+                if existing["status"] == "invalidated":
+                    self._x(
+                        """UPDATE approval_steps
+                           SET actor_id=?, role=?, reviewer=?, decision=?,
+                               note=?, status=?, created_at=?
+                           WHERE run_id=? AND step_no=? AND context_hash=?""",
+                        (
+                            actor_id,
+                            role,
+                            reviewer,
+                            decision,
+                            safe_note,
+                            status,
+                            created_at,
+                            run_id,
+                            int(step_no),
+                            context_hash,
+                        ),
+                    )
+                else:
+                    raise sqlite3.IntegrityError(
+                        f"Active approval step already exists for run={run_id!r}, "
+                        f"step_no={step_no}, context_hash={context_hash!r}"
+                    )
+            else:
+                self._x(
+                    """INSERT INTO approval_steps(
+                           run_id, step_no, actor_id, role, reviewer, decision,
+                           context_hash, note, status, created_at
+                       ) VALUES (?,?,?,?,?,?,?,?,?,?)""",
+                    (
+                        run_id,
+                        int(step_no),
+                        actor_id,
+                        role,
+                        reviewer,
+                        decision,
+                        context_hash,
+                        safe_note,
+                        status,
+                        created_at,
+                    ),
+                )
+        return {
+            "run_id": run_id,
+            "step_no": int(step_no),
+            "actor_id": actor_id,
+            "role": role,
+            "reviewer": reviewer,
+            "decision": decision,
+            "context_hash": context_hash,
+            "note": safe_note,
+            "status": status,
+            "created_at": created_at,
+        }
+
+    def list_approval_steps(
+        self,
+        run_id: str,
+        tenant_id: str,
+        *,
+        active_only: bool = False,
+        context_hash: Optional[str] = None,
+    ) -> list[dict[str, Any]]:
+        self._require_run_tenant(run_id, tenant_id)
+        sql = "SELECT * FROM approval_steps WHERE run_id=?"
+        args: list[Any] = [run_id]
+        if active_only:
+            sql += " AND status='active'"
+        if context_hash is not None:
+            sql += " AND context_hash=?"
+            args.append(context_hash)
+        sql += " ORDER BY step_no, created_at"
+        return self._all(sql, args)
+
+    def invalidate_approval_steps(
+        self,
+        run_id: str,
+        tenant_id: str,
+        *,
+        except_context_hash: Optional[str] = None,
+    ) -> int:
+        self._require_run_tenant(run_id, tenant_id)
+        with self._tx():
+            if except_context_hash is not None:
+                cur = self._x(
+                    "UPDATE approval_steps SET status='invalidated' "
+                    "WHERE run_id=? AND status='active' AND context_hash<>?",
+                    (run_id, except_context_hash),
+                )
+            else:
+                cur = self._x(
+                    "UPDATE approval_steps SET status='invalidated' "
+                    "WHERE run_id=? AND status='active'",
+                    (run_id,),
+                )
+            return int(cur.rowcount or 0)
+
+    # ------------------------------------------------ trusted_confirmations
+    def add_trusted_confirmation(
+        self,
+        run_id: str,
+        *,
+        tenant_id: str,
+        actor_id: str,
+        role: str,
+        field_name: str,
+        reason: str,
+        context_hash: str,
+        evidence_ref: Optional[str] = None,
+        evidence: Optional[dict[str, Any]] = None,
+        reviewer: Optional[str] = None,
+        supplier_id: Optional[str] = None,
+    ) -> dict[str, Any]:
+        self._require_run_tenant(run_id, tenant_id)
+        safe_evidence = redact_obj(evidence or {})
+        safe_reason = redact_obj(reason)
+        safe_evidence_ref = redact_obj(evidence_ref) if evidence_ref is not None else None
+        created_at = now()
+        with self._tx():
+            seq = self._next_seq("trusted_confirmations", run_id)
+            self._x(
+                "INSERT INTO trusted_confirmations VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+                (
+                    run_id,
+                    seq,
+                    actor_id,
+                    role,
+                    reviewer,
+                    supplier_id,
+                    field_name,
+                    safe_reason,
+                    safe_evidence_ref,
+                    json.dumps(safe_evidence, default=str),
+                    context_hash,
+                    created_at,
+                ),
+            )
+        return {
+            "run_id": run_id,
+            "seq": seq,
+            "actor_id": actor_id,
+            "role": role,
+            "reviewer": reviewer,
+            "supplier_id": supplier_id,
+            "field_name": field_name,
+            "reason": safe_reason,
+            "evidence_ref": safe_evidence_ref,
+            "evidence": safe_evidence,
+            "context_hash": context_hash,
+            "created_at": created_at,
+        }
+
+    def list_trusted_confirmations(
+        self,
+        run_id: str,
+        tenant_id: str,
+    ) -> list[dict[str, Any]]:
+        self._require_run_tenant(run_id, tenant_id)
+        rows = self._all(
+            "SELECT * FROM trusted_confirmations WHERE run_id=? ORDER BY seq",
+            (run_id,),
+        )
+        for r in rows:
+            r["evidence"] = json.loads(r.pop("evidence_json") or "{}")
+        return rows
+
+    # ------------------------------------------------------ review_feedback
+    def add_review_feedback(
+        self,
+        run_id: str,
+        *,
+        tenant_id: str,
+        finding_id: str,
+        verdict: str,
+        actor_id: str,
+        role: str,
+        context_hash: str,
+        note: Optional[str] = None,
+        reviewer: Optional[str] = None,
+    ) -> dict[str, Any]:
+        self._require_run_tenant(run_id, tenant_id)
+        safe_note = redact_text(note) if note is not None else None
+        created_at = now()
+        with self._tx():
+            seq = self._next_seq("review_feedback", run_id)
+            self._x(
+                "INSERT INTO review_feedback VALUES (?,?,?,?,?,?,?,?,?,?)",
+                (
+                    run_id,
+                    seq,
+                    finding_id,
+                    verdict,
+                    safe_note,
+                    actor_id,
+                    role,
+                    reviewer,
+                    context_hash,
+                    created_at,
+                ),
+            )
+        return {
+            "run_id": run_id,
+            "seq": seq,
+            "finding_id": finding_id,
+            "verdict": verdict,
+            "note": safe_note,
+            "actor_id": actor_id,
+            "role": role,
+            "reviewer": reviewer,
+            "context_hash": context_hash,
+            "created_at": created_at,
+        }
+
+    def list_review_feedback(
+        self,
+        run_id: str,
+        tenant_id: str,
+    ) -> list[dict[str, Any]]:
+        self._require_run_tenant(run_id, tenant_id)
+        return self._all(
+            "SELECT * FROM review_feedback WHERE run_id=? ORDER BY seq",
+            (run_id,),
+        )
+
+    # ------------------------------------------------- S2-04 waivers (separate from approval)
+    def add_waiver(self, run_id: str, *, tenant_id: str, finding_key: str, rule_id: str, actor_id: str,
+                   role: str, reason: str, evidence_ref: str, context_hash: str,
+                   expires_at: str) -> dict[str, Any]:
+        self._require_run_tenant(run_id, tenant_id)
+        rec = {"run_id": run_id, "finding_key": finding_key, "rule_id": rule_id, "actor_id": actor_id,
+               "role": role, "reason": redact_text(reason), "evidence_ref": redact_text(evidence_ref),
+               "context_hash": context_hash, "expires_at": expires_at, "created_at": now()}
+        with self._tx():
+            rec["seq"] = self._next_seq("waivers", run_id)
+            self._x("INSERT INTO waivers(run_id, seq, finding_key, rule_id, actor_id, role, reason, evidence_ref, "
+                    "context_hash, expires_at, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                    tuple(rec[k] for k in ("run_id", "seq", "finding_key", "rule_id", "actor_id", "role", "reason",
+                                           "evidence_ref", "context_hash", "expires_at", "created_at")))
+        return rec
+
+    def list_waivers(self, run_id: str, tenant_id: str) -> list[dict[str, Any]]:
+        self._require_run_tenant(run_id, tenant_id)
+        return self._all("SELECT * FROM waivers WHERE run_id=? ORDER BY seq", (run_id,))
 
     # ------------------------------------------------- payment requests (S1-03 / S4-04 unified)
     def save_payment_request(self, pr: dict[str, Any]) -> None:

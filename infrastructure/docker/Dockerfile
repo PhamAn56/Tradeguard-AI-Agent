@@ -7,6 +7,7 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /repo
+COPY configs ./configs
 COPY apps/backend ./apps/backend
 COPY apps/frontend/static ./apps/frontend/static
 COPY datasets/synthetic ./datasets/synthetic

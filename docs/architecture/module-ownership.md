@@ -22,6 +22,8 @@ This document maps repository directories to the five team scopes and defines cr
 | **Repositories** (`apps/backend/app/repositories/`, `migrations/`) | S1 (An) | S2 (approval/harness state), S4-Rules (obligation ledger & PR lookup) | Single persistence layer (`RunStore`); avoid duplicate DB clients or duplicate PR tables. |
 | **V2 Tool Interfaces** (`apps/backend/app/tools/registry/`) | S3 (Thành) | S2 (Harness permission enforcement), S4-Rules (deterministic engine wrappers), S1 (document/data tools) | Single V2 Tool Registry; `app/agents/tools/registry.py` stays V1-only. |
 | **Runtime Configs** (`configs/`) | S2 (Hiệp) | S3, S4-Rules | Shared runtime config only; never duplicate Skill instructions here. |
+| **Approval Gate & Waiver** (`app/services/review.py::approval_gate`, `grant_waiver`; table `waivers`) | S2 (Hiệp) | S4-Rules (Gate/Ledger), S1 (server context) | The one server-side approval decision for API and UI. When S4 merges it reads the S4 Gate; waivable rules come from the catalog (`WAIVABLE_RULES`). Do not add a second approval check elsewhere. |
+| **Harness dispatch** (`app/harness/dispatch.py::harnessed_dispatch`) | S2 (Hiệp) | S3 (Thành) | Every V2 Agent tool call must go through it (permission, budget, guardrail, audit). S3 wires it in `agents/runtime/service.py`. Limits: `configs/harness.json`. |
 
 ## Preserved V1 Baseline Modules
 
