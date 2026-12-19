@@ -10,7 +10,7 @@ WORKDIR /repo
 COPY apps/backend ./apps/backend
 COPY apps/frontend/static ./apps/frontend/static
 COPY datasets/synthetic ./datasets/synthetic
-RUN pip install --no-cache-dir -e "./apps/backend[web,postgres]"
+RUN pip install --no-cache-dir -e "./apps/backend[web,postgres,agent]"
 
 RUN useradd --create-home --uid 10001 tradeguard && chown -R tradeguard /repo
 USER tradeguard

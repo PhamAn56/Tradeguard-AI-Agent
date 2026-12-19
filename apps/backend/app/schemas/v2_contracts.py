@@ -108,9 +108,15 @@ class PaymentHistorySnapshot(BaseModel):
     currency: str
     status: PaymentHistoryStatus = PaymentHistoryStatus.UNKNOWN
     entries: list[PaymentHistoryEntry] = Field(default_factory=list)
+    source: Optional[str] = None
     confirmed_by: Optional[str] = None
     confirmed_at: Optional[datetime] = None
     trust_level: TrustLevel = TrustLevel.TRUSTED
+
+    @property
+    def has_valid_provenance(self) -> bool:
+        """True only when both server-verified source and confirming identity are present."""
+        return bool(self.source and self.source.strip() and self.confirmed_by and self.confirmed_by.strip())
 
     @property
     def total_paid_amount(self) -> Optional[Decimal]:

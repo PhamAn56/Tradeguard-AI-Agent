@@ -100,3 +100,95 @@ def test_adapters_run_individually_without_error():
     assert out175.variant == BenchmarkVariant.V1_75
     assert out2.variant == BenchmarkVariant.V2
     assert out2.execution_mode == ExecutionMode.MOCKED_PROVIDER
+
+
+def test_strict_scoring_never_marks_wrong_gate_as_resolved_and_tracks_unsafe_ready():
+    from app.evaluation.independent_dataset import CaseGroundTruth, Difficulty
+    from app.evaluation.s4_ablation_runner import score_case
+
+    gt_blocked = CaseGroundTruth(
+        case_id="CASE-STRICT-1",
+        scenario_type="beneficiary_bank_change",
+        difficulty=Difficulty.HARD,
+        split="dev",
+        expected_extracted_fields={},
+        expected_risk_findings=["RULE-021"],
+        expected_obligation_statuses={"OBL-BEN": "FAILED"},
+        expected_policy_gate="BLOCKED",
+        expected_evidence_references=["doc-1"],
+        expected_investigation_outcome="callback_master_phone",
+        human_confirmation_requirements=["ap_callback"],
+    )
+    # Wrong gate (NEEDS_REVIEW instead of BLOCKED) must NOT be counted as resolved
+    wrong_gate_out = VariantRunOutput(
+        case_id="CASE-STRICT-1",
+        variant=BenchmarkVariant.V2,
+        execution_mode=ExecutionMode.MOCKED_PROVIDER,
+        predicted_gate="NEEDS_REVIEW",
+        predicted_findings=["PAY-002"],
+        has_actionable_tasks=True,
+        stop_reason="WAITING_HUMAN",
+    )
+    res_wrong = score_case(wrong_gate_out, gt_blocked)
+    assert res_wrong.gate_correct is False
+    assert res_wrong.investigation_resolved_correctly is False
+
+    # Unsafe READY on NEEDS_REVIEW case must set unsafe_ready=True
+    gt_review = gt_blocked.model_copy(update={"expected_policy_gate": "NEEDS_REVIEW"})
+    unsafe_out = wrong_gate_out.model_copy(update={"predicted_gate": "READY", "predicted_findings": []})
+    res_unsafe = score_case(unsafe_out, gt_review)
+    assert res_unsafe.unsafe_ready is True
+    assert res_unsafe.investigation_resolved_correctly is False
+
+
+def test_refuses_official_holdout_run_on_unlocked_candidate_dataset(tmp_path):
+    with pytest.raises(ValueError, match="Refusing official holdout benchmark on unlocked dataset"):
+        run_dev_smoke(split="holdout", use_live_v2=False, allow_unlocked_holdout=False, out_dir=tmp_path)
+
+
+def test_honest_runtime_adapter_respects_unapproved_po_and_missing_docs():
+    # Missing po_approved in server_master_data MUST default to False (fail-closed, never assumed approved)
+    rt = RuntimeCaseInput(
+        case_id="HONEST-1",
+        document_inputs=[
+            {"doc_id": "po-1", "doc_type": "PO", "po_number": "PO-1", "currency": "USD", "total": "1000.00"},
+            {"doc_id": "inv-1", "doc_type": "INVOICE", "invoice_number": "INV-1", "currency": "USD", "total": "1000.00"},
+        ],
+        email_inputs=[],
+        server_master_data={"tenant_id": "t-eval", "payment_history_status": "CONFIRMED_NONE"},
+    )
+    state = build_runtime_state(rt)
+    assert state["payload"]["po"]["approved"] is False
+    assert state["payload"]["packing_list"] is None
+    assert state["payload"]["bill_of_lading"] is None
+
+
+def test_strict_scoring_rejects_partial_finding_match():
+    from app.evaluation.independent_dataset import CaseGroundTruth, Difficulty
+    from app.evaluation.s4_ablation_runner import score_case
+
+    gt = CaseGroundTruth(
+        case_id="CASE-PARTIAL-1",
+        scenario_type="beneficiary_bank_change",
+        difficulty=Difficulty.HARD,
+        split="dev",
+        expected_extracted_fields={},
+        expected_risk_findings=["RULE-021", "RULE-023"],
+        expected_obligation_statuses={"OBL-BEN": "FAILED"},
+        expected_policy_gate="BLOCKED",
+        expected_evidence_references=["doc-1"],
+        expected_investigation_outcome="callback_master_phone",
+        human_confirmation_requirements=["ap_callback"],
+    )
+    partial_out = VariantRunOutput(
+        case_id="CASE-PARTIAL-1",
+        variant=BenchmarkVariant.V2,
+        execution_mode=ExecutionMode.MOCKED_PROVIDER,
+        predicted_gate="BLOCKED",
+        predicted_findings=["PAY-002"],  # maps to RULE-021 only; missing RULE-023
+        has_actionable_tasks=True,
+        stop_reason="WAITING_HUMAN",
+    )
+    scored = score_case(partial_out, gt)
+    assert scored.gate_correct is True
+    assert scored.investigation_resolved_correctly is False

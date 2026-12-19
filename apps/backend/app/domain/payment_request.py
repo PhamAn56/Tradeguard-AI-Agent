@@ -71,6 +71,15 @@ def _pr_fingerprint(pr: PaymentRequest) -> tuple[str, str, str, str, str, Option
     )
 
 
+def _is_unique_violation(exc: BaseException) -> bool:
+    """Return True for SQLite or PostgreSQL unique/integrity constraint violations."""
+    name = type(exc).__name__
+    msg = str(exc).lower()
+    if name in ("IntegrityError", "UniqueViolation"):
+        return True
+    return "unique constraint" in msg or "duplicate key value violates unique constraint" in msg
+
+
 class PaymentRequestService:
     """Tenant-isolated Payment Request lifecycle & payment history persistence."""
 
@@ -87,52 +96,69 @@ class PaymentRequestService:
         created_by: str,
     ) -> tuple[PaymentRequest, ServerContextMetadata, bool]:
         """Create a PaymentRequest idempotently; returns (pr, meta, deduplicated)."""
-        if req.idempotency_key:
-            existing = self.store.find_payment_request_by_idempotency(tenant_id, req.idempotency_key)
-            if existing is not None:
-                pr = PaymentRequest.model_validate(existing)
-                if _pr_fingerprint(pr) != _request_fingerprint(req):
-                    raise IdempotencyConflictError(
-                        f"idempotency_key '{req.idempotency_key}' was already used with a different payload"
-                    )
-                meta = self.context_builder.inspect_payment_request_context(tenant_id, pr)
-                return pr, meta, True
+        if self.store.idempotency_index_error:
+            raise RuntimeError(self.store.idempotency_index_error)
+        with self.store._lock:
+            if req.idempotency_key:
+                existing = self.store.find_payment_request_by_idempotency(tenant_id, req.idempotency_key)
+                if existing is not None:
+                    pr = PaymentRequest.model_validate(existing)
+                    if _pr_fingerprint(pr) != _request_fingerprint(req):
+                        raise IdempotencyConflictError(
+                            f"idempotency_key '{req.idempotency_key}' was already used with a different payload"
+                        )
+                    meta = self.context_builder.inspect_payment_request_context(tenant_id, pr)
+                    return pr, meta, True
 
-        master = load_master(tenant_id, self.master_dir)
-        sup = next((s for s in master.get("suppliers", []) if s.get("supplier_id") == req.supplier_id), None)
-        beneficiary_ref = None
-        if sup and sup.get("verified_beneficiary"):
-            beneficiary_ref = f"master:{tenant_id}:{req.supplier_id}"
+            master = load_master(tenant_id, self.master_dir)
+            sup = next((s for s in master.get("suppliers", []) if s.get("supplier_id") == req.supplier_id), None)
+            beneficiary_ref = None
+            if sup and sup.get("verified_beneficiary"):
+                beneficiary_ref = f"master:{tenant_id}:{req.supplier_id}"
 
-        history_snap = load_payment_history_snapshot(
-            self.store, tenant_id, req.supplier_id, req.invoice_ref, req.currency
-        )
-        master_hash = compute_master_hash(master, req.supplier_id)
-        policy_hash = compute_policy_hash(master)
-        history_hash = compute_history_hash(history_snap)
+            history_snap = load_payment_history_snapshot(
+                self.store, tenant_id, req.supplier_id, req.invoice_ref, req.currency
+            )
+            master_hash = compute_master_hash(master, req.supplier_id)
+            policy_hash = compute_policy_hash(master)
+            history_hash = compute_history_hash(history_snap)
 
-        now_dt = _utc_now()
-        pr = PaymentRequest(
-            id=f"PR-{uuid.uuid4().hex[:12].upper()}",
-            tenant_id=tenant_id,
-            supplier_id=req.supplier_id,
-            invoice_ref=req.invoice_ref,
-            amount=req.amount,
-            currency=req.currency,
-            due_basis=req.due_basis,
-            beneficiary_ref=beneficiary_ref,
-            created_by=created_by,
-            created_at=now_dt,
-            updated_at=now_dt,
-            transaction_id=req.transaction_id,
-            idempotency_key=req.idempotency_key,
-            master_hash=master_hash,
-            policy_hash=policy_hash,
-            history_hash=history_hash,
-        )
-        self.store.save_payment_request(pr.model_dump(mode="json"))
-        meta = self.context_builder.inspect_payment_request_context(tenant_id, pr)
-        return pr, meta, False
+            now_dt = _utc_now()
+            pr = PaymentRequest(
+                id=f"PR-{uuid.uuid4().hex[:12].upper()}",
+                tenant_id=tenant_id,
+                supplier_id=req.supplier_id,
+                invoice_ref=req.invoice_ref,
+                amount=req.amount,
+                currency=req.currency,
+                due_basis=req.due_basis,
+                beneficiary_ref=beneficiary_ref,
+                created_by=created_by,
+                created_at=now_dt,
+                updated_at=now_dt,
+                transaction_id=req.transaction_id,
+                idempotency_key=req.idempotency_key,
+                master_hash=master_hash,
+                policy_hash=policy_hash,
+                history_hash=history_hash,
+            )
+            try:
+                self.store.save_payment_request(pr.model_dump(mode="json"))
+            except Exception as exc:
+                # Handle cross-connection / cross-process unique index race on (tenant_id, idempotency_key)
+                if req.idempotency_key and _is_unique_violation(exc):
+                    existing = self.store.find_payment_request_by_idempotency(tenant_id, req.idempotency_key)
+                    if existing is not None:
+                        pr_ex = PaymentRequest.model_validate(existing)
+                        if _pr_fingerprint(pr_ex) != _request_fingerprint(req):
+                            raise IdempotencyConflictError(
+                                f"idempotency_key '{req.idempotency_key}' was already used with a different payload"
+                            )
+                        meta = self.context_builder.inspect_payment_request_context(tenant_id, pr_ex)
+                        return pr_ex, meta, True
+                raise
+            meta = self.context_builder.inspect_payment_request_context(tenant_id, pr)
+            return pr, meta, False
 
     def get(self, tenant_id: str, pr_id: str) -> Optional[PaymentRequest]:
         raw = self.store.get_payment_request(tenant_id, pr_id)
@@ -191,6 +217,7 @@ class PaymentRequestService:
         currency: str,
         *,
         confirmed_by: str,
+        source: Optional[str] = None,
     ) -> PaymentHistorySnapshot:
         """Explicitly confirm no prior payment exists (CONFIRMED_NONE, distinct from UNKNOWN)."""
         existing = self.get_payment_history(tenant_id, supplier_id, invoice_ref, currency)
@@ -204,6 +231,7 @@ class PaymentRequestService:
             currency,
             PaymentHistoryStatus.CONFIRMED_NONE.value,
             [],
+            source=source,
             confirmed_by=confirmed_by,
             confirmed_at=at,
         )
@@ -224,6 +252,7 @@ class PaymentRequestService:
             entry.currency,
             PaymentHistoryStatus.RECORDED.value,
             entries,
+            source=entry.source,
             confirmed_by=entry.confirmed_by,
             confirmed_at=entry.confirmed_at.isoformat(timespec="milliseconds"),
         )

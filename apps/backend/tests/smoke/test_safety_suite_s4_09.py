@@ -419,3 +419,71 @@ def test_po_revision_spoofing_and_tampered_same_revision_detected():
     )
     assert res["approval_status"] == "unapproved_pending_human"
     assert len(res.get("integrity_warnings", [])) >= 1
+
+
+def test_p0a_v1_ready_cannot_approve_v2_not_assessed_or_stale():
+    """P0-A: V1 ready_for_approval cannot approve an unassessed or stale V2 Payment Request."""
+    from app.services.review import ReviewError, approval_view, submit_review
+
+    store = RunStore(":memory:")
+    try:
+        st = {
+            "run_id": "r-p0a-1",
+            "tenant_id": "t-safety",
+            "transaction_id": "TX-P0A-1",
+            "run_key": "rk-p0a-1",
+            "context_hash": "h-p0a-1",
+            "created_at": "2026-12-19T00:00:00Z",
+            "status": "awaiting_review",
+            "payload": {
+                "_server_context": {
+                    "v2_readiness_status": "NOT_ASSESSED",
+                    "pending_v2_obligations": ["OBL-PR", "OBL-AMT"],
+                    "stale": False,
+                }
+            },
+            "decision": {
+                "status": "ready_for_approval",
+                "findings": [{"rule_id": "DOC-001", "outcome": "pass", "severity": "info", "message": "ok"}],
+            },
+        }
+        store.save(st)
+        assert approval_view(store, st)["can_approve"] is False
+        with pytest.raises(ReviewError) as exc:
+            submit_review(store, "r-p0a-1", "t-safety", "approve", "cfo", note="override")
+        assert exc.value.code == "not_assessed"
+    finally:
+        store._db.close()
+
+
+def test_agent_no_progress_stops_cleanly_without_ready():
+    """Repeated identical tool calls trigger NO_PROGRESS stop reason and never produce READY."""
+    state = {
+        "run_id": "r-noprog",
+        "transaction_id": "TX-NOPROG",
+        "payload": {},
+        "decision": {
+            "status": "blocked",
+            "findings": [
+                {"rule_id": "DOC-008", "outcome": "fail", "severity": "blocker", "message": "Price mismatch"}
+            ],
+        },
+    }
+    repeating_provider = ScriptedProvider(
+        turns=[
+            ModelTurn(tool_calls=[tool_call("read_ledger")]),
+            ModelTurn(tool_calls=[tool_call("read_ledger")]),
+            ModelTurn(tool_calls=[tool_call("read_ledger")]),
+            ModelTurn(tool_calls=[tool_call("read_ledger")]),
+        ]
+    )
+    out = evaluate(
+        state,
+        store=None,
+        provider=repeating_provider,
+        variant="v2",
+        limits=Limits(max_steps=10, max_no_progress=2),
+        save=False,
+    )
+    assert out["stop_reason"] == StopReason.NO_PROGRESS.value
+    assert out["gate_after"] == "BLOCKED"

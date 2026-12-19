@@ -16,7 +16,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 import make_fixtures  # noqa: E402
 from app.api.v1.endpoints.web import create_app  # noqa: E402
 from app.documents.parsers.synthetic_render import render_pdf  # noqa: E402
-from app.domain.payment_request import PaymentRequestService  # noqa: E402
+from app.domain.payment_request import IdempotencyConflictError, PaymentRequestService  # noqa: E402
 from app.repositories.store import RunStore  # noqa: E402
 from app.schemas.v2_contracts import (  # noqa: E402
     GroundedField,
@@ -338,8 +338,387 @@ def test_stale_context_detects_documents_master_and_policy_changes(tmp_path):
     assert set(meta1.stale_reasons) == {"documents_changed", "master_changed", "policy_changed"}
 
 
+def test_s4_unified_find_payment_requests_normalized_and_migrated(tmp_path):
+    """Unified RunStore.find_payment_requests supports S4 OBL-AMT/RULE-036 normalized invoice lookup."""
+    import sqlite3
+
+    db_path = tmp_path / "legacy_pr.sqlite"
+    # Simulate an existing DB created before invoice_ref_norm existed (non-destructive migration)
+    conn = sqlite3.connect(str(db_path))
+    conn.execute(
+        """CREATE TABLE payment_requests (
+            pr_id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, idempotency_key TEXT,
+            transaction_id TEXT, supplier_id TEXT NOT NULL, invoice_ref TEXT NOT NULL,
+            amount TEXT NOT NULL, currency TEXT NOT NULL, due_basis TEXT NOT NULL,
+            detail_json TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+        )"""
+    )
+    conn.commit()
+    conn.close()
+
+    store = RunStore(str(db_path))
+    try:
+        svc = PaymentRequestService(store)
+        pr1, _, _ = svc.create(
+            "t-harbourline",
+            PaymentRequestCreate(
+                supplier_id="SUP-VN-ANPHU",
+                invoice_ref="INV-2026/0042",
+                amount=Decimal("4500.50"),
+                currency="USD",
+                due_basis="deposit",
+            ),
+            created_by="ap.one",
+        )
+        pr2, _, _ = svc.create(
+            "t-harbourline",
+            PaymentRequestCreate(
+                supplier_id="SUP-VN-ANPHU",
+                invoice_ref="inv 2026-0042",
+                amount=Decimal("5500.00"),
+                currency="USD",
+                due_basis="balance",
+            ),
+            created_by="ap.two",
+        )
+        # Different tenant must be isolated
+        svc.create(
+            "t-other",
+            PaymentRequestCreate(
+                supplier_id="SUP-VN-ANPHU",
+                invoice_ref="INV-2026-0042",
+                amount=Decimal("1000.00"),
+                currency="USD",
+                due_basis="balance",
+            ),
+            created_by="ap.other",
+        )
+
+        found = store.find_payment_requests("t-harbourline", "SUP-VN-ANPHU", "INV20260042")
+        assert [r["id"] for r in found] == [pr1.id, pr2.id]
+        assert Decimal(str(found[0]["amount"])) == Decimal("4500.50")
+    finally:
+        store._db.close()
+
+
+def test_legacy_db_backfills_invoice_ref_norm_and_preserves_missing_history_source(tmp_path):
+    """Pre-populated legacy SQLite DB: backfills invoice_ref_norm (INV-APG/26/11 -> INVAPG2611)
+    and keeps legacy payment_history.source=None (missing provenance, never fabricated)."""
+    import sqlite3
+
+    db_path = tmp_path / "prepopulated_legacy.sqlite"
+    conn = sqlite3.connect(str(db_path))
+    conn.execute(
+        """CREATE TABLE payment_requests (
+            pr_id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, idempotency_key TEXT,
+            transaction_id TEXT, supplier_id TEXT NOT NULL, invoice_ref TEXT NOT NULL,
+            amount TEXT NOT NULL, currency TEXT NOT NULL, due_basis TEXT NOT NULL,
+            detail_json TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+        )"""
+    )
+    conn.execute(
+        """CREATE TABLE payment_history (
+            tenant_id TEXT NOT NULL, supplier_id TEXT NOT NULL, invoice_ref TEXT NOT NULL,
+            currency TEXT NOT NULL, status TEXT NOT NULL, entries_json TEXT NOT NULL,
+            confirmed_by TEXT, confirmed_at TEXT, updated_at TEXT NOT NULL,
+            PRIMARY KEY (tenant_id, supplier_id, invoice_ref, currency)
+        )"""
+    )
+    legacy_pr = {
+        "id": "pr-legacy-1",
+        "tenant_id": "t-harbourline",
+        "idempotency_key": "idem-leg-1",
+        "transaction_id": "TX-LEG-1",
+        "supplier_id": "SUP-VN-ANPHU",
+        "invoice_ref": "INV-APG/26/11",
+        "amount": "12345.675",
+        "currency": "USD",
+        "due_basis": "against_copy_bl",
+        "created_at": "2026-12-01T00:00:00+00:00",
+    }
+    conn.execute(
+        """INSERT INTO payment_requests VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
+        (
+            legacy_pr["id"], legacy_pr["tenant_id"], legacy_pr["idempotency_key"],
+            legacy_pr["transaction_id"], legacy_pr["supplier_id"], legacy_pr["invoice_ref"],
+            legacy_pr["amount"], legacy_pr["currency"], legacy_pr["due_basis"],
+            json.dumps(legacy_pr), legacy_pr["created_at"], legacy_pr["created_at"],
+        ),
+    )
+    conn.execute(
+        """INSERT INTO payment_history VALUES (?,?,?,?,?,?,?,?,?)""",
+        (
+            "t-harbourline", "SUP-VN-ANPHU", "INV-APG/26/11", "USD",
+            "CONFIRMED_NONE", "[]", "controller@harbourline.hk",
+            "2026-12-01T01:00:00+00:00", "2026-12-01T01:00:00+00:00",
+        ),
+    )
+    conn.commit()
+    conn.close()
+
+    store = RunStore(str(db_path))
+    try:
+        # 1. Legacy PR row backfilled & discoverable via normalized key INVAPG2611
+        hits = store.find_payment_requests("t-harbourline", "SUP-VN-ANPHU", "INVAPG2611")
+        assert len(hits) == 1
+        assert hits[0]["id"] == "pr-legacy-1"
+        assert Decimal(str(hits[0]["amount"])) == Decimal("12345.675")
+
+        # 2. Legacy payment_history row keeps source=None -> missing provenance (never fabricated)
+        svc = PaymentRequestService(store)
+        hist = svc.get_payment_history("t-harbourline", "SUP-VN-ANPHU", "INV-APG/26/11", "USD")
+        assert hist.status == PaymentHistoryStatus.CONFIRMED_NONE
+        assert hist.source is None
+        assert hist.has_valid_provenance is False
+    finally:
+        store._db.close()
+
+
+def test_payment_history_source_provenance_and_hash_sensitivity(tmp_path):
+    """Verify UNKNOWN / CONFIRMED_NONE / RECORDED source provenance and history_hash sensitivity."""
+    from app.domain.context_builder import compute_history_hash
+
+    store = RunStore(str(tmp_path / "hist_source.sqlite"))
+    try:
+        svc = PaymentRequestService(store)
+
+        # 1. UNKNOWN: no source, total_paid_amount is None
+        h_unk = svc.get_payment_history("t-harbourline", "SUP-1", "INV-SRC-1", "USD")
+        assert h_unk.status == PaymentHistoryStatus.UNKNOWN
+        assert h_unk.source is None
+        assert h_unk.total_paid_amount is None
+        assert h_unk.has_valid_provenance is False
+
+        # 2. CONFIRMED_NONE with explicit server source & confirmed_by
+        h_none_1 = svc.confirm_no_prior_payments(
+            "t-harbourline", "SUP-1", "INV-SRC-1", "USD",
+            confirmed_by="controller@harbourline.hk",
+            source="erp_ap_ledger_export",
+        )
+        assert h_none_1.status == PaymentHistoryStatus.CONFIRMED_NONE
+        assert h_none_1.source == "erp_ap_ledger_export"
+        assert h_none_1.total_paid_amount == Decimal("0")
+        assert h_none_1.has_valid_provenance is True
+
+        # Changing source provenance must change history_hash (stale detection)
+        h_none_2 = svc.confirm_no_prior_payments(
+            "t-harbourline", "SUP-1", "INV-SRC-1", "USD",
+            confirmed_by="controller@harbourline.hk",
+            source="bank_statement_reconciliation",
+        )
+        assert compute_history_hash(h_none_1) != compute_history_hash(h_none_2)
+
+        # 3. RECORDED preserves entry.source, confirmed_by, and exact Decimal
+        entry = PaymentHistoryEntry(
+            entry_id="PAY-SRC-01",
+            supplier_id="SUP-1",
+            invoice_ref="INV-SRC-1",
+            amount=Decimal("2500.125"),
+            currency="USD",
+            kind="deposit",
+            source="hsbc_statement_csv",
+            confirmed_by="treasury@harbourline.hk",
+            confirmed_at=datetime.now(timezone.utc),
+        )
+        h_rec = svc.record_payment_history_entry("t-harbourline", entry)
+        assert h_rec.status == PaymentHistoryStatus.RECORDED
+        assert h_rec.source == "hsbc_statement_csv"
+        assert h_rec.total_paid_amount == Decimal("2500.125")
+        assert h_rec.has_valid_provenance is True
+    finally:
+        store._db.close()
+
+
+def test_concurrent_idempotent_create_vs_cross_transaction_duplicate(tmp_path):
+    """Idempotent retry returns single PR; distinct requests for same normalized invoice create separate PRs for S4 RULE-036."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    store = RunStore(str(tmp_path / "conc_pr.sqlite"))
+    try:
+        svc = PaymentRequestService(store)
+        req_idem = PaymentRequestCreate(
+            supplier_id="SUP-VN-ANPHU",
+            invoice_ref="INV-APG/26/11",
+            amount=Decimal("5000.00"),
+            currency="USD",
+            due_basis="deposit",
+            transaction_id="TX-A",
+            idempotency_key="idem-conc-1",
+        )
+
+        def _create(_):
+            return svc.create("t-harbourline", req_idem, created_by="ap.bot")[0].id
+
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            ids = list(pool.map(_create, range(4)))
+        assert len(set(ids)) == 1
+
+        # Distinct business payment request for same normalized invoice on another transaction
+        pr_dup, _, dedup = svc.create(
+            "t-harbourline",
+            PaymentRequestCreate(
+                supplier_id="SUP-VN-ANPHU",
+                invoice_ref="INVAPG2611",
+                amount=Decimal("5000.00"),
+                currency="USD",
+                due_basis="deposit",
+                transaction_id="TX-B",
+                idempotency_key="idem-conc-2",
+            ),
+            created_by="ap.bot",
+        )
+        assert dedup is False
+        all_for_inv = store.find_payment_requests("t-harbourline", "SUP-VN-ANPHU", "INV-APG/26/11")
+        assert len(all_for_inv) == 2
+        assert {r["transaction_id"] for r in all_for_inv} == {"TX-A", "TX-B"}
+    finally:
+        store._db.close()
+
+
+def test_legacy_duplicate_idempotency_keys_fail_closed_without_deleting_data(tmp_path):
+    """Legacy duplicate (tenant_id, idempotency_key) rows must NOT be silently ignored or deleted;
+    RunStore sets idempotency_index_error and fails closed on new Payment Request creation."""
+    import sqlite3
+
+    db_path = tmp_path / "dup_legacy.sqlite"
+    conn = sqlite3.connect(str(db_path))
+    conn.execute(
+        """CREATE TABLE payment_requests (
+            pr_id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, idempotency_key TEXT,
+            transaction_id TEXT, supplier_id TEXT NOT NULL, invoice_ref TEXT NOT NULL,
+            amount TEXT NOT NULL, currency TEXT NOT NULL, due_basis TEXT NOT NULL,
+            detail_json TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+        )"""
+    )
+    for pr_id in ("pr-dup-1", "pr-dup-2"):
+        row = {
+            "id": pr_id,
+            "tenant_id": "t-harbourline",
+            "idempotency_key": "legacy-dup-key",
+            "transaction_id": "TX-DUP",
+            "supplier_id": "SUP-1",
+            "invoice_ref": "INV-DUP-1",
+            "amount": "100.00",
+            "currency": "USD",
+            "due_basis": "deposit",
+            "created_at": "2026-12-01T00:00:00+00:00",
+        }
+        conn.execute(
+            "INSERT INTO payment_requests VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+            (
+                row["id"], row["tenant_id"], row["idempotency_key"], row["transaction_id"],
+                row["supplier_id"], row["invoice_ref"], row["amount"], row["currency"],
+                row["due_basis"], json.dumps(row), row["created_at"], row["created_at"],
+            ),
+        )
+    conn.commit()
+    conn.close()
+
+    store = RunStore(str(db_path))
+    try:
+        assert store.idempotency_index_error is not None
+        assert "legacy-dup-key" in store.idempotency_index_error
+        assert "ux_pr_tenant_idem" in store.idempotency_index_error
+
+        # Legacy data must NOT be deleted automatically
+        cnt = store._one("SELECT COUNT(*) AS c FROM payment_requests")["c"]
+        assert cnt == 2
+
+        # New Payment Request writes must fail closed
+        svc = PaymentRequestService(store)
+        with pytest.raises(RuntimeError, match="ux_pr_tenant_idem"):
+            svc.create(
+                "t-harbourline",
+                PaymentRequestCreate(
+                    supplier_id="SUP-1",
+                    invoice_ref="INV-NEW-1",
+                    amount=Decimal("200.00"),
+                    currency="USD",
+                    due_basis="deposit",
+                    idempotency_key="new-key",
+                ),
+                created_by="ap.test",
+            )
+    finally:
+        store._db.close()
+
+
+def test_concurrent_idempotency_two_independent_connections_sqlite(tmp_path):
+    """Two independent RunStore connections racing on the same key must rely on DB unique index."""
+    import threading
+    from concurrent.futures import ThreadPoolExecutor
+
+    db_path = tmp_path / "two_conn_idem.sqlite"
+    store1 = RunStore(str(db_path))
+    store2 = RunStore(str(db_path))
+    try:
+        assert store1.idempotency_index_error is None
+        assert store2.idempotency_index_error is None
+        svc1 = PaymentRequestService(store1)
+        svc2 = PaymentRequestService(store2)
+
+        # 1. Same key + same payload across 2 independent connections -> single PR
+        req_same = PaymentRequestCreate(
+            supplier_id="SUP-VN-ANPHU",
+            invoice_ref="INV-APG/26/11",
+            amount=Decimal("3200.50"),
+            currency="USD",
+            due_basis="deposit",
+            transaction_id="TX-RACE-1",
+            idempotency_key="idem-2conn-same",
+        )
+        barrier = threading.Barrier(2)
+
+        def _run_same(svc: PaymentRequestService) -> str:
+            barrier.wait()
+            pr, _, _ = svc.create("t-harbourline", req_same, created_by="ap.race")
+            return pr.id
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            ids = list(pool.map(_run_same, (svc1, svc2)))
+        assert len(set(ids)) == 1
+        assert len(store1.find_payment_requests("t-harbourline", "SUP-VN-ANPHU", "INVAPG2611")) == 1
+
+        # 2. Same key + different payload across 2 independent connections -> IdempotencyConflictError
+        req_a = PaymentRequestCreate(
+            supplier_id="SUP-VN-ANPHU",
+            invoice_ref="INV-APG/26/12",
+            amount=Decimal("1000.00"),
+            currency="USD",
+            due_basis="deposit",
+            idempotency_key="idem-2conn-conflict",
+        )
+        req_b = PaymentRequestCreate(
+            supplier_id="SUP-VN-ANPHU",
+            invoice_ref="INV-APG/26/12",
+            amount=Decimal("9999.00"),
+            currency="USD",
+            due_basis="deposit",
+            idempotency_key="idem-2conn-conflict",
+        )
+        barrier2 = threading.Barrier(2)
+
+        def _run_conflict(pair):
+            svc, req = pair
+            barrier2.wait()
+            try:
+                pr, _, _ = svc.create("t-harbourline", req, created_by="ap.race")
+                return ("ok", pr.id)
+            except IdempotencyConflictError:
+                return ("conflict", None)
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            outcomes = list(pool.map(_run_conflict, ((svc1, req_a), (svc2, req_b))))
+        kinds = sorted(k for k, _ in outcomes)
+        assert kinds == ["conflict", "ok"]
+        assert len(store1.find_payment_requests("t-harbourline", "SUP-VN-ANPHU", "INVAPG2612")) == 1
+    finally:
+        store1._db.close()
+        store2._db.close()
+
+
 # --------------------------------------------------------------------------- #
-# PostgreSQL integration test (aligned with backend-ci.yml TG_PG_URL)
+# PostgreSQL integration tests (aligned with backend-ci.yml TG_PG_URL)
 # --------------------------------------------------------------------------- #
 def test_payment_request_postgres_persistence():
     pg_base = os.environ.get("TG_PG_URL") or os.environ.get("TG_TEST_POSTGRES_URL")
@@ -370,6 +749,150 @@ def test_payment_request_postgres_persistence():
         assert loaded is not None and loaded.amount == Decimal("2500.123456")
         h = svc.confirm_no_prior_payments("t-harbourline", "SUP-VN-ANPHU", "INV-PG-01", "USD", confirmed_by="ci.pg")
         assert h.status == PaymentHistoryStatus.CONFIRMED_NONE
+    finally:
+        with psycopg.connect(pg_base, autocommit=True) as conn:
+            conn.execute(f"DROP DATABASE IF EXISTS {db_name} WITH (FORCE)")
+
+
+def test_payment_request_postgres_migration_and_concurrent_idempotency():
+    pg_base = os.environ.get("TG_PG_URL") or os.environ.get("TG_TEST_POSTGRES_URL")
+    if not pg_base:
+        pytest.skip("set TG_PG_URL to run PostgreSQL tests")
+    import threading
+    from concurrent.futures import ThreadPoolExecutor
+    import psycopg
+
+    db_name = "tg_s1_mig_" + uuid.uuid4().hex[:8]
+    with psycopg.connect(pg_base, autocommit=True) as conn:
+        conn.execute(f"CREATE DATABASE {db_name}")
+    pg_url = f"{pg_base.rsplit('/', 1)[0]}/{db_name}"
+    try:
+        # 1. Seed pre-migration PostgreSQL tables (no invoice_ref_norm, no payment_history.source)
+        with psycopg.connect(pg_url, autocommit=True) as conn:
+            conn.execute(
+                """CREATE TABLE payment_requests (
+                    pr_id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, idempotency_key TEXT,
+                    transaction_id TEXT, supplier_id TEXT NOT NULL, invoice_ref TEXT NOT NULL,
+                    amount TEXT NOT NULL, currency TEXT NOT NULL, due_basis TEXT NOT NULL,
+                    detail_json TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+                )"""
+            )
+            conn.execute(
+                """CREATE TABLE payment_history (
+                    tenant_id TEXT NOT NULL, supplier_id TEXT NOT NULL, invoice_ref TEXT NOT NULL,
+                    currency TEXT NOT NULL, status TEXT NOT NULL, entries_json TEXT NOT NULL,
+                    confirmed_by TEXT, confirmed_at TEXT, updated_at TEXT NOT NULL,
+                    PRIMARY KEY (tenant_id, supplier_id, invoice_ref, currency)
+                )"""
+            )
+            legacy_pr = {
+                "id": "pr-pg-legacy-1",
+                "tenant_id": "t-harbourline",
+                "idempotency_key": "pg-leg-idem-1",
+                "transaction_id": "TX-PG-LEG-1",
+                "supplier_id": "SUP-VN-ANPHU",
+                "invoice_ref": "INV-APG/26/11",
+                "amount": "12345.675",
+                "currency": "USD",
+                "due_basis": "against_copy_bl",
+                "created_at": "2026-12-01T00:00:00+00:00",
+            }
+            conn.execute(
+                "INSERT INTO payment_requests VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
+                (
+                    legacy_pr["id"], legacy_pr["tenant_id"], legacy_pr["idempotency_key"],
+                    legacy_pr["transaction_id"], legacy_pr["supplier_id"], legacy_pr["invoice_ref"],
+                    legacy_pr["amount"], legacy_pr["currency"], legacy_pr["due_basis"],
+                    json.dumps(legacy_pr), legacy_pr["created_at"], legacy_pr["created_at"],
+                ),
+            )
+            conn.execute(
+                "INSERT INTO payment_history VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)",
+                (
+                    "t-harbourline", "SUP-VN-ANPHU", "INV-APG/26/11", "USD",
+                    "CONFIRMED_NONE", "[]", "controller@harbourline.hk",
+                    "2026-12-01T01:00:00+00:00", "2026-12-01T01:00:00+00:00",
+                ),
+            )
+
+        # 2. Open two independent RunStore connections (triggers additive migration + backfill + unique index)
+        store1 = RunStore(pg_url)
+        store2 = RunStore(pg_url)
+        try:
+            assert store1.idempotency_index_error is None
+            assert store2.idempotency_index_error is None
+
+            # Verify unique index ux_pr_tenant_idem exists in PostgreSQL
+            idx = store1._one(
+                "SELECT indexname FROM pg_indexes WHERE tablename='payment_requests' AND indexname='ux_pr_tenant_idem'"
+            )
+            assert idx is not None
+
+            # Verify invoice_ref_norm backfill
+            hits = store1.find_payment_requests("t-harbourline", "SUP-VN-ANPHU", "INVAPG2611")
+            assert len(hits) == 1 and hits[0]["id"] == "pr-pg-legacy-1"
+            assert Decimal(str(hits[0]["amount"])) == Decimal("12345.675")
+
+            # Verify legacy payment_history.source stays None (never fabricated)
+            svc1 = PaymentRequestService(store1)
+            svc2 = PaymentRequestService(store2)
+            hist = svc1.get_payment_history("t-harbourline", "SUP-VN-ANPHU", "INV-APG/26/11", "USD")
+            assert hist.status == PaymentHistoryStatus.CONFIRMED_NONE
+            assert hist.source is None
+            assert hist.has_valid_provenance is False
+
+            # 3. Concurrent idempotency across 2 independent PostgreSQL connections (same key, same payload)
+            req_same = PaymentRequestCreate(
+                supplier_id="SUP-VN-ANPHU",
+                invoice_ref="INV-PG-RACE-1",
+                amount=Decimal("4400.25"),
+                currency="USD",
+                due_basis="deposit",
+                idempotency_key="pg-2conn-same",
+            )
+            b1 = threading.Barrier(2)
+
+            def _pg_same(svc: PaymentRequestService) -> str:
+                b1.wait()
+                return svc.create("t-harbourline", req_same, created_by="pg.race")[0].id
+
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                ids = list(pool.map(_pg_same, (svc1, svc2)))
+            assert len(set(ids)) == 1
+
+            # 4. Concurrent idempotency conflict (same key, different payload)
+            req_a = PaymentRequestCreate(
+                supplier_id="SUP-VN-ANPHU",
+                invoice_ref="INV-PG-RACE-2",
+                amount=Decimal("1000.00"),
+                currency="USD",
+                due_basis="deposit",
+                idempotency_key="pg-2conn-conflict",
+            )
+            req_b = PaymentRequestCreate(
+                supplier_id="SUP-VN-ANPHU",
+                invoice_ref="INV-PG-RACE-2",
+                amount=Decimal("9999.00"),
+                currency="USD",
+                due_basis="deposit",
+                idempotency_key="pg-2conn-conflict",
+            )
+            b2 = threading.Barrier(2)
+
+            def _pg_conflict(pair):
+                svc, req = pair
+                b2.wait()
+                try:
+                    return ("ok", svc.create("t-harbourline", req, created_by="pg.race")[0].id)
+                except IdempotencyConflictError:
+                    return ("conflict", None)
+
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                outcomes = list(pool.map(_pg_conflict, ((svc1, req_a), (svc2, req_b))))
+            assert sorted(k for k, _ in outcomes) == ["conflict", "ok"]
+        finally:
+            store1._db.close()
+            store2._db.close()
     finally:
         with psycopg.connect(pg_base, autocommit=True) as conn:
             conn.execute(f"DROP DATABASE IF EXISTS {db_name} WITH (FORCE)")

@@ -106,6 +106,7 @@ def load_payment_history_snapshot(
         currency=curr,
         status=status,
         entries=entries,
+        source=rec.get("source"),
         confirmed_by=rec.get("confirmed_by"),
         confirmed_at=rec.get("confirmed_at"),
     )

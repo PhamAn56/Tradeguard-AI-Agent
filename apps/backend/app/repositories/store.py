@@ -9,6 +9,7 @@ SQL is written once with '?' placeholders and translated for PostgreSQL.
 from __future__ import annotations
 
 import json
+import logging
 import sqlite3
 import threading
 from contextlib import contextmanager
@@ -68,6 +69,7 @@ CREATE TABLE IF NOT EXISTS payment_requests (
     transaction_id TEXT,
     supplier_id TEXT NOT NULL,
     invoice_ref TEXT NOT NULL,
+    invoice_ref_norm TEXT,
     amount TEXT NOT NULL,
     currency TEXT NOT NULL,
     due_basis TEXT NOT NULL,
@@ -84,12 +86,16 @@ CREATE TABLE IF NOT EXISTS payment_history (
     currency TEXT NOT NULL,
     status TEXT NOT NULL,
     entries_json TEXT NOT NULL,
+    source TEXT,
     confirmed_by TEXT,
     confirmed_at TEXT,
     updated_at TEXT NOT NULL,
     PRIMARY KEY (tenant_id, supplier_id, invoice_ref, currency)
 );
 """
+
+
+logger = logging.getLogger(__name__)
 
 
 def now() -> str:
@@ -99,6 +105,7 @@ def now() -> str:
 class RunStore:
     def __init__(self, path: str = ":memory:"):
         self._lock = threading.RLock()
+        self.idempotency_index_error: Optional[str] = None
         self.pg = path.startswith(("postgresql://", "postgres://"))
         if self.pg:
             import psycopg
@@ -113,8 +120,71 @@ class RunStore:
         with self._lock:
             for stmt in [s.strip() for s in schema.split(";") if s.strip()]:
                 self._db.execute(stmt)
+            self._ensure_migrations()
             if not self.pg:
                 self._db.commit()
+
+    def _ensure_migrations(self) -> None:
+        """Additive, non-destructive column migrations & safe backfill for SQLite/PostgreSQL DBs."""
+        from app.engines.normalize import norm_code
+
+        if self.pg:
+            self._db.execute("ALTER TABLE payment_requests ADD COLUMN IF NOT EXISTS invoice_ref_norm TEXT")
+            self._db.execute(
+                "CREATE INDEX IF NOT EXISTS ix_pr_tenant_sup_inv_norm "
+                "ON payment_requests(tenant_id, supplier_id, invoice_ref_norm)"
+            )
+            self._db.execute("ALTER TABLE payment_history ADD COLUMN IF NOT EXISTS source TEXT")
+        else:
+            pr_cols = {r["name"] for r in self._db.execute("PRAGMA table_info(payment_requests)").fetchall()}
+            if "invoice_ref_norm" not in pr_cols:
+                self._db.execute("ALTER TABLE payment_requests ADD COLUMN invoice_ref_norm TEXT")
+            self._db.execute(
+                "CREATE INDEX IF NOT EXISTS ix_pr_tenant_sup_inv_norm "
+                "ON payment_requests(tenant_id, supplier_id, invoice_ref_norm)"
+            )
+            ph_cols = {r["name"] for r in self._db.execute("PRAGMA table_info(payment_history)").fetchall()}
+            if "source" not in ph_cols:
+                self._db.execute("ALTER TABLE payment_history ADD COLUMN source TEXT")
+
+        # Non-destructive backfill of invoice_ref_norm for legacy payment_requests rows (NULL only)
+        missing_norm = self._db.execute(
+            self._q("SELECT pr_id, invoice_ref FROM payment_requests WHERE invoice_ref_norm IS NULL")
+        ).fetchall()
+        for row in missing_norm:
+            pr_id = row["pr_id"]
+            inv_norm = norm_code(row["invoice_ref"])
+            self._db.execute(
+                self._q("UPDATE payment_requests SET invoice_ref_norm=? WHERE pr_id=?"),
+                (inv_norm, pr_id),
+            )
+
+        # Enforce idempotency uniqueness at DB level (SQLite & PostgreSQL partial unique index).
+        # Do NOT silently swallow exceptions or auto-delete legacy duplicates; switch to fail-closed mode.
+        dups = self._db.execute(
+            """SELECT tenant_id, idempotency_key, COUNT(*) AS cnt
+               FROM payment_requests
+               WHERE idempotency_key IS NOT NULL
+               GROUP BY tenant_id, idempotency_key
+               HAVING COUNT(*) > 1"""
+        ).fetchall()
+        if dups:
+            dup_desc = ", ".join(
+                f"(tenant={r['tenant_id']}, key={r['idempotency_key']}, count={r['cnt']})"
+                for r in dups[:5]
+            )
+            self.idempotency_index_error = (
+                "Cannot enforce unique index ux_pr_tenant_idem due to legacy duplicate "
+                f"idempotency keys in payment_requests: {dup_desc}. "
+                "Payment Request creation is fail-closed until duplicates are manually resolved."
+            )
+            logger.error(self.idempotency_index_error)
+            return
+
+        self._db.execute(
+            "CREATE UNIQUE INDEX IF NOT EXISTS ux_pr_tenant_idem "
+            "ON payment_requests(tenant_id, idempotency_key) WHERE idempotency_key IS NOT NULL"
+        )
 
     # ------------------------------------------------------------ plumbing
     def _q(self, sql: str) -> str:
@@ -274,17 +344,25 @@ class RunStore:
         return {r["idx"]: {"done": bool(r["done"]), "by": r["by_who"], "at": r["at"]}
                 for r in self._all("SELECT * FROM checklist WHERE run_id=?", (run_id,))}
 
-    # ------------------------------------------------- payment requests (S1-03)
+    # ------------------------------------------------- payment requests (S1-03 / S4-04 unified)
     def save_payment_request(self, pr: dict[str, Any]) -> None:
+        from app.engines.normalize import norm_code
+
+        if self.idempotency_index_error:
+            raise RuntimeError(self.idempotency_index_error)
+
         ts = now()
+        inv_norm = pr.get("invoice_ref_norm") or norm_code(pr["invoice_ref"])
         with self._tx():
             self._x(
                 """INSERT INTO payment_requests(
                        pr_id, tenant_id, idempotency_key, transaction_id, supplier_id,
-                       invoice_ref, amount, currency, due_basis, detail_json, created_at, updated_at
-                   ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
+                       invoice_ref, invoice_ref_norm, amount, currency, due_basis,
+                       detail_json, created_at, updated_at
+                   ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)
                    ON CONFLICT(pr_id) DO UPDATE SET
                        transaction_id=excluded.transaction_id,
+                       invoice_ref_norm=excluded.invoice_ref_norm,
                        detail_json=excluded.detail_json,
                        updated_at=excluded.updated_at""",
                 (
@@ -294,6 +372,7 @@ class RunStore:
                     pr.get("transaction_id"),
                     pr["supplier_id"],
                     pr["invoice_ref"],
+                    inv_norm,
                     str(pr["amount"]),
                     pr["currency"],
                     pr["due_basis"],
@@ -326,6 +405,21 @@ class RunStore:
             args.append(invoice_ref)
         return [json.loads(r["detail_json"]) for r in self._all(q + " ORDER BY created_at DESC", args)]
 
+    def find_payment_requests(
+        self, tenant_id: str, supplier_id: str, invoice_ref_norm: str
+    ) -> list[dict[str, Any]]:
+        """Unified S1/S4 lookup for duplicate & partial payment checks (OBL-AMT / RULE-036)."""
+        from app.engines.normalize import norm_code
+
+        key = norm_code(invoice_ref_norm)
+        rows = self._all(
+            """SELECT detail_json FROM payment_requests
+               WHERE tenant_id=? AND supplier_id=? AND invoice_ref_norm=?
+               ORDER BY created_at ASC""",
+            (tenant_id, supplier_id.strip(), key),
+        )
+        return [json.loads(r["detail_json"]) for r in rows]
+
     # -------------------------------------------------- payment history (S1-03)
     def save_payment_history(
         self,
@@ -336,19 +430,22 @@ class RunStore:
         status: str,
         entries: list[dict[str, Any]],
         *,
+        source: Optional[str] = None,
         confirmed_by: Optional[str] = None,
         confirmed_at: Optional[str] = None,
     ) -> None:
         curr = currency.strip().upper()
+        src = source.strip() if isinstance(source, str) and source.strip() else None
         with self._tx():
             self._x(
                 """INSERT INTO payment_history(
                        tenant_id, supplier_id, invoice_ref, currency, status,
-                       entries_json, confirmed_by, confirmed_at, updated_at
-                   ) VALUES (?,?,?,?,?,?,?,?,?)
+                       entries_json, source, confirmed_by, confirmed_at, updated_at
+                   ) VALUES (?,?,?,?,?,?,?,?,?,?)
                    ON CONFLICT(tenant_id, supplier_id, invoice_ref, currency) DO UPDATE SET
                        status=excluded.status,
                        entries_json=excluded.entries_json,
+                       source=excluded.source,
                        confirmed_by=excluded.confirmed_by,
                        confirmed_at=excluded.confirmed_at,
                        updated_at=excluded.updated_at""",
@@ -359,6 +456,7 @@ class RunStore:
                     curr,
                     status,
                     json.dumps(entries, default=str),
+                    src,
                     confirmed_by,
                     confirmed_at,
                     now(),
