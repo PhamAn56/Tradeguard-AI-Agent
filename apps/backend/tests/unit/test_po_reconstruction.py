@@ -107,6 +107,8 @@ def test_skill003_registered_and_agent_investigates_case2_without_setting_ready(
     # Full Agent Loop on Case 2 using SKILL-003 tools -> never sets READY
     def case2_model(system, messages, tools):
         called = [b["name"] for m in messages if m["role"] == "assistant" for b in m["content"] if b.get("type") == "tool_use"]
+        if "select_skill" not in called:  # INT-03: skill tools become visible only after activation
+            return ModelTurn(tool_calls=[call("select_skill", skill_id="SKILL-003", reason="OBL-COM price mismatch")])
         if "compare_po_revisions" not in called:
             return ModelTurn(tool_calls=[call("compare_po_revisions"), call("search_emails", query="PL-220 5.95")], tokens_in=500)
         if "propose_fact" not in called:
@@ -270,6 +272,8 @@ def test_e2e_case2_upload_documents_to_po_reconstruction_and_proposed_fact(tmp_p
 
     def model(system, messages, tools):
         called = [b["name"] for m in messages if m["role"] == "assistant" for b in m["content"] if b.get("type") == "tool_use"]
+        if "select_skill" not in called:  # INT-03: skill tools become visible only after activation
+            return ModelTurn(tool_calls=[call("select_skill", skill_id="SKILL-003", reason="OBL-COM price mismatch")])
         if "compare_po_revisions" not in called:
             return ModelTurn(tool_calls=[call("compare_po_revisions"), call("search_emails", query="PL-220 5.95")], tokens_in=500)
         if "propose_fact" not in called:

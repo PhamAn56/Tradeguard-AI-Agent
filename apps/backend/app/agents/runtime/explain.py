@@ -21,8 +21,9 @@ def _known_refs(state: dict, view: dict) -> set[str]:
     refs = set()
     for o in view["obligations"].values():
         for f in o["open"]:
-            refs.add(f["rule_id"])
-            refs |= {e for e in f["evidence"] if e}
+            if f.get("rule_id"):
+                refs.add(f["rule_id"])
+            refs |= {e for e in (f.get("evidence") or []) if e}
     agent = state.get("agent_v2") or {}
     for x in agent.get("tasks", []) + agent.get("drafts", []) + agent.get("facts", []):
         refs |= {str(r) for r in x.get("evidence_refs", [])} | ({x["source_ref"]} if x.get("source_ref") else set())
@@ -42,7 +43,7 @@ def template(state: dict, audience: str = "ap") -> dict:
             lines.append(f"{f['message']} [{f['rule_id']}]")
     else:
         for k, f in items:
-            ev = f["evidence"][0] if f["evidence"] else f["rule_id"]
+            ev = (f.get("evidence") or [f["rule_id"]])[0]
             lines.append(f"{k}: {f['message']} (expected {f.get('expected')}, actual {f.get('actual')}) [{f['rule_id']}] [{ev}]")
         for t in (state.get("agent_v2") or {}).get("tasks", []):
             lines.append(f"Task for {t['owner_role']}: {t['title']} [{t['evidence_refs'][0]}]")

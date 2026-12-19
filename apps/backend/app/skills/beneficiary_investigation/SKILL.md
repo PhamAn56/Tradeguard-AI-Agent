@@ -6,7 +6,7 @@ version: 0.2.0
 owner: S3 (Thành)
 mode: investigate
 activates_on: OBL-BEN
-tools: read_ledger, read_master, compare_beneficiary, read_doc_page, search_emails, read_history, create_task, draft_request, finish
+tools: read_ledger, read_master, compare_beneficiary, read_doc_page, search_emails, read_history, create_task, draft_request, recall_memory, finish
 ---
 # SKILL-007: Beneficiary Investigation
 
@@ -19,6 +19,8 @@ Investigate why the payment instruction does not match the verified beneficiary 
 - Obligation `OBL-BEN` is not PASSED (any of PAY-001, PAY-002, PAY-003, PAY-004, PAY-007 open).
 
 ## Instructions
+
+- `recall_memory` returns lessons from earlier human reviews of this supplier. Use them only to decide what to check first; they are not evidence, cannot be cited, and never close an obligation.
 
 1. Call `read_ledger`, then `compare_beneficiary` and `read_master` to see exactly which fields differ and which email domains are on file.
 2. Use `search_emails` (supplier name, invoice or PO number, "bank", "account") to find who announced the change, from which address and when. Compare the sender domain with the allowed domains; look-alike domains (one character different, extra hyphen) are a strong BEC signal.

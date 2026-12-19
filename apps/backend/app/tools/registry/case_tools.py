@@ -70,6 +70,11 @@ class CaseWorkspace:
     tasks: list[dict] = field(default_factory=list)
     drafts: list[dict] = field(default_factory=list)
     finished: Optional[dict] = None
+    memory: dict = field(default_factory=lambda: {"l1": [], "l2": []})  # experience hints, never evidence
+    exec_ctx: Any = None  # app.agents.runtime.context.ExecutionContext (server-owned)
+
+    def active_skill_id(self) -> Optional[str]:
+        return getattr(self.exec_ctx, "active_skill_id", None)
 
     @property
     def ctx(self) -> dict:
@@ -115,7 +120,15 @@ def build_workspace(state: dict, store: Any = None, master_dir: Path = MASTER_DI
             register = store.get_registry(tenant, state.get("transaction_id")) or {}
         except Exception:  # noqa: BLE001
             register = {}
-    return CaseWorkspace(state=state, master=master, history=history, emails=emails, po_register=register)
+    memory: dict = {"l1": [], "l2": []}
+    if store is not None and tenant:
+        try:
+            from app.memory.experience import recall_for_state
+            memory = recall_for_state(store, state)
+        except Exception:  # noqa: BLE001 - memory is best-effort and never blocks verification
+            memory = {"l1": [], "l2": []}
+    return CaseWorkspace(state=state, master=master, history=history, emails=emails, po_register=register,
+                         memory=memory)
 
 
 # --------------------------------------------------------------------------- read tools
@@ -263,7 +276,7 @@ def propose_fact(ws: CaseWorkspace, field_name: str, value: str, source_ref: str
     if field_name not in PROPOSABLE_FIELDS:
         raise ToolDenied(f"field '{field_name}' is not proposable; allowed: {sorted(PROPOSABLE_FIELDS)}")
     _refs_ok(ws, [source_ref])
-    fact = {"fact_id": f"F{len(ws.facts) + 1}", "field": field_name, "value": mask(value), "source_ref": source_ref,
+    fact = {"fact_id": f"F{len(ws.facts) + 1}", "skill_id": ws.active_skill_id(), "field": field_name, "value": mask(value), "source_ref": source_ref,
             "rationale": rationale, "status": "pending_human_confirmation"}
     ws.facts.append(fact)
     return {"recorded": fact["fact_id"], "status": fact["status"],
@@ -277,7 +290,7 @@ def create_task(ws: CaseWorkspace, owner_role: str, title: str, closes: str, evi
         mp = ws.master_phone()
         if not mp or _digits(callback_phone) != _digits(mp):
             raise ToolDenied("callback phone must be the number in the verified supplier master")
-    task = {"task_id": f"T{len(ws.tasks) + 1}", "owner_role": owner_role, "title": mask(title), "closes": closes,
+    task = {"task_id": f"T{len(ws.tasks) + 1}", "skill_id": ws.active_skill_id(), "owner_role": owner_role, "title": mask(title), "closes": closes,
             "evidence_refs": evidence_refs, "callback_phone": callback_phone or None, "status": "open"}
     ws.tasks.append(task)
     return {"recorded": task["task_id"]}
@@ -290,10 +303,34 @@ def draft_request(ws: CaseWorkspace, recipient: str, subject: str, body: str, ev
     clean = _EMAIL.sub("[email removed]", clean)
     clean = _PHONE.sub(lambda m: m.group(0) if (_digits(m.group(0)) == allowed_phone and allowed_phone)
                        or re.fullmatch(r"[\d,]+\.\d{2}", m.group(0)) else "[phone removed]", clean)
-    d = {"draft_id": f"D{len(ws.drafts) + 1}", "recipient": recipient, "subject": mask(subject), "body": mask(clean),
+    d = {"draft_id": f"D{len(ws.drafts) + 1}", "skill_id": ws.active_skill_id(), "recipient": recipient, "subject": mask(subject), "body": mask(clean),
          "evidence_refs": evidence_refs, "status": "draft_for_human", "auto_send": False}
     ws.drafts.append(d)
     return {"recorded": d["draft_id"], "note": "drafts are never sent automatically"}
+
+
+def recall_memory(ws: CaseWorkspace) -> dict:
+    """Human-confirmed lessons about this supplier. A hint for where to look, never evidence."""
+    items = [{"mem_id": m["mem_id"], "rule_id": m.get("rule_id"), "verdict": m.get("verdict"),
+              "lesson": mask(m["lesson"]), "from_run": m["provenance"]["run_id"],
+              "confirmed_by_role": m["provenance"]["role"], "created_at": m["created_at"]}
+             for m in ws.memory.get("l1", [])]
+    return {"kind": "experience_hint", "not_evidence": True, "untrusted": True,
+            "note": "Lessons from earlier human reviews of this supplier. Use them to decide what to check; "
+                    "they cannot be cited as evidence and do not change any obligation or the gate.",
+            "l1": items, "l2": ws.memory.get("l2", [])}
+
+
+def select_skill(ws: CaseWorkspace, skill_id: str, reason: str) -> dict:
+    """Activate one eligible skill; the harness then exposes only its tools."""
+    if ws.exec_ctx is None:
+        raise ToolDenied("no execution context")
+    try:
+        sk = ws.exec_ctx.activate(skill_id, reason)
+    except ValueError as e:
+        raise ToolDenied(str(e)) from e
+    return {"active_skill": sk.skill_id, "name": sk.name, "tools_now_available": sorted(ws.exec_ctx.allowed),
+            "instructions": sk.instructions}
 
 
 def finish(ws: CaseWorkspace, summary: str, outcome: str, evidence_refs: list) -> dict:
@@ -342,6 +379,12 @@ def build_registry() -> ToolRegistry:
                  "phone numbers, links and emails copied from documents are removed.",
                  S(recipient=STR("to whom", enum=RECIPIENTS), subject=STR("subject", maxLength=200),
                    body=STR("message body", maxLength=3000), evidence_refs=REFS), "control", draft_request))
+    add(ToolSpec("recall_memory", "Human-confirmed lessons from earlier reviews of this supplier (L1) and a per-rule "
+                 "summary (L2). Hints only: never evidence, cannot be cited.", S(), "read", recall_memory, retry_safe=True))
+    add(ToolSpec("select_skill", "Activate one of the eligible skills listed in the brief. Returns its instructions; "
+                 "only then do that skill's tools become available. You may switch skill when the evidence calls for it.",
+                 S(skill_id=STR("an eligible skill id, e.g. SKILL-007"), reason=STR("why this skill now", maxLength=300)),
+                 "control", select_skill))
     add(ToolSpec("finish", "Stop the investigation with a short summary for the reviewer.",
                  S(summary=STR("what you found and what a person must do", maxLength=2000),
                    outcome=STR("result", enum=["needs_human", "waiting_external", "resolved_pending_human"]),

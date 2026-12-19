@@ -11,7 +11,9 @@ from __future__ import annotations
 
 from typing import Any
 
-from app.policies.readiness import obligations_of, readiness_of, stored_gate
+from app.policies.readiness import is_v2_run, obligations_of, readiness_of, stored_gate
+
+CLOSED = frozenset({"PASSED", "WAIVED", "NOT_APPLICABLE"})
 
 # Rule -> obligation (BRD 6 OBL). Interim mapping; S4-01 owns the final RULE_TO_OBL.
 RULE_TO_OBL = {
@@ -61,7 +63,8 @@ def obligations_view(state: dict) -> dict[str, Any]:
             return view
     d = state.get("decision") or {}
     obl: dict[str, dict] = {o: {"status": "PASSED", "open": []} for o in OBLIGATIONS}
-    if not d.get("findings"):
+    if not d.get("findings") or is_v2_run(state):
+        # V2 run without a stored S4 verdict: nothing is PASSED until the Gate says so (INT-04 / A-02)
         for o in obl.values():
             o["status"] = "PENDING"
     for pending_obl in _pending_v2_obligations(state):
