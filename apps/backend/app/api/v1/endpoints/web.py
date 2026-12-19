@@ -961,7 +961,10 @@ def create_app(
         )
         st = store.load(run_id, tenant)
         if body.get("action") == "approve" and st is not None:
-            stale = _live_stale_reasons(st, tenant)
+            # Payment History is not compared with the hash frozen on the PR record at creation (it never
+            # refreshes, so history imported later would block forever): submit_review re-runs the S4 Gate on
+            # the live history and approves only on that READY. Master/policy/documents still stop here.
+            stale = [s for s in _live_stale_reasons(st, tenant) if s != "payment_history_changed"]
             if stale:
                 return JSONResponse(
                     {"detail": f"stale_context: trusted context changed ({', '.join(stale)}); "

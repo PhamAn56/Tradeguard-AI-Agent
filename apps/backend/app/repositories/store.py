@@ -321,13 +321,20 @@ class RunStore:
             (tenant_id, transaction_id, exclude))
         return json.loads(r["state_json"]) if r else None
 
-    def set_status(self, run_id: str, status: str) -> None:
+    def set_status(self, run_id: str, status: str, *, expected_context_hash: Optional[str] = None) -> bool:
+        """Write the run status. With ``expected_context_hash`` the write is conditional (CAS): it happens only
+        if the stored snapshot is still that one, checked in the same UPDATE, so a revision saved by another
+        connection between the checks and this write makes it a no-op (returns False) on SQLite and PostgreSQL."""
         with self._tx():
             r = self._one("SELECT state_json FROM runs WHERE run_id=?", (run_id,))
             st = json.loads(r["state_json"])
             st["status"] = status
-            self._x("UPDATE runs SET status=?, state_json=?, updated_at=? WHERE run_id=?",
-                    (status, json.dumps(st, default=str), now(), run_id))
+            sql, args = "UPDATE runs SET status=?, state_json=?, updated_at=? WHERE run_id=?", [
+                status, json.dumps(st, default=str), now(), run_id]
+            if expected_context_hash is not None:
+                sql += " AND context_hash=?"
+                args.append(expected_context_hash)
+            return int(self._x(sql, args).rowcount or 0) == 1
 
     def list_runs(self, tenant_id: str, transaction_id: str | None = None) -> list[dict[str, Any]]:
         q, args = "SELECT state_json FROM runs WHERE tenant_id=?", [tenant_id]
