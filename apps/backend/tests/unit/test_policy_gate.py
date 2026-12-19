@@ -14,7 +14,8 @@ from app.policies import catalog, ledger as L
 from app.policies.catalog import Obligation
 from app.policies.gate import GateResult, gate, stop_reason_from_halt
 from app.policies.ledger import ObligationStatus as ST
-from app.schemas.transaction import Evidence, Finding, Outcome, ReadinessStatus, Severity, StopReason
+from app.harness.stop_reasons import StopReason
+from app.schemas.transaction import Evidence, Finding, Outcome, ReadinessStatus, Severity
 
 RS = ReadinessStatus
 SR = StopReason
@@ -65,20 +66,20 @@ def status_of(led, stop=None):
 def test_empty_ledger_is_not_assessed():
     led = L.Ledger(tenant_id="t", transaction_id="TX", context_hash=HASH, obligations=[])
     assert status_of(led) == RS.NOT_ASSESSED
-    assert status_of(led, SR.GOAL_COMPLETED) == RS.NOT_ASSESSED
+    assert status_of(led, SR.COMPLETED) == RS.NOT_ASSESSED
 
 
 @pytest.mark.parametrize("missing", list(Obligation))
 def test_missing_obligation_is_not_assessed(missing):
     led = ledger_of()
     led.obligations = [o for o in led.obligations if o.id != missing]
-    assert status_of(led, SR.GOAL_COMPLETED) == RS.NOT_ASSESSED
+    assert status_of(led, SR.COMPLETED) == RS.NOT_ASSESSED
 
 
 def test_obligation_without_any_rule_is_not_assessed():
     led = ledger_of()
     led.get(Obligation.SHP).rule_results = []
-    assert status_of(led, SR.GOAL_COMPLETED) == RS.NOT_ASSESSED
+    assert status_of(led, SR.COMPLETED) == RS.NOT_ASSESSED
 
 
 def test_reasons_explain_the_decision():
@@ -92,7 +93,7 @@ MANDATORY = [s.rule_id for s in catalog.all_rules() if s.mandatory]
 
 
 def test_complete_all_pass_ledger_is_ready():
-    assert status_of(ledger_of(), SR.GOAL_COMPLETED) == RS.READY
+    assert status_of(ledger_of(), SR.COMPLETED) == RS.READY
 
 
 @pytest.mark.parametrize("rule_id", ALL_CHECK_RULES)
@@ -101,7 +102,7 @@ def test_ledger_missing_a_catalog_rule_is_never_ready(rule_id):
     led = ledger_of()
     for o in led.obligations:
         o.rule_results = [r for r in o.rule_results if r.rule_id != rule_id]
-    res = gate(led, SR.GOAL_COMPLETED)
+    res = gate(led, SR.COMPLETED)
     assert res.status == RS.NOT_ASSESSED and res.step == 1
     assert any(rule_id in why for why in res.reasons)
 
@@ -111,13 +112,13 @@ def test_ledger_missing_a_catalog_rule_is_never_ready(rule_id):
 def test_mandatory_rule_marked_not_applicable_is_blocked(rule_id, applicable):
     forged = rr(rule_id, ST.NOT_APPLICABLE)
     forged.applicable = applicable
-    res = gate(ledger_of({rule_id: forged}), SR.GOAL_COMPLETED)
+    res = gate(ledger_of({rule_id: forged}), SR.COMPLETED)
     assert res.status == RS.BLOCKED
     assert any("integrity" in why and rule_id in why for why in res.reasons)
 
 
 def test_conditional_rule_may_be_not_applicable():
-    assert status_of(ledger_of({"RULE-019": rr("RULE-019", ST.NOT_APPLICABLE)}), SR.GOAL_COMPLETED) == RS.READY
+    assert status_of(ledger_of({"RULE-019": rr("RULE-019", ST.NOT_APPLICABLE)}), SR.COMPLETED) == RS.READY
 
 
 @pytest.mark.parametrize("status", [ST.PASSED, ST.FAILED, ST.PENDING])
@@ -125,12 +126,12 @@ def test_applicable_flag_must_agree_with_status(status):
     """A rule flagged not applicable but carrying a result would be skipped by the Gate."""
     forged = rr("RULE-019", status)
     forged.applicable = False
-    assert status_of(ledger_of({"RULE-019": forged}), SR.GOAL_COMPLETED) == RS.BLOCKED
+    assert status_of(ledger_of({"RULE-019": forged}), SR.COMPLETED) == RS.BLOCKED
 
 
 def test_valid_waiver_is_ready():
     waived = rr("RULE-004", ST.WAIVED, M, waiver="WV-1")
-    assert status_of(ledger_of({"RULE-004": waived}), SR.GOAL_COMPLETED) == RS.READY
+    assert status_of(ledger_of({"RULE-004": waived}), SR.COMPLETED) == RS.READY
 
 
 @pytest.mark.parametrize("why,rule_id,level,waiver", [
@@ -141,7 +142,7 @@ def test_valid_waiver_is_ready():
     ("raised to Critical", "RULE-004", C, "WV-1"),
 ])
 def test_invalid_waiver_is_blocked(why, rule_id, level, waiver):
-    res = gate(ledger_of({rule_id: rr(rule_id, ST.WAIVED, level, waiver=waiver)}), SR.GOAL_COMPLETED)
+    res = gate(ledger_of({rule_id: rr(rule_id, ST.WAIVED, level, waiver=waiver)}), SR.COMPLETED)
     assert res.status == RS.BLOCKED, why
     assert any("integrity" in r and rule_id in r for r in res.reasons)
 
@@ -149,34 +150,34 @@ def test_invalid_waiver_is_blocked(why, rule_id, level, waiver):
 def test_duplicate_obligation_is_blocked():
     led = ledger_of()
     led.obligations.append(led.obligations[0].model_copy(deep=True))
-    assert status_of(led, SR.GOAL_COMPLETED) == RS.BLOCKED
+    assert status_of(led, SR.COMPLETED) == RS.BLOCKED
 
 
 def test_unknown_rule_in_ledger_is_blocked():
     led = ledger_of(extra={Obligation.COM: [L.RuleResult(rule_id="RULE-999", status=ST.PASSED, level=M)]})
-    assert status_of(led, SR.GOAL_COMPLETED) == RS.BLOCKED
+    assert status_of(led, SR.COMPLETED) == RS.BLOCKED
 
 
 def test_rule_under_the_wrong_obligation_is_blocked():
     led = ledger_of(extra={Obligation.COM: [rr("RULE-012")]})  # an OBL-SHP rule
-    assert status_of(led, SR.GOAL_COMPLETED) == RS.BLOCKED
+    assert status_of(led, SR.COMPLETED) == RS.BLOCKED
 
 
 def test_duplicate_rule_in_an_obligation_is_blocked():
     led = ledger_of(extra={Obligation.COM: [rr("RULE-005", ST.PASSED)]})
-    assert status_of(led, SR.GOAL_COMPLETED) == RS.BLOCKED
+    assert status_of(led, SR.COMPLETED) == RS.BLOCKED
 
 
 def test_tool_failure_rule_028_is_an_allowed_extra():
     """RULE-028 is added by the tool-failure mechanism; it is not an integrity violation, it blocks on its own."""
     failed = L.RuleResult(rule_id="RULE-028", status=ST.ABSTAIN, level=C)
-    res = gate(ledger_of(extra={Obligation.SHP: [failed]}), SR.GOAL_COMPLETED)
+    res = gate(ledger_of(extra={Obligation.SHP: [failed]}), SR.COMPLETED)
     assert res.status == RS.BLOCKED and not any("integrity" in r for r in res.reasons)
 
 
 def test_tool_failure_rule_028_cannot_be_waived():
     waived = L.RuleResult(rule_id="RULE-028", status=ST.WAIVED, level=M, waiver_id="WV-1")
-    assert status_of(ledger_of(extra={Obligation.SHP: [waived]}), SR.GOAL_COMPLETED) == RS.BLOCKED
+    assert status_of(ledger_of(extra={Obligation.SHP: [waived]}), SR.COMPLETED) == RS.BLOCKED
 
 
 # ---- step 2: Critical open, SYSTEM_FAILURE, policy conflict -> BLOCKED ------------------------ #
@@ -208,7 +209,7 @@ def test_system_failure_is_blocked_even_when_everything_passed():
 def test_policy_conflict_is_blocked_like_a_system_failure():
     conflict = L.PolicyConflict(rule_id="RULE-026", obligation=Obligation.BEN, finding_rule_id="PAY-007",
                                 outcome=Outcome.FAIL, severity=M, message="engine and policy disagree")
-    res = gate(ledger_of(conflicts=[conflict]), SR.GOAL_COMPLETED)
+    res = gate(ledger_of(conflicts=[conflict]), SR.COMPLETED)
     assert res.status == RS.BLOCKED
     assert any("RULE-026" in r for r in res.reasons)
 
@@ -248,7 +249,7 @@ def test_closed_rules_give_ready(status):
 
 # ---- stop reasons never make the result better ------------------------------------------------ #
 @pytest.mark.parametrize("stop", [SR.BUDGET_EXHAUSTED, SR.NO_PROGRESS, SR.POLICY_DENIED,
-                                  SR.WAITING_FOR_EVIDENCE, SR.WAITING_FOR_HUMAN])
+                                  SR.WAITING_EXTERNAL, SR.WAITING_HUMAN])
 def test_interrupted_run_with_pending_is_never_ready(stop):
     assert status_of(single(ST.PENDING), stop) == RS.NOT_ASSESSED
 
@@ -262,7 +263,7 @@ def test_critical_failed_stays_blocked_under_every_non_fatal_stop_reason(stop):
 def test_no_stop_reason_behaves_like_goal_completed():
     for st in (ST.PENDING, ST.PASSED, ST.FAILED, ST.ABSTAIN, ST.STALE):
         led = single(st)
-        assert status_of(led, None) == status_of(led, SR.GOAL_COMPLETED)
+        assert status_of(led, None) == status_of(led, SR.COMPLETED)
 
 
 def test_unknown_stop_reason_fails_closed():
@@ -271,7 +272,7 @@ def test_unknown_stop_reason_fails_closed():
 
 def test_stop_reason_accepts_its_string_value():
     assert status_of(ledger_of(), "SYSTEM_FAILURE") == RS.BLOCKED
-    assert status_of(ledger_of(), "GOAL_COMPLETED") == RS.READY
+    assert status_of(ledger_of(), "COMPLETED") == RS.READY
 
 
 # ---- exhaustive: READY iff every rule closed, ledger valid, and not SYSTEM_FAILURE ----------------- #
@@ -374,26 +375,26 @@ def test_fresh_ledger_is_not_assessed(fresh):
 
 def test_real_ledger_all_pass_is_ready(fresh):
     led = L.apply_findings(fresh, all_findings(fresh))
-    assert status_of(led, SR.GOAL_COMPLETED) == RS.READY
+    assert status_of(led, SR.COMPLETED) == RS.READY
 
 
 def test_real_ledger_one_major_fail_needs_review(fresh):
     first = next(r for _, r in fresh.results() if r.applicable and catalog.get(r.rule_id).level != C)
     led = L.apply_findings(fresh, all_findings(fresh, lambda s: Outcome.FAIL if s.rule_id == first.rule_id else Outcome.PASS))
-    assert status_of(led, SR.GOAL_COMPLETED) == RS.NEEDS_REVIEW
+    assert status_of(led, SR.COMPLETED) == RS.NEEDS_REVIEW
 
 
 def test_real_ledger_tool_failure_is_blocked(fresh):
     fs = [*all_findings(fresh), F("SYS-001", Outcome.ABSTAIN, C, subject="shipment_check")]
-    assert status_of(L.apply_findings(fresh, fs), SR.GOAL_COMPLETED) == RS.BLOCKED
+    assert status_of(L.apply_findings(fresh, fs), SR.COMPLETED) == RS.BLOCKED
 
 
 def test_real_ledger_waived_major_is_ready(fresh):
     spec = next(catalog.get(r.rule_id) for _, r in fresh.results() if r.applicable and catalog.get(r.rule_id).waivable
                 and catalog.get(r.rule_id).level != C)
     led = L.apply_findings(fresh, all_findings(fresh, lambda s: Outcome.FAIL if s == spec else Outcome.PASS))
-    assert status_of(led, SR.GOAL_COMPLETED) == RS.NEEDS_REVIEW
-    assert status_of(L.waive(led, spec.rule_id, "WV-1"), SR.GOAL_COMPLETED) == RS.READY
+    assert status_of(led, SR.COMPLETED) == RS.NEEDS_REVIEW
+    assert status_of(L.waive(led, spec.rule_id, "WV-1"), SR.COMPLETED) == RS.READY
 
 
 # ---- halted_reason (S2 harness) -> StopReason --------------------------------------------------- #
@@ -412,7 +413,7 @@ def test_halted_reason_mapping(halted, expected):
 
 
 def test_stop_reason_has_the_seven_brd_values():
-    assert {s.value for s in SR} == {"GOAL_COMPLETED", "WAITING_FOR_EVIDENCE", "WAITING_FOR_HUMAN",
+    assert {s.value for s in SR} == {"COMPLETED", "WAITING_EXTERNAL", "WAITING_HUMAN",
                                      "POLICY_DENIED", "BUDGET_EXHAUSTED", "NO_PROGRESS", "SYSTEM_FAILURE"}
 
 

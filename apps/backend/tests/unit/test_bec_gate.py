@@ -20,7 +20,8 @@ from app.policies.catalog import Obligation
 from app.policies.gate import gate
 from app.policies.runner import PolicyGateRunner
 from app.repositories.store import RunStore
-from app.schemas.transaction import Severity, StopReason
+from app.harness.stop_reasons import StopReason
+from app.schemas.transaction import Severity
 
 DEV = Path(__file__).resolve().parents[4] / "datasets" / "evaluation" / "v1" / "dev.jsonl"
 BEC = ["account_changed_no_request", "bec_unverified_change_lookalike", "combo_price_and_account",
@@ -128,7 +129,7 @@ def test_lookalike_blocks_even_though_the_catalog_says_major(raw):
     led = L.apply_findings(L.new_ledger(ctx, "h"), payment_check(ctx))
     assert led.rule("RULE-026").level == Severity.CRITICAL
     assert catalog.get("RULE-026").level == Severity.MAJOR
-    assert gate(led, StopReason.GOAL_COMPLETED).status.value != "ready_for_approval"
+    assert gate(led, StopReason.COMPLETED).status.value != "ready_for_approval"
 
 
 def test_unrelated_unknown_domain_is_major_and_needs_review(raw):

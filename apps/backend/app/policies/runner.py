@@ -5,9 +5,10 @@ Deterministic and LLM-free (invariant 7). It does not replace the V1 pipeline
 baseline; it runs the same three tools and judges their findings through the ledger.
 
 ``verify`` returns a plain dict with the fields of the S2 harness ``VerificationResult``
-(readiness, decision, findings, engine_used, complete, raw_result), so S2 can wrap it without
-this module importing ``app.harness`` (that branch is not merged yet). Plugging it into the
-harness and the ``GET /api/payment-requests/{id}/ledger`` endpoint is a later PR.
+(readiness, decision, findings, engine_used, complete, raw_result). The Harness contract itself
+(``VerificationRunner`` returning ``VerificationResult``) is met by
+``app.policies.harness_adapter.PolicyGateVerificationRunner``; this class does not import ``app.harness``
+code except the shared ``StopReason``.
 
 Not done here (harness side, S2): validating ``evidence_sources`` / blocking memory as evidence
 (invariants 10-11) happens before the payload reaches a runner.
@@ -45,9 +46,10 @@ from app.policies import catalog
 from app.policies import ledger as L
 from app.policies.cache import ResultCache, result_key
 from app.policies.catalog import MANDATORY_TOOLS
+from app.harness.stop_reasons import StopReason
 from app.policies.gate import GateResult, gate, stop_reason_from_halt
 from app.schemas.transaction import (
-    Finding, Outcome, PaymentRequestView, ReadinessStatus, Severity, StopReason, TransactionContext,
+    Finding, Outcome, PaymentRequestView, ReadinessStatus, Severity, TransactionContext,
 )
 
 ENGINE_NAME = "policy_gate_v1"

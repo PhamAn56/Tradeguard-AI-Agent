@@ -18,7 +18,8 @@ from app.policies.gate import gate
 from app.policies.ledger import ObligationStatus as ST
 from app.policies.runner import PolicyGateRunner
 from app.repositories.store import RunStore
-from app.schemas.transaction import Evidence, Finding, Outcome, ReadinessStatus, Severity, StopReason
+from app.harness.stop_reasons import StopReason
+from app.schemas.transaction import Evidence, Finding, Outcome, ReadinessStatus, Severity
 from test_bec_gate import DEV, with_payment_data
 
 
@@ -199,7 +200,7 @@ def test_reuse_with_an_unknown_current_key_is_stale(clean):
 
 def test_stale_ledger_is_never_ready(clean):
     out = L.mark_stale(passed_ledger(clean), "input changed")
-    res = gate(out, StopReason.GOAL_COMPLETED)
+    res = gate(out, StopReason.COMPLETED)
     assert res.status != ReadinessStatus.READY
 
 

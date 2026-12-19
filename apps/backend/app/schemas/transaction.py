@@ -328,18 +328,6 @@ class ReadinessStatus(str, Enum):
     BLOCKED = "blocked"
 
 
-class StopReason(str, Enum):
-    """Why a run stopped (BRD v1.3 section 12). Only the Harness sets it; it never improves readiness."""
-
-    GOAL_COMPLETED = "GOAL_COMPLETED"
-    WAITING_FOR_EVIDENCE = "WAITING_FOR_EVIDENCE"
-    WAITING_FOR_HUMAN = "WAITING_FOR_HUMAN"
-    POLICY_DENIED = "POLICY_DENIED"
-    BUDGET_EXHAUSTED = "BUDGET_EXHAUSTED"
-    NO_PROGRESS = "NO_PROGRESS"
-    SYSTEM_FAILURE = "SYSTEM_FAILURE"
-
-
 class CallbackChecklistItem(BaseModel):
     step: str
     done: bool = False
