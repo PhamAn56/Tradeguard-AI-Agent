@@ -197,6 +197,50 @@ class PaymentTerms(BaseModel):
     balance_condition: Optional[str] = None  # e.g. "against copy B/L"
 
 
+class PaidKind(str, Enum):
+    DEPOSIT = "deposit"
+    PAYMENT = "payment"
+    UNSUPPORTED = "unsupported"  # adjustment / refund / credit note: sign unknown, amount_check abstains
+
+
+class PaidItem(BaseModel):
+    kind: PaidKind = PaidKind.PAYMENT
+    amount: Decimal
+    currency: str
+    paid_at: Optional[datetime] = None
+    reference: Optional[str] = None
+
+
+class PaymentRequestView(BaseModel):
+    """Engine view of a Payment Request (BRD 6.1, 25.1), NOT the canonical contract: that is
+    ``app.schemas.v2_contracts.PaymentRequest`` (S1). Built only by ``app.policies.payment_context``.
+    Every field is Optional so an incomplete request can be represented and failed by RULE-035;
+    a missing value is None, never 0. Server-side data."""
+
+    id: Optional[str] = None
+    supplier_id: Optional[str] = None
+    invoice_ref: Optional[str] = None
+    amount: Optional[Decimal] = None
+    currency: Optional[str] = None
+    due_basis: Optional[str] = None
+    beneficiary_ref: Optional[str] = None
+    created_by: Optional[str] = None
+
+
+class PaymentHistoryView(BaseModel):
+    """Engine view of the Payment History (BRD 6.1), NOT the canonical contract: that is
+    ``app.schemas.v2_contracts.PaymentHistorySnapshot`` (S1). What the system knows was already paid
+    for one invoice, or an explicit confirmation that nothing was. An absent record is not the same
+    as "nothing paid" (RULE-036). Built only by ``app.policies.payment_context``."""
+
+    invoice_ref: str
+    paid_items: list[PaidItem] = Field(default_factory=list)
+    confirmed_none_paid: bool = False
+    source: Optional[str] = None
+    confirmed_by: Optional[str] = None
+    confirmed_at: Optional[datetime] = None
+
+
 # --------------------------------------------------------------------------- #
 # Transaction context (output of D02, input of all checks)
 # --------------------------------------------------------------------------- #
@@ -229,6 +273,10 @@ class TransactionContext(BaseModel):
     verified_beneficiary: Optional[VerifiedBeneficiary] = None
     beneficiary_changes: list[BeneficiaryChange] = Field(default_factory=list)
     payment_terms: PaymentTerms = Field(default_factory=PaymentTerms)
+    # S4-04, server-side data (never trusted from a client): None means "not provided", not "none".
+    payment_request: Optional[PaymentRequestView] = None
+    payment_history: Optional[PaymentHistoryView] = None
+    other_payment_requests: Optional[list[PaymentRequestView]] = None  # lookup result; None = not looked up
     config: CheckConfig = Field(default_factory=CheckConfig)
 
     def all_docs(self) -> list[BaseDoc]:
@@ -274,9 +322,22 @@ class Finding(BaseModel):
 
 
 class ReadinessStatus(str, Enum):
+    NOT_ASSESSED = "not_assessed"  # nothing (or not enough) was verified: never implies READY
     READY = "ready_for_approval"
     NEEDS_REVIEW = "needs_review"
     BLOCKED = "blocked"
+
+
+class StopReason(str, Enum):
+    """Why a run stopped (BRD v1.3 section 12). Only the Harness sets it; it never improves readiness."""
+
+    GOAL_COMPLETED = "GOAL_COMPLETED"
+    WAITING_FOR_EVIDENCE = "WAITING_FOR_EVIDENCE"
+    WAITING_FOR_HUMAN = "WAITING_FOR_HUMAN"
+    POLICY_DENIED = "POLICY_DENIED"
+    BUDGET_EXHAUSTED = "BUDGET_EXHAUSTED"
+    NO_PROGRESS = "NO_PROGRESS"
+    SYSTEM_FAILURE = "SYSTEM_FAILURE"
 
 
 class CallbackChecklistItem(BaseModel):

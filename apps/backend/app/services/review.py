@@ -40,6 +40,19 @@ class ReviewError(ValueError):
         self.code = code
 
 
+def effective_decision_status(state: dict) -> str:
+    """Decision status the review path trusts (BUG-07 guard).
+
+    A decision without findings means nothing was verified, whatever status is stored: a run saved
+    before the BUG-07 fix, or one returned from the idempotency cache, can still say READY with an
+    empty findings list. Only ``blocked`` stays as stored (it is the safe direction)."""
+    d = state.get("decision") or {}
+    status = d.get("status") or "not_assessed"
+    if not d.get("findings") and status != "blocked":
+        return "not_assessed"
+    return status
+
+
 class ReviewForbiddenError(PermissionError):
     """Authorization / RBAC / maker-checker / principal violation (HTTP 403)."""
 
@@ -103,7 +116,8 @@ def compute_readiness_status(state: dict) -> str:
     decision = state.get("decision")
     if not isinstance(decision, dict):
         return "NOT_ASSESSED"
-    raw = str(decision.get("status") or "").strip().lower()
+    # BUG-07 guard (S4): a decision without findings verified nothing, whatever status was stored.
+    raw = effective_decision_status(state).strip().lower()
     if raw in ("ready_for_approval", "ready"):
         return "READY"
     if raw == "needs_review":

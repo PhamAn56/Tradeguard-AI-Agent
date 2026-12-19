@@ -3,6 +3,7 @@
 Pure rules, no LLM:
   * any critical finding that is not PASS            -> BLOCKED
   * any other FAIL, or any ABSTAIN above INFO         -> NEEDS_REVIEW
+  * no findings at all                                 -> NOT_ASSESSED (BUG-07: nothing was checked)
   * otherwise                                         -> READY_FOR_APPROVAL
 READY never means "pay": a human still approves (F03), and nothing here moves money.
 """
@@ -49,7 +50,10 @@ def decide(ctx: TransactionContext, findings: list[Finding]) -> Decision:
         f for f in fs
         if f not in blocking and f.severity != Severity.INFO and f.outcome in (Outcome.FAIL, Outcome.ABSTAIN)
     ]
-    if blocking:
+    if not fs:
+        status = ReadinessStatus.NOT_ASSESSED
+        reasons = ["No findings were produced; nothing was verified, so readiness is not assessed"]
+    elif blocking:
         status = ReadinessStatus.BLOCKED
         reasons = [f"{f.rule_id}: {f.message}" for f in blocking]
     elif review:

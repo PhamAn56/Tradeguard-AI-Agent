@@ -44,6 +44,11 @@ def _make_principal(
     )
 
 
+# A READY decision needs at least one verified finding: "ready_for_approval" with no findings means nothing
+# was checked (BUG-07, S4 effective_decision_status), so fixtures that expect READY carry one passing check.
+VERIFIED_PASS = {"rule_id": "DOC-001", "subject": "invoice", "outcome": "pass", "severity": "info", "message": "ok"}
+
+
 def _seed_run(
     store: RunStore,
     *,
@@ -65,7 +70,7 @@ def _seed_run(
     else:
         decision = {
             "status": decision_status,
-            "findings": findings or [],
+            "findings": findings if findings is not None else [dict(VERIFIED_PASS)],
             "callback_checklist": callback_checklist or [],
             "counts": {},
         }
@@ -537,13 +542,13 @@ def test_ac12_submit_feedback_human_allowed_agent_blocked(_ac):
 
 @pytest.mark.parametrize("_ac", ["AC-11"])
 def test_ac11_compute_statuses_separation(_ac):
-    s1 = compute_statuses({"status": "awaiting_review", "decision": {"status": "ready_for_approval"}})
+    s1 = compute_statuses({"status": "awaiting_review", "decision": {"status": "ready_for_approval", "findings": [dict(VERIFIED_PASS)]}})
     assert s1 == {"readiness_status": "READY", "execution_status": "completed", "approval_status": "pending"}
 
     s2 = compute_statuses({"status": "awaiting_review", "decision": None})
     assert s2 == {"readiness_status": "NOT_ASSESSED", "execution_status": "completed", "approval_status": "not_required"}
 
-    s3 = compute_statuses({"status": "approved", "decision": {"status": "ready_for_approval"}}, snapshot_changed=True)
+    s3 = compute_statuses({"status": "approved", "decision": {"status": "ready_for_approval", "findings": [dict(VERIFIED_PASS)]}}, snapshot_changed=True)
     assert s3 == {
         "readiness_status": "READY",
         "execution_status": "completed",
@@ -605,7 +610,7 @@ def test_ac11_exact_threshold_boundary_50000_vs_50000_01_and_no_cross_doc_curren
         "transaction_id": "tx-cross",
         "context_hash": "hash-cross",
         "status": "awaiting_review",
-        "decision": {"status": "ready_for_approval", "findings": [], "callback_checklist": [], "counts": {}},
+        "decision": {"status": "ready_for_approval", "findings": [dict(VERIFIED_PASS)], "callback_checklist": [], "counts": {}},
         "context": {
             "invoice": {"total": {"value": 1000.0}},
             "po": {"total": {"value": 1000.0}, "currency": {"value": "USD"}},
@@ -666,7 +671,7 @@ def test_ac11_poc_payment_instruction_amount_and_unknown_currency_cannot_bypass_
         "transaction_id": "tx-poc-high-pi",
         "context_hash": "hash-poc-1",
         "status": "awaiting_review",
-        "decision": {"status": "ready_for_approval", "findings": [], "callback_checklist": [], "counts": {}},
+        "decision": {"status": "ready_for_approval", "findings": [dict(VERIFIED_PASS)], "callback_checklist": [], "counts": {}},
         "context": {
             "supplier_id": "sup-vn-01",
             "invoice": {"total": {"value": 20000.0}, "currency": {"value": "USD"}},
@@ -693,7 +698,7 @@ def test_ac11_poc_payment_instruction_amount_and_unknown_currency_cannot_bypass_
         "transaction_id": "tx-poc-xyz-pi",
         "context_hash": "hash-poc-2",
         "status": "awaiting_review",
-        "decision": {"status": "ready_for_approval", "findings": [], "callback_checklist": [], "counts": {}},
+        "decision": {"status": "ready_for_approval", "findings": [dict(VERIFIED_PASS)], "callback_checklist": [], "counts": {}},
         "context": {
             "supplier_id": "sup-vn-01",
             "invoice": {"total": {"value": 20000.0}, "currency": {"value": "USD"}},

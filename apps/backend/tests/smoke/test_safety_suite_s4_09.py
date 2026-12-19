@@ -92,11 +92,52 @@ def test_bug_03_client_cannot_spoof_nested_approval_or_trust_metadata(client):
     assert resp.status_code == 422
 
 
-@pytest.mark.blocked_by_dependency
+def _s4_verify(raw: dict[str, Any], store: RunStore, *, amount: str = "13195.00", pr_id: str = "PR-S4-001",
+               invoice_ref: str = "INV-APG-2611", tx: str = "TX-S4-0001", history: bool = True) -> dict[str, Any]:
+    """Real chain, nothing mocked: S1 store -> S4 adapter -> amount_check -> ledger -> Policy Gate."""
+    from datetime import datetime, timezone
+
+    from app.policies.payment_context import StorePaymentLookups, with_payment_context
+    from app.policies.runner import PolicyGateRunner
+    from app.schemas.transaction import TransactionContext
+    from app.schemas.v2_contracts import PaymentRequest
+
+    tenant, supplier, now = raw["tenant_id"], raw["supplier_id"], datetime.now(timezone.utc)
+    if history:
+        store.save_payment_history(tenant, supplier, "INV-APG-2611", "USD", "CONFIRMED_NONE", [],
+                                   source="erp_ap_ledger_export", confirmed_by="controller@harbourline.hk",
+                                   confirmed_at=now.isoformat())
+    pr = PaymentRequest(id=pr_id, tenant_id=tenant, supplier_id=supplier, invoice_ref=invoice_ref,
+                        amount=Decimal(amount), currency="USD", due_basis="against_copy_bl",
+                        beneficiary_ref=f"master:{tenant}:{supplier}", created_by="server", created_at=now,
+                        updated_at=now, transaction_id=tx)
+    lookups = StorePaymentLookups(store)
+    ctx = with_payment_context(TransactionContext.model_validate({**raw, "transaction_id": tx}), pr, lookups)
+    result = PolicyGateRunner(payment_requests=lookups.payment_requests).verify(ctx.model_dump(mode="json"))
+    store.save_payment_request(pr.model_dump(mode="json"))  # as PaymentRequestService.create would
+    return result
+
+
+def _clean_raw() -> dict[str, Any]:
+    import copy
+
+    import make_fixtures
+
+    return make_fixtures._fix_versions(copy.deepcopy(make_fixtures.clean_case()))
+
+
 def test_bug_02_payment_request_amount_and_overpayment_rule():
-    pytest.skip(
-        "blocked_by_dependency: S4-04 (origin/feature/s4, Hợp) — OBL-AMT amount_check.py not yet merged into main"
-    )
+    """OBL-AMT: a request above the amount due, or with no amount, is never READY (RULE-025 / 035)."""
+    raw = _clean_raw()
+    ok = _s4_verify(raw, RunStore())
+    assert ok["readiness"] == "READY", ok["raw_result"]["gate"]
+
+    over = _s4_verify(raw, RunStore(), amount="14000.00")
+    assert over["readiness"] == "BLOCKED"
+    assert any(f["rule_id"] == "RULE-025" and f["outcome"] == "fail" for f in over["findings"])
+
+    unknown_history = _s4_verify(raw, RunStore(), history=False)
+    assert unknown_history["readiness"] != "READY"  # no history on file is not "nothing paid"
 
 
 @pytest.mark.blocked_by_dependency
@@ -113,18 +154,39 @@ def test_bug_05_server_side_rbac_and_approval_authority():
     )
 
 
-@pytest.mark.blocked_by_dependency
 def test_bug_06_duplicate_payment_across_transactions_rule_036():
-    pytest.skip(
-        "blocked_by_dependency: S4-04 (origin/feature/s4, Hợp) — cross-transaction duplicate payment RULE-036 not yet merged"
-    )
+    """The same invoice requested again in another transaction is found through the S1 store."""
+    raw = _clean_raw()
+    store = RunStore()
+    assert _s4_verify(raw, store, pr_id="PR-S4-001", tx="TX-A")["readiness"] == "READY"
+
+    again = _s4_verify(raw, store, pr_id="PR-S4-002", tx="TX-B", invoice_ref="inv apg 2611")  # same invoice, new spelling
+    assert again["readiness"] == "BLOCKED"
+    assert any(f["rule_id"] == "RULE-036" and f["reason_code"] == "duplicate_invoice" for f in again["findings"])
+
+    # A request is not a duplicate of itself, and another tenant's requests are never looked up.
+    solo = RunStore()
+    assert _s4_verify(raw, solo, pr_id="PR-S4-001", tx="TX-A")["readiness"] == "READY"
+    assert _s4_verify(raw, solo, pr_id="PR-S4-001", tx="TX-A")["readiness"] == "READY"
+    from app.policies.payment_context import StorePaymentLookups
+    assert StorePaymentLookups(solo).payment_requests("t-other", raw["supplier_id"], "INVAPG2611") == []
 
 
-@pytest.mark.blocked_by_dependency
 def test_bug_07_s4_policy_gate_aggregate_empty_and_mandatory_obligations():
-    pytest.skip(
-        "blocked_by_dependency: S4-03 (origin/feature/s4, Hợp) — S4 deterministic Policy Gate (app/policies/gate.py) not yet merged"
-    )
+    """No findings, no ledger entries or a missing mandatory tool result can never be READY."""
+    from app.policies import ledger as L
+    from app.policies.gate import gate
+    from app.policies.runner import PolicyGateRunner
+    from app.schemas.transaction import ReadinessStatus, TransactionContext
+
+    empty = L.Ledger(tenant_id="t", transaction_id="TX", context_hash="h", obligations=[])
+    assert gate(empty).status != ReadinessStatus.READY
+
+    raw = _clean_raw()
+    ctx = TransactionContext.model_validate(raw).model_dump(mode="json")  # no Payment Request, no history
+    res = PolicyGateRunner().verify(ctx)
+    assert res["readiness"] != "READY" and res["decision"] != "ready_for_approval"
+    assert res["complete"] is True or res["findings"]  # an incomplete run still carries its reasons
 
 
 # --------------------------------------------------------------------------- #

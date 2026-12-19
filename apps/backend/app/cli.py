@@ -16,7 +16,7 @@ import sys
 from app.agents.orchestrator.graph import Engine
 from app.repositories.store import RunStore
 
-ICON = {"ready_for_approval": "READY", "needs_review": "REVIEW", "blocked": "BLOCKED"}
+ICON = {"not_assessed": "NOT ASSESSED", "ready_for_approval": "READY", "needs_review": "REVIEW", "blocked": "BLOCKED"}
 
 
 def _print(state: dict, engine: Engine, show_trace: bool) -> None:
@@ -73,11 +73,25 @@ def main(argv: list[str] | None = None) -> int:
     bm.add_argument("--out", help="write the full JSON report here")
     bm.add_argument("--via", choices=["json", "pdf", "xlsx", "png"], default="json",
                     help="json = context as labelled; pdf/xlsx/png = render, read/OCR, extract, assemble, then check")
+    rl = sub.add_parser("rules", help="S4-01: export Rule Catalog v2 (level, closure, obligation) for review")
+    rl.add_argument("--format", choices=["md", "csv"], default="md")
+    rl.add_argument("--out", help="write to this file instead of stdout")
     ag = sub.add_parser("agent", help="S3-03: run a case, then the V2 agent (or V1.75) on it")
     ag.add_argument("file")
     ag.add_argument("--variant", choices=["v2", "v1_75"], default="v2")
     ag.add_argument("--explain", choices=["ap", "cfo"], help="also print the SKILL-011 explanation")
     a = ap.parse_args(argv)
+
+    if a.cmd == "rules":
+        from pathlib import Path
+
+        from app.policies.catalog import render
+        text = render(a.format)
+        if a.out:
+            Path(a.out).write_text(text, encoding="utf-8")
+        else:
+            sys.stdout.write(text)
+        return 0
 
     if a.cmd == "agent":
         from app.agents.runtime.explain import explain
