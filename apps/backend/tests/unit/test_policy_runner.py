@@ -9,7 +9,8 @@ from app.agents.orchestrator.graph import canonical_hash
 from app.policies.catalog import Obligation
 from app.policies.runner import ENGINE_NAME, PolicyGateRunner
 from app.engines.matching.document_check import document_check
-from app.schemas.transaction import Finding, Outcome, Severity, StopReason, TransactionContext
+from app.harness.stop_reasons import StopReason
+from app.schemas.transaction import Finding, Outcome, Severity, TransactionContext
 
 DEV = Path(__file__).resolve().parents[4] / "datasets" / "evaluation" / "v1" / "dev.jsonl"
 KEYS = {"readiness", "decision", "findings", "engine_used", "complete", "raw_result"}
@@ -93,7 +94,7 @@ def test_tools_returning_nothing_never_ready(clean):
 
 
 @pytest.mark.parametrize("stop", [StopReason.BUDGET_EXHAUSTED, StopReason.NO_PROGRESS, StopReason.POLICY_DENIED,
-                                  StopReason.WAITING_FOR_EVIDENCE, StopReason.WAITING_FOR_HUMAN])
+                                  StopReason.WAITING_EXTERNAL, StopReason.WAITING_HUMAN])
 def test_stop_reason_never_makes_it_ready(clean, stop):
     assert PolicyGateRunner().verify(clean, stop_reason=stop)["readiness"] != "READY"
 

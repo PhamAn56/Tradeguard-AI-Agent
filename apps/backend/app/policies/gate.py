@@ -43,7 +43,8 @@ from pydantic import BaseModel, Field
 from app.policies import catalog
 from app.policies.catalog import Obligation
 from app.policies.ledger import CLOSED, TOOL_FAILURE_RULE, Ledger, ObligationEntry, ObligationStatus
-from app.schemas.transaction import ReadinessStatus, Severity, StopReason
+from app.harness.stop_reasons import StopReason  # one StopReason for Harness and Gate (S2 owns it)
+from app.schemas.transaction import ReadinessStatus, Severity
 
 ST = ObligationStatus
 _OPEN = frozenset({ST.FAILED, ST.ABSTAIN, ST.STALE})
