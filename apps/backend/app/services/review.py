@@ -361,7 +361,7 @@ def active_waivers(store: RunStore, state: dict, policy: ApprovalPolicyConfig) -
     out: dict[str, dict[str, Any]] = {}
     for w in store.list_waivers(run_id, tenant_id):
         rp = policy.roles.get(w["role"])
-        if (w["context_hash"] == snapshot and w["expires_at"] > now_iso
+        if (not w.get("revoked_at") and w["context_hash"] == snapshot and w["expires_at"] > now_iso
                 and rule_waivable(policy, w["rule_id"]) and rp is not None and rp.can_waive):
             out[w["finding_key"]] = w
     return out
@@ -612,7 +612,10 @@ def submit_review(
         eff_policy = policy or load_approval_policy()
         blocked = approval_gate(store, state, eff_policy, require_waivers=enforce_s2)
         if blocked is None:
+            seen = waiver_snapshot(state)
             state = reverify(store, state, eff_policy, persist=False)
+            if is_v2_run(state) and seen != waiver_snapshot(state):
+                raise ReviewError("Ledger changed, evaluate again", "stale_snapshot")
             readiness = compute_readiness_status(state)
             blocked = approval_gate(store, state, eff_policy, require_waivers=enforce_s2)
         if blocked is not None:
@@ -1146,9 +1149,10 @@ def grant_waiver(
     store.add_step(run_id, "waiver", True, detail=f"{finding_key_} waived by {actor_id} ({role})")
     # V2: the waiver closes nothing by itself; S4 re-gates with every waiver S2 still holds (canonical
     # rule + subject + snapshot) and records the new verdict. V1 runs keep the S2-only path.
-    # ponytail: this save can race a concurrent approve's status write; harmless today (approval needs READY,
-    # which only this regate can produce), move to a policy_gate-only update if waive+approve run in parallel.
     regated = reverify(store, state, policy, persist=True)
+    if is_v2_run(state) and (snapshot != waiver_snapshot(regated)
+                             or regated["policy_gate"].get("waivers_rejected")):
+        raise ReviewError("Ledger refused waiver, refresh the run", "waiver_rejected")
     return {**rec, "readiness": readiness_of(regated).status}
 
 

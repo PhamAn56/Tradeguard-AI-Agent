@@ -1,4 +1,18 @@
-# S2 — việc còn lại sau feedback `S2-01-07_Hiep.md` (bàn giao, 2026-12-20)
+# S2 — cập nhật sau bàn giao ngày 20/12/2026
+
+Trạng thái sau commit 474b2a1 được cập nhật trong [hướng dẫn S2](s2-harness-human-control.md).
+Các mục bên dưới là bản bàn giao ban đầu để đối chiếu.
+
+- Đã có giao diện `#/payment`, API ledger, kiểm quyền evaluate, kiểm tra lại khi upload bản sửa trên UI,
+  thu hồi waiver và giao dịch review. S4 lưu thêm kết quả từng rule và lý do từ chối waiver.
+- Harness ghi từng lần retry vào ngân sách phiên. Provider hiện chỉ báo số token, chưa có giá USD thực.
+- Xác nhận làm đổi snapshot, lưu chứng cứ và chạy lại S4. S1 cần quy định cách sử dụng từng loại
+  fact đã xác nhận trong TransactionContext. Hiện xác nhận không thay số liệu chứng từ.
+- Chờ S1 xử lý hash history lưu trên Payment Request. Khi duyệt S2 so snapshot ledger đã xem với
+  snapshot vừa chấm trên history live và yêu cầu evaluate lại nếu khác.
+- Cần kiểm tra riêng với LLM live khi được cấp quyền. Xem [kết quả smoke](s2-smoke.md).
+
+## Bản bàn giao gốc
 
 Nhánh: `feature/s2-harness-human-control` (trên `main @ 3d43aed`). Phạm vi: CHỈ S2 (Hiệp).
 Đọc trước: `AGENTS.md`, `docs/s2-harness-human-control.md`, `docs/architecture/module-ownership.md`.

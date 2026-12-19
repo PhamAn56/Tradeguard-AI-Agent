@@ -262,9 +262,8 @@ class ExecutionBudget:
 
 # ---------------------------------------------------------------------------
 # Model-turn budget used by the V2 tool-use loop (agents/runtime/agent_loop.py).
-# One config source: configs/harness.json. ExecutionBudget above counts tool calls,
-# repeated calls and cost inside AgentHarness.execute_tool; BudgetCounter counts
-# model turns, tokens and wall time. Either one tripping ends the run abnormally.
+# BudgetCounter adapts model turns to the session ExecutionBudget, retaining
+# input/output token details and supporting standalone provider loop tests.
 # ---------------------------------------------------------------------------
 from dataclasses import dataclass, field  # noqa: E402
 
@@ -295,14 +294,27 @@ class BudgetCounter:
     started: float = field(default_factory=time.monotonic)
     forced: Optional[str] = None  # set when the tool-call budget (ExecutionBudget) trips
 
+    ledger: Optional[ExecutionBudget] = None
+
     def charge(self, tokens_in: int = 0, tokens_out: int = 0) -> None:
         self.steps += 1
         self.tokens_in += tokens_in
         self.tokens_out += tokens_out
+        if self.ledger:
+            self.ledger.tokens += tokens_in + tokens_out
+            try:
+                self.ledger.record_step()
+            except BudgetExceededError as exc:
+                self.forced = exc.message
+            self.steps = self.ledger.steps
+            if self.ledger.tokens >= self.ledger.config.max_tokens or self.tokens_in >= self.limits.max_tokens_in:
+                self.forced = "token budget exhausted"
 
     def exceeded(self) -> Optional[str]:
         if self.forced:
             return self.forced
+        if self.ledger and self.ledger.halted_reason:
+            return self.ledger.halted_reason
         if self.steps >= self.limits.max_steps:
             return f"{self.steps}/{self.limits.max_steps} steps"
         if self.tokens_in >= self.limits.max_tokens_in:
@@ -312,7 +324,7 @@ class BudgetCounter:
         return None
 
     def as_dict(self) -> dict:
-        return {"steps": self.steps, "tokens_in": self.tokens_in, "tokens_out": self.tokens_out,
+        return {**(self.ledger.snapshot() if self.ledger else {}), "steps": self.steps, "tokens_in": self.tokens_in, "tokens_out": self.tokens_out,
                 "seconds": round(time.monotonic() - self.started, 2),
                 "limits": {"steps": self.limits.max_steps, "tokens_in": self.limits.max_tokens_in,
                            "seconds": self.limits.max_seconds}}

@@ -40,6 +40,9 @@ from app.core.redaction import redact_obj, redact_text
 from app.harness import AgentHarness, GuardrailError
 from app.harness.guardrails import validate_evidence_sources
 from app.repositories.store import RunStore
+from app.policies.readiness import OBLIGATIONS, is_v2_run, readiness_of, stored_gate
+from app.services.review import active_waivers, reverify, waiver_snapshot
+from app.services.s2_actions import revoke, confirm_proposal, proposal_key
 from app.services.batch import MAX_FILES, process_batch
 from app.services.review import (
     ReviewError,
@@ -791,6 +794,7 @@ def create_app(
                 "trusted_confirmations": trusted_confs,
                 "review_feedback": feedbacks,
                 "waivers": store.list_waivers(run_id, tenant),
+                "is_v2": is_v2_run(st),
                 "agent": st.get("agent_v2"),
                 "engine_version": st.get("engine_version"),
                 "catalog_version": st.get("catalog_version"),
@@ -836,11 +840,105 @@ def create_app(
     @app.post("/api/runs/{run_id}/evaluate")
     def evaluate_run(run_id: str, principal: Principal = Depends(principal_dep), body: dict = Body(default={}), x_tenant_id: Optional[str] = Header(None)):
         from app.agents.runtime.service import evaluate  # noqa: PLC0415
-        st = load_or_404(run_id, tenant_of(x_tenant_id))
+        tenant = tenant_of(x_tenant_id)
+        st = load_or_404(run_id, tenant)
+        _enforce_human_task_action(principal, run_id, tenant, "evaluate", {})
         variant = (body or {}).get("variant", "v2")
         if variant not in ("v2", "v1_75"):
             raise HTTPException(400, "variant must be 'v2' or 'v1_75'")
-        return redact_obj(evaluate(st, store, variant=variant))
+        if not is_v2_run(st):
+            return redact_obj(evaluate(st, store, variant=variant))
+        with store.review_transaction(run_id, tenant):
+            st = load_or_404(run_id, tenant)
+            if st["status"] not in ("awaiting_review", "fix_requested", "pending_second_approval"):
+                raise HTTPException(409, "Run closed")
+            try:
+                seen = waiver_snapshot(st)
+                st = reverify(store, st, a_policy, persist=True)
+                if seen and seen != waiver_snapshot(st):
+                    store.invalidate_approval_steps(run_id, tenant)
+                    if st["status"] == "pending_second_approval":
+                        st["status"] = "awaiting_review"
+                        store.save(st)
+            except ReviewError as exc:
+                raise HTTPException(409, str(exc)) from exc
+        result = evaluate(st, store, variant=variant, save=False)
+        result["verification"]["gate_run_now"] = True
+        with store.review_transaction(run_id, tenant):
+            latest = load_or_404(run_id, tenant)
+            if latest.get("policy_gate") != st.get("policy_gate") or latest["status"] != st["status"] or latest["context_hash"] != st["context_hash"]:
+                raise HTTPException(409, "Run changed")
+            latest["agent_v2"] = result
+            store.save(latest)
+        return redact_obj(result)
+
+    def ledger_view(st, principal):
+        pg = stored_gate(st) or {}
+        agent = st.get("agent_v2") or {}
+        stale = [x for x in _live_stale_reasons(st, st["tenant_id"]) if x != "payment_history_changed"]
+        obligations = {}
+        for oid in OBLIGATIONS:
+            o = pg.get("obligations", {}).get(oid, {"status": "PENDING", "open": []})
+            rules = []
+            for rule in pg.get("rules", {}).get(oid, []):
+                details = [{k: f.get(k) for k in ("subject", "expected", "actual", "severity", "evidence")}
+                           for f in st["decision"]["findings"]
+                           if f["rule_id"] in (rule.get("v1_code"), rule["rule_id"])]
+                rules.append({**rule, "findings": details})
+            obligations[oid] = {**o, "rule_results": rules}
+        approval = approval_view(store, st, principal=principal, policy=a_policy)
+        role = a_policy.roles.get(principal.role)
+        human = principal.principal_type == "human" and approval["can_review"]
+        if stale:
+            approval["can_approve"] = False
+        return redact_obj(dict(run_id=st["run_id"], snapshot=st["context_hash"],
+            payment_request_id=(st["payload"].get("_payment_request") or {}).get("id"),
+            missing_documents=[k for k in DOC_KEYS if not st["payload"].get(k)],
+            can_waive=bool(human and role and role.can_waive),
+            can_confirm=bool(human and role and role.can_confirm_trusted_data),
+            ledger_snapshot=pg.get("ledger_context_hash"), readiness=readiness_of(st).status,
+            complete=pg.get("complete", False), obligations=obligations, stale=stale,
+            stop_reason=pg.get("stop_reason"), status=st["status"], approval=approval,
+            facts=[{**f, "key": proposal_key(st, f)} for f in agent.get("facts", [])],
+            agent={k: agent.get(k) for k in ("actual_variant","provider_mode","stop_reason","trace","tasks","skills","budget")},
+            waivers=list(active_waivers(store, st, a_policy).values())))
+
+    @app.get("/api/runs/{run_id}/ledger")
+    def ledger(run_id: str, principal: Principal = Depends(principal_dep), x_tenant_id: Optional[str] = Header(None)):
+        st = load_or_404(run_id, tenant_of(x_tenant_id))
+        if not is_v2_run(st):
+            raise HTTPException(404, "No V2 ledger")
+        if stored_gate(st) and st["status"] in ("awaiting_review", "pending_second_approval", "fix_requested"):
+            try:
+                live = reverify(store, st, a_policy, persist=False)
+            except ReviewError as exc:
+                raise HTTPException(409, str(exc)) from exc
+            view = ledger_view(live, principal)
+            if waiver_snapshot(st) != waiver_snapshot(live) or readiness_of(st).status != readiness_of(live).status:
+                view["stale"].append("verification_changed")
+                view["approval"]["can_approve"] = False
+                view["facts"] = []
+            return view
+        return ledger_view(st, principal)
+
+    @app.post("/api/runs/{run_id}/waivers/{seq}/revoke")
+    def revoke_endpoint(run_id: str, seq: int, body: dict = Body(...),
+                        principal: Principal = Depends(principal_dep), x_tenant_id: Optional[str] = Header(None)):
+        tenant = tenant_of(x_tenant_id)
+        _enforce_human_task_action(principal, run_id, tenant, "revoke", {})
+        role = a_policy.roles.get(principal.role)
+        if not role or not role.can_waive:
+            raise HTTPException(403, "Controller required")
+        actor = principal.actor_id if principal.auth_mode == "strict" else str(body.get("reviewer") or "").strip()
+        reason = str(body.get("reason") or "").strip()
+        if not actor or not reason:
+            raise HTTPException(422, "Reviewer and reason required")
+        try:
+            with store.review_transaction(run_id, tenant):
+                st = revoke(store, load_or_404(run_id, tenant), seq, actor, reason, a_policy)
+        except ReviewError as err:
+            raise HTTPException(409, str(err)) from err
+        return ledger_view(st, principal)
 
     @app.get("/api/runs/{run_id}/agent")
     def agent_result(run_id: str, principal: Principal = Depends(principal_dep), x_tenant_id: Optional[str] = Header(None)):
@@ -959,30 +1057,34 @@ def create_app(
             reviewer=body.get("reviewer"),
             require_role_header=True,
         )
-        st = store.load(run_id, tenant)
-        if body.get("action") == "approve" and st is not None:
-            # Payment History is not compared with the hash frozen on the PR record at creation (it never
-            # refreshes, so history imported later would block forever): submit_review re-runs the S4 Gate on
-            # the live history and approves only on that READY. Master/policy/documents still stop here.
-            stale = [s for s in _live_stale_reasons(st, tenant) if s != "payment_history_changed"]
-            if stale:
-                return JSONResponse(
-                    {"detail": f"stale_context: trusted context changed ({', '.join(stale)}); "
-                               "re-verify before approval", "code": "stale_context"},
-                    status_code=409,
-                )
         try:
-            rec = submit_review(
-                store,
-                run_id,
-                tenant,
-                body.get("action", ""),
-                body.get("reviewer", ""),
-                body.get("note"),
-                body.get("acknowledged") or [],
-                principal=principal,
-                policy=a_policy,
-            )
+            with store.review_transaction(run_id, tenant):
+                st = store.load(run_id, tenant)
+                if body.get("action") == "approve" and st is not None:
+                    # Payment History is not compared with the hash frozen on the PR record at creation (it never
+                    # refreshes, so history imported later would block forever): submit_review re-runs the S4 Gate on
+                    # the live history and approves only on that READY. Master/policy/documents still stop here.
+                    stale = [s for s in _live_stale_reasons(st, tenant) if s != "payment_history_changed"]
+                    if stale:
+                        return JSONResponse(
+                            {"detail": f"stale_context: trusted context changed ({', '.join(stale)}); "
+                                       "re-verify before approval", "code": "stale_context"},
+                            status_code=409,
+                        )
+                try:
+                    rec = submit_review(
+                        store,
+                        run_id,
+                        tenant,
+                        body.get("action", ""),
+                        body.get("reviewer", ""),
+                        body.get("note"),
+                        body.get("acknowledged") or [],
+                        principal=principal,
+                        policy=a_policy,
+                    )
+                except ReviewForbiddenError as exc:
+                    return _handle_review_forbidden(None, exc)
         except ReviewError as err:
             code = 404 if err.code == "not_found" else 409
             return JSONResponse({"detail": str(err), "code": err.code}, status_code=code)
@@ -1009,17 +1111,21 @@ def create_app(
             require_role_header=True,
         )
         try:
-            rec = grant_waiver(
-                store,
-                run_id,
-                tenant,
-                principal,
-                body.get("finding_key", ""),
-                body.get("reason", ""),
-                body.get("evidence_ref", ""),
-                expires_at=body.get("expires_at"),
-                policy=a_policy,
-            )
+            with store.review_transaction(run_id, tenant):
+                try:
+                    rec = grant_waiver(
+                        store,
+                        run_id,
+                        tenant,
+                        principal,
+                        body.get("finding_key", ""),
+                        body.get("reason", ""),
+                        body.get("evidence_ref", ""),
+                        expires_at=body.get("expires_at"),
+                        policy=a_policy,
+                    )
+                except ReviewForbiddenError as exc:
+                    return _handle_review_forbidden(None, exc)
         except ReviewError as err:
             code = 404 if err.code == "not_found" else 409
             return JSONResponse({"detail": str(err), "code": err.code}, status_code=code)
@@ -1046,6 +1152,14 @@ def create_app(
             require_role_header=True,
         )
         try:
+            st = load_or_404(run_id, tenant)
+            if is_v2_run(st):
+                with store.review_transaction(run_id, tenant):
+                    try:
+                        updated = confirm_proposal(store, load_or_404(run_id, tenant), principal, body, a_policy)
+                    except ReviewForbiddenError as exc:
+                        return _handle_review_forbidden(None, exc)
+                return ledger_view(updated, principal)
             rec = confirm_trusted_data(
                 store,
                 run_id,
