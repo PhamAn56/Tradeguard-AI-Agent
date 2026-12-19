@@ -137,6 +137,9 @@ def history_problem(ctx: TransactionContext) -> Optional[Problem]:
     ref = _target_ref(ctx)
     if not ref or norm_code(hist.invoice_ref) != ref:
         return _abstain("history_mismatch", "Payment history is for a different invoice reference")
+    if any(i.kind == PaidKind.UNSUPPORTED for i in hist.paid_items):
+        return _abstain("unsupported_history_kind", "Payment history has an adjustment, refund or credit note; "
+                                                    "its sign is not guessed, so the amount due is not computed")
     bad = [i for i in hist.paid_items if i.amount <= 0]
     if bad:
         return _abstain("invalid_history", "Payment history has an item that is not a positive amount "

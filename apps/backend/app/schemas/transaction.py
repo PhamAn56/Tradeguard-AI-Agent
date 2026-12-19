@@ -200,6 +200,7 @@ class PaymentTerms(BaseModel):
 class PaidKind(str, Enum):
     DEPOSIT = "deposit"
     PAYMENT = "payment"
+    UNSUPPORTED = "unsupported"  # adjustment / refund / credit note: sign unknown, amount_check abstains
 
 
 class PaidItem(BaseModel):

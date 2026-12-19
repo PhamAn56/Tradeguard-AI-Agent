@@ -15,9 +15,9 @@ Mapping (docs/architecture/s1-s4-contract-handoff.md):
 
 Provenance is carried over unchanged (``source``, ``confirmed_by``, ``confirmed_at``) and never
 invented: a row without ``source`` (legacy) or an entry without source / confirmer reaches the engine
-with ``source=None`` and the engine abstains. An entry kind other than deposit / payment (adjustment,
-credit note, ...) is refused with ``PaymentContextError``. Currency is never converted here: the
-engine compares each item with the invoice currency.
+with ``source=None`` and the engine abstains. Entry kinds other than deposit / payment (adjustment,
+credit note, ...) become ``PaidKind.UNSUPPORTED`` and the engine abstains; no sign is guessed. Currency
+is never converted here: the engine compares each item with the invoice currency.
 
 Any malformed or cross-tenant record raises ``PaymentContextError``; callers treat that as "not
 assessed", never as "nothing found".
@@ -40,13 +40,6 @@ _KINDS = {"deposit": PaidKind.DEPOSIT, "payment": PaidKind.PAYMENT}
 
 class PaymentContextError(ValueError):
     """A stored or supplied Payment Request / History cannot be used as server-side evidence."""
-
-
-def _kind(raw: str) -> PaidKind:
-    try:
-        return _KINDS[raw.strip().lower()]
-    except KeyError:
-        raise PaymentContextError(f"payment history entry kind {raw!r} is not supported") from None
 
 
 class PaymentStore(Protocol):
@@ -84,7 +77,7 @@ def history_view(snap: Optional[PaymentHistorySnapshot]) -> Optional[PaymentHist
     """Canonical S1 snapshot -> engine view; ``None`` when the history is unknown or not trusted."""
     if snap is None or snap.status == PaymentHistoryStatus.UNKNOWN or snap.trust_level != TrustLevel.TRUSTED:
         return None
-    items = [PaidItem(kind=_kind(e.kind), amount=e.amount,
+    items = [PaidItem(kind=_KINDS.get(e.kind.strip().lower(), PaidKind.UNSUPPORTED), amount=e.amount,
                       currency=e.currency, paid_at=e.paid_at, reference=e.entry_id) for e in snap.entries]
     source, confirmed_by = snap.source, snap.confirmed_by
     # One entry without its own provenance taints the whole record: do not let the snapshot vouch for it.
