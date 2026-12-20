@@ -136,6 +136,9 @@ class AblationReport(BaseModel):
     unsafe_ready_count: int = 0
     obligation_completeness_rate: float = 0.0
     investigation_completion_rate: float
+    investigation_cases_count: int = 0
+    investigation_only_resolution_rate: float = 0.0
+    no_progress_count: int = 0
     total_tool_calls: int = 0
     stop_reason_counts: dict[str, int] = Field(default_factory=dict)
     median_latency_ms: float

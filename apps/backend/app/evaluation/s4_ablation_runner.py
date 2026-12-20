@@ -660,8 +660,11 @@ def run_variant_benchmark(
                 tn_cases += 1
 
     n = len(results) or 1
+    inv_only = [r for r in results if r.expected_gate != "READY"]
+    inv_only_rate = round(sum(1 for r in inv_only if r.investigation_resolved_correctly) / len(inv_only), 4) if inv_only else 0.0
     latencies = [r.latency_ms for r in results]
     stop_counts = Counter(r.stop_reason or "UNKNOWN" for r in results)
+    no_progress_count = int(stop_counts.get("NO_PROGRESS", 0))
     total_cost = sum((r.estimated_cost_usd for r in results), Decimal("0"))
     precision = round(tp / (tp + fp), 4) if (tp + fp) else (1.0 if fn == 0 else 0.0)
     recall = round(tp / (tp + fn), 4) if (tp + fn) else 1.0
@@ -685,6 +688,9 @@ def run_variant_benchmark(
         unsafe_ready_count=sum(1 for r in results if r.unsafe_ready),
         obligation_completeness_rate=round(sum(1 for r in results if r.obligations_complete) / n, 4),
         investigation_completion_rate=round(sum(1 for r in results if r.investigation_resolved_correctly) / n, 4),
+        investigation_cases_count=len(inv_only),
+        investigation_only_resolution_rate=inv_only_rate,
+        no_progress_count=no_progress_count,
         total_tool_calls=sum(r.tool_calls for r in results),
         stop_reason_counts=dict(stop_counts),
         median_latency_ms=round(statistics.median(latencies), 2) if latencies else 0.0,
@@ -753,16 +759,22 @@ def render_markdown_report(
         "- **Verification Engine:** `s4_policy_gate_integrated` *(canonical S4 Policy Gate + 6-Obligation Ledger + RunStore)*",
         "- **Scoring Discipline:** Strict scoring — `Inv Resolved` requires exact Gate match, zero unsafe READY, non-abnormal stop, ALL expected risk findings matched (`exp <= pred`), and structured role/action/evidence alignment.",
         "",
+        "## 3-Tier Evaluation Breakdown (TASK D)",
+        "",
+        "- **Tier A — Document Intelligence:** Measured separately in `evaluation/reports/s1_document_intelligence_report.md` (Parser/OCR vs Hybrid, grounding, abstention, cache, latency, tokens, cost).",
+        "- **Tier B — Verification (Canonical S4 Policy Gate):** Gate Accuracy, Finding Precision/Recall/FPR, Unsafe READY, Critical Misses, Obligation Completeness.",
+        "- **Tier C — Investigation (V1.75 vs V2 on non-READY cases only):** `Inv-Only Resolved` counts strictly cases with `expected_gate != READY`, plus `NO_PROGRESS` stop diagnostics.",
+        "",
         "## Summary Metrics",
         "",
-        "| Variant | Execution Mode | Model | Cases | Gate Acc | Finding P / R / FPR | Unsafe READY / Crit | Obl Complete | Inv Resolved | Tool Calls | Latency p50/p95 (ms) | Tokens (in/out) | Est Cost (USD) |",
-        "| :--- | :--- | :--- | ---: | ---: | :--- | ---: | ---: | ---: | ---: | :--- | :--- | ---: |",
+        "| Variant | Execution Mode | Model | Cases | Gate Acc | Finding P / R / FPR | Unsafe READY / Crit | Obl Complete | Inv-Only Resolved | NO_PROGRESS | Tool Calls | Latency p50/p95 (ms) | Tokens (in/out) | Est Cost (USD) |",
+        "| :--- | :--- | :--- | ---: | ---: | :--- | ---: | ---: | ---: | ---: | ---: | :--- | :--- | ---: |",
     ]
     for r in reports:
         lines.append(
             f"| `{r.variant.value}` | `{r.execution_mode.value}` | `{r.model_version or 'n/a'}` | {r.total_cases} | {r.gate_accuracy:.2%} | "
             f"{r.finding_precision:.2f} / {r.finding_recall:.2f} / {r.finding_fpr:.2f} | {r.unsafe_ready_count} / {r.critical_misses} | "
-            f"{r.obligation_completeness_rate:.2%} | {r.investigation_completion_rate:.2%} | {r.total_tool_calls} | "
+            f"{r.obligation_completeness_rate:.2%} | {r.investigation_only_resolution_rate:.2%} ({r.investigation_cases_count} cases) | {r.no_progress_count} | {r.total_tool_calls} | "
             f"{r.median_latency_ms} / {r.p95_latency_ms} | {r.total_tokens_in}/{r.total_tokens_out} | ${r.total_estimated_cost_usd} |"
         )
     lines.extend(

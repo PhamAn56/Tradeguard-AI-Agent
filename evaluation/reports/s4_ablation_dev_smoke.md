@@ -1,19 +1,25 @@
 # S4-08 Ablation Benchmark Report (Dev Smoke (Partial / Pre-Integration))
 
-- **Generated (UTC):** 2026-12-20T07:19:54+00:00
-- **Git Commit SHA:** `637af64`
+- **Generated (UTC):** 2026-12-20T10:48:41+00:00
+- **Git Commit SHA:** `936957e`
 - **Dataset:** `v2_candidate` (`2.0.0-candidate`, status: `candidate_pending_independent_review`, split: `dev`)
 - **Rule Mapping Version:** `1.0.0`
 - **Verification Engine:** `s4_policy_gate_integrated` *(canonical S4 Policy Gate + 6-Obligation Ledger + RunStore)*
 - **Scoring Discipline:** Strict scoring — `Inv Resolved` requires exact Gate match, zero unsafe READY, non-abnormal stop, ALL expected risk findings matched (`exp <= pred`), and structured role/action/evidence alignment.
 
+## 3-Tier Evaluation Breakdown (TASK D)
+
+- **Tier A — Document Intelligence:** Measured separately in `evaluation/reports/s1_document_intelligence_report.md` (Parser/OCR vs Hybrid, grounding, abstention, cache, latency, tokens, cost).
+- **Tier B — Verification (Canonical S4 Policy Gate):** Gate Accuracy, Finding Precision/Recall/FPR, Unsafe READY, Critical Misses, Obligation Completeness.
+- **Tier C — Investigation (V1.75 vs V2 on non-READY cases only):** `Inv-Only Resolved` counts strictly cases with `expected_gate != READY`, plus `NO_PROGRESS` stop diagnostics.
+
 ## Summary Metrics
 
-| Variant | Execution Mode | Model | Cases | Gate Acc | Finding P / R / FPR | Unsafe READY / Crit | Obl Complete | Inv Resolved | Tool Calls | Latency p50/p95 (ms) | Tokens (in/out) | Est Cost (USD) |
-| :--- | :--- | :--- | ---: | ---: | :--- | ---: | ---: | ---: | ---: | :--- | :--- | ---: |
-| `V1` | `deterministic` | `deterministic-v1` | 10 | 80.00% | 0.11 / 0.46 / 0.00 | 0 / 0 | 20.00% | 40.00% | 0 | 36.79 / 68.95 | 0/0 | $0 |
-| `V1.75` | `deterministic` | `rule-scheduler-v1.75` | 10 | 80.00% | 0.11 / 0.46 / 0.00 | 0 / 0 | 20.00% | 20.00% | 88 | 80.66 / 127.01 | 0/0 | $0 |
-| `V2` | `mocked_provider` | `mocked-smoke-v2` | 10 | 80.00% | 0.11 / 0.46 / 0.00 | 0 / 0 | 20.00% | 20.00% | 24 | 54.64 / 61.68 | 0/0 | $0 |
+| Variant | Execution Mode | Model | Cases | Gate Acc | Finding P / R / FPR | Unsafe READY / Crit | Obl Complete | Inv-Only Resolved | NO_PROGRESS | Tool Calls | Latency p50/p95 (ms) | Tokens (in/out) | Est Cost (USD) |
+| :--- | :--- | :--- | ---: | ---: | :--- | ---: | ---: | ---: | ---: | ---: | :--- | :--- | ---: |
+| `V1` | `deterministic` | `deterministic-v1` | 10 | 80.00% | 0.11 / 0.46 / 0.00 | 0 / 0 | 20.00% | 25.00% (8 cases) | 0 | 0 | 34.83 / 61.0 | 0/0 | $0 |
+| `V1.75` | `deterministic` | `rule-scheduler-v1.75` | 10 | 80.00% | 0.11 / 0.46 / 0.00 | 0 / 0 | 20.00% | 0.00% (8 cases) | 0 | 88 | 66.26 / 180.68 | 0/0 | $0 |
+| `V2` | `mocked_provider` | `mocked-smoke-v2` | 10 | 80.00% | 0.11 / 0.46 / 0.00 | 0 / 0 | 20.00% | 0.00% (8 cases) | 8 | 24 | 46.26 / 51.95 | 0/0 | $0 |
 
 ## Per-Case Comparison: V2 vs V1.75
 
