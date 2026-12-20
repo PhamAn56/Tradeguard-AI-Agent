@@ -327,3 +327,118 @@ def test_api_canonical_snapshot_refresh_and_history_staleness_e2e(tmp_path):
     )
     assert ok_approve.status_code == 200, ok_approve.text
     assert store.load(run_id, tenant)["status"] == "approved"
+
+
+def test_two_connection_snapshot_approval_races_fail_closed(tmp_path):
+    """Item 4 Pre-PR Hardening: Independent 2-connection races between re-verification and approval commit.
+
+    Verifies that when a second independent DB connection mutates:
+      (a) payment_history,
+      (b) a competing Payment Request (normalized invoice), or
+      (c) a document revision upload for the same PR,
+    an approval attempt on the first connection ALWAYS fails closed (409) and never lands as approved.
+    """
+    from datetime import datetime, timezone
+    from fastapi.testclient import TestClient
+
+    import make_fixtures
+    from app.api.v1.endpoints.web import create_app
+    from tests.unit.test_payment_request_s1 import render_pdf
+
+    hdr_fm = {"X-Principal-Type": "human", "X-Role": "finance_manager", "X-Actor-Id": "fm.race"}
+
+    def _setup_ready_two_clients(name: str):
+        db_path = str(tmp_path / f"{name}.sqlite")
+        client_a = TestClient(create_app(db_path))
+        client_b = TestClient(create_app(db_path))  # completely separate RunStore + SQLite connection
+        pr = client_a.post(
+            "/api/payment-requests",
+            json={
+                "supplier_id": "SUP-VN-ANPHU",
+                "invoice_ref": "INV-APG-2611",
+                "amount": "13195.00",
+                "currency": "USD",
+                "due_basis": "against_copy_bl",
+            },
+            headers=hdr_fm,
+        ).json()["payment_request"]
+        tenant = pr["tenant_id"]
+        now = datetime.now(timezone.utc).isoformat()
+        client_a.app.state.store.save_payment_history(
+            tenant, "SUP-VN-ANPHU", "INV-APG-2611", "USD", "CONFIRMED_NONE", [],
+            source="erp_ap_ledger_export", confirmed_by="controller@harbourline.hk", confirmed_at=now,
+        )
+        ctx = make_fixtures._fix_versions(make_fixtures.clean_case())
+        files = [
+            ("files", (f"{k}.pdf", render_pdf(k, ctx[k], ctx), "application/pdf"))
+            for k in ("po", "invoice", "packing_list", "bill_of_lading", "payment_instruction")
+        ]
+        up = client_a.post(f"/api/payment-requests/{pr['id']}/documents", files=files, headers=hdr_fm)
+        assert up.status_code == 200, up.text
+        run_id = up.json()["run"]["run_id"]
+        tx_id = up.json()["run"]["transaction_id"]
+        ev = client_a.post(f"/api/runs/{run_id}/evaluate", json={}, headers=hdr_fm)
+        assert ev.status_code == 200, ev.text
+        assert client_a.get(f"/api/runs/{run_id}/ledger", headers=hdr_fm).json()["readiness"] == "READY"
+        return client_a, client_b, pr, tenant, run_id, tx_id, ctx, now
+
+    # (a) Race 1: Connection B mutates payment_history between evaluate and approve
+    ca, cb, pr, tenant, run_id, _tx, _ctx, now = _setup_ready_two_clients("race_history")
+    cb.app.state.store.save_payment_history(
+        tenant, "SUP-VN-ANPHU", "INV-APG-2611", "USD", "RECORDED",
+        [{
+            "entry_id": "PAY-RACE-2CONN",
+            "supplier_id": "SUP-VN-ANPHU",
+            "invoice_ref": "INV-APG-2611",
+            "amount": "2500.00",
+            "currency": "USD",
+            "source": "erp_ap_ledger_export",
+            "confirmed_by": "controller@harbourline.hk",
+            "confirmed_at": now,
+        }],
+        source="erp_ap_ledger_export", confirmed_by="controller@harbourline.hk", confirmed_at=now,
+    )
+    r1 = ca.post(f"/api/runs/{run_id}/review", json={"action": "approve", "reviewer": "fm.race"}, headers=hdr_fm)
+    assert r1.status_code == 409, r1.text
+    assert r1.json()["code"] == "stale_context"
+    assert "payment_history_changed" in r1.json()["detail"]
+    assert ca.app.state.store.load(run_id, tenant)["status"] != "approved"
+
+    # (b) Race 2: Connection B creates competing Payment Request (normalized invoice INVAPG2611)
+    ca, cb, pr, tenant, run_id, _tx, _ctx, _now = _setup_ready_two_clients("race_competing_pr")
+    comp = cb.post(
+        "/api/payment-requests",
+        json={
+            "supplier_id": "SUP-VN-ANPHU",
+            "invoice_ref": "INVAPG2611",
+            "amount": "13195.00",
+            "currency": "USD",
+            "due_basis": "against_copy_bl",
+        },
+        headers=hdr_fm,
+    )
+    assert comp.status_code == 200, comp.text
+    r2 = ca.post(f"/api/runs/{run_id}/review", json={"action": "approve", "reviewer": "fm.race"}, headers=hdr_fm)
+    assert r2.status_code == 409, r2.text
+    assert r2.json()["code"] == "stale_context"
+    assert "duplicate_context_changed" in r2.json()["detail"]
+    assert ca.app.state.store.load(run_id, tenant)["status"] != "approved"
+
+    # (c) Race 3: Connection B uploads a new document revision for the same PR/transaction
+    ca, cb, pr, tenant, run_id, tx_id, ctx, _now = _setup_ready_two_clients("race_doc_revision")
+    ctx["invoice"]["incoterms"]["value"] = "CIF"
+    rev_files = [
+        ("files", (f"{k}.pdf", render_pdf(k, ctx[k], ctx), "application/pdf"))
+        for k in ("po", "invoice", "packing_list", "bill_of_lading", "payment_instruction")
+    ]
+    up_rev = cb.post(
+        f"/api/payment-requests/{pr['id']}/documents",
+        files=rev_files,
+        data={"revision_of": tx_id},
+        headers=hdr_fm,
+    )
+    assert up_rev.status_code == 200, up_rev.text
+    r3 = ca.post(f"/api/runs/{run_id}/review", json={"action": "approve", "reviewer": "fm.race"}, headers=hdr_fm)
+    assert r3.status_code == 409, r3.text
+    assert r3.json()["code"] in ("stale_context", "superseded")
+    assert ca.app.state.store.load(run_id, tenant)["status"] != "approved"
