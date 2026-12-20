@@ -23,6 +23,7 @@ STATIC_FILES = (
     "dashboard.js",
     "detail.js",
     "app.js",
+    "payment.js",
 )
 
 
@@ -32,7 +33,7 @@ def client(tmp_path):
 
 
 # ---------------------------------------------------------------------------
-# AC-13: Dashboard UI V2 static bundle, NovaCore brand, no CDN, separated statuses
+# AC-13: Dashboard UI V2 static bundle, TradeGuard AI product and NovaCore team, no CDN, separated statuses
 # ---------------------------------------------------------------------------
 
 
@@ -44,10 +45,14 @@ def test_static_assets_served_with_novacore_brand_and_no_cdn(_ac, client):
         assert resp.status_code == 200, f"Static file /{name} must be served (got {resp.status_code})"
         contents[name] = resp.text
 
-    # Brand must be NovaCore; no TradeGuard brand text on UI
-    assert "NovaCore" in contents["index.html"] or "Nova<span" in contents["index.html"]
-    for name, body in contents.items():
-        assert "tradeguard" not in body.lower(), f"Found legacy TradeGuard string in {name}"
+    html = contents["index.html"]
+    assert "<title>TradeGuard AI" in html
+    brand = re.search(r'<a class="brand"[^>]*>(.*?)</a>', html, re.S)
+    assert brand and re.sub(r"<[^>]+>", "", brand.group(1)).strip() == "TradeGuard AI"
+    assert "Nhóm NovaCore" in html
+    for credit in ("Nhóm NovaCore", "Team NovaCore"):
+        assert f"TradeGuard AI · {credit}" in contents["i18n.js"]
+    assert '<script src="payment.js">' in html
 
     # No external CDN dependencies in HTML or CSS
     for name in ("index.html", "styles.css"):

@@ -1,4 +1,4 @@
-/* NovaCore UI V2 — API client, XSS escaping, formatting, and upload helpers. */
+/* TradeGuard AI UI V2 — API client, XSS escaping, formatting, and upload helpers. */
 (() => {
   "use strict";
 

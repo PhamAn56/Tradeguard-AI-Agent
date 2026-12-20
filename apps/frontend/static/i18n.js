@@ -1,4 +1,4 @@
-/* NovaCore UI V2 — VI/EN dictionary (default: vi, persisted in localStorage). */
+/* TradeGuard AI UI V2 — VI/EN dictionary (default: vi, persisted in localStorage). */
 (() => {
   "use strict";
 
@@ -19,7 +19,7 @@
       themeLight: "Giao diện sáng",
       themeDark: "Giao diện tối",
       themeToggleLabel: "Chuyển giao diện sáng / tối",
-      footerNote: "NovaCore · Hỗ trợ quyết định — không tự chuyển tiền hay gửi email.",
+      footerNote: "TradeGuard AI · Nhóm NovaCore · Hỗ trợ quyết định — không tự chuyển tiền hay gửi email.",
 
       /* Dashboard */
       dashTitle: "Kiểm soát thanh toán T/T",
@@ -250,7 +250,7 @@
       themeLight: "Light mode",
       themeDark: "Dark mode",
       themeToggleLabel: "Toggle light / dark theme",
-      footerNote: "NovaCore · Decision support — no auto transfer or email.",
+      footerNote: "TradeGuard AI · Team NovaCore · Decision support — no auto transfer or email.",
 
       /* Dashboard */
       dashTitle: "T/T Payment Control",

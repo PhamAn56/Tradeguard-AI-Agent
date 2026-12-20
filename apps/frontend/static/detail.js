@@ -1,4 +1,4 @@
-/* NovaCore UI V2 — Transaction Detail view (#/run/<run_id>). */
+/* TradeGuard AI UI V2 — Transaction Detail view (#/run/<run_id>). */
 (() => {
   "use strict";
 
@@ -1084,6 +1084,13 @@
       ui.harness = h;
       ui.harnessErr = harnessErr;
       draw(app, d, h, harnessErr);
+      if (d.is_v2) {
+        const link = document.createElement("a");
+        link.href = "#/payment/" + encId;
+        link.className = "btn";
+        link.textContent = "Policy Gate V2";
+        app.prepend(link);
+      }
     } catch (e) {
       renderError(app, runId, e);
     }
