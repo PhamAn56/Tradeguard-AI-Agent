@@ -1,5 +1,7 @@
 # TradeGuard AI
 
+Developed by **Team NovaCore**.
+
 **Cross-border Transaction & Payment Risk Agent** for pre-payment verification of international T/T payments between Hong Kong buyers and Vietnamese suppliers (Hong Kong AI Agents Challenge).
 
 > **Core Architecture Principle (BRD v1.3):** *Harness verifies — Agent investigates — Human decides.*
@@ -24,7 +26,7 @@
   - S4-07 Independent Dataset Infrastructure (`datasets/evaluation/v2_candidate/`: 10 dev + 20 holdout candidate cases, `candidate_pending_independent_review`, LF SHA-256 manifest, strict `RuntimeCaseInput` vs `CaseGroundTruth` separation).
   - S4-08 Executable Ablation Benchmark (`app/evaluation/s4_ablation_runner.py`: unified `V1`, `V1.75`, and `V2` adapters with zero ground-truth leakage).
   - S4-09 Consolidated Financial Safety Suite (`tests/smoke/test_safety_suite_s4_09.py`: 13 active passing checks + 7 `blocked_by_dependency` checks; the 4 S2 ones can now be enabled, 3 still await S4).
-- **S2 — Harness & Human Control (Hiệp, audit fixes 19/12):** one server-side `approval_gate()` for API and UI (READY-only; `NEEDS_REVIEW` only with a valid waiver per open finding — a note/ack is not a waiver), separate waiver API (Controller, catalog-W rules only, never Critical, reason + evidence, bound to `context_hash`, expiring), re-verify of Payment Request context at approval (`409 stale_context`), concurrent approval → `409 concurrent_approval`, RBAC + two-level maker-checker (legacy no-role path can no longer skip two-level), Harness dispatch adapter `app/harness/dispatch.py`, NovaCore Review UI V2, Docker + PostgreSQL 16. Details: [docs/s2-harness-human-control.md](docs/s2-harness-human-control.md).
+- **S2 — Harness & Human Control (Hiệp, audit fixes 19/12):** one server-side `approval_gate()` for API and UI (READY-only; `NEEDS_REVIEW` only with a valid waiver per open finding — a note/ack is not a waiver), separate waiver API (Controller, catalog-W rules only, never Critical, reason + evidence, bound to `context_hash`, expiring), re-verify of Payment Request context at approval (`409 stale_context`), concurrent approval → `409 concurrent_approval`, RBAC + two-level maker-checker (legacy no-role path can no longer skip two-level), Harness dispatch adapter `app/harness/dispatch.py`, TradeGuard AI Review UI V2, Docker + PostgreSQL 16. Details: [docs/s2-harness-human-control.md](docs/s2-harness-human-control.md).
   - **Not yet wired:** S3 must call `harnessed_dispatch` from `agents/runtime/service.py`; `approval_gate` switches to the S4 Gate when `feature/s4` merges. Until then every V2 Payment Request stays `NOT_ASSESSED` and cannot be approved (fail-closed by design).
 
 ### In Progress / Pending Integration
@@ -97,7 +99,7 @@ tradeguard-ai/
 | Scope | Owner | Architectural Ownership | Status on `main` |
 | :--- | :--- | :--- | :--- |
 | **S1** | **An** | Data foundation, Trusted Boundary, Payment Request, Hybrid Extraction (`SKILL-001`), Evidence Grounding (`RULE-039/040`), PO Reconstruction (`SKILL-003`), S1-07 Eval | Merged (`PR #5`, `PR #6`); live LLM eval pending `ANTHROPIC_API_KEY` |
-| **S2** | **Hiệp** | Harness, permissions, READY-only approval & waiver human control, RBAC, NovaCore Review UI V2, Docker | Merged; S3 dispatch wiring + S4 Gate hookup pending |
+| **S2** | **Hiệp** | Harness, permissions, READY-only approval & waiver human control, RBAC, TradeGuard AI Review UI V2, Docker | V2 review integrated on the S2 branch. See [smoke results](docs/s2-smoke.md) |
 | **S3** | **Thành** | Agent Runtime, Skill Registry, Tool Registry, Investigation Skills (`SKILL-007/008/011`), V1.75 baseline | Merged (`PR #3`) |
 | **S4-Rules** | **Hợp** | Financial Rules, Obligation Ledger, Deterministic Policy Gate, `OBL-AMT` / `RULE-036` checks | Ready on `feature/s4` (pending merge) |
 | **S4-Eval** | **An** | Independent Holdout Dataset (`S4-07`), Executable Ablation Benchmark (`S4-08`), Consolidated Safety Suite (`S4-09`) | Merged (`PR #6`); final live & post-merge acceptance pending |

@@ -121,6 +121,10 @@ CREATE TABLE IF NOT EXISTS review_feedback (
     created_at TEXT NOT NULL,
     PRIMARY KEY (run_id, seq)
 );
+CREATE TABLE IF NOT EXISTS waiver_revocations (
+    run_id TEXT NOT NULL, seq INTEGER NOT NULL, revoked_at TEXT NOT NULL,
+    revoked_by TEXT NOT NULL, reason TEXT NOT NULL, PRIMARY KEY(run_id, seq)
+);
 CREATE TABLE IF NOT EXISTS waivers (
     run_id TEXT NOT NULL,
     seq INTEGER NOT NULL,
@@ -279,12 +283,28 @@ class RunStore:
     @contextmanager
     def _tx(self) -> Iterator[None]:
         with self._lock:
-            if self.pg:
+            if getattr(self, "_review_transaction", False):
+                yield
+            elif self.pg:
                 with self._db.transaction():
                     yield
             else:
                 with self._db:
                     yield
+
+    @contextmanager
+    def review_transaction(self, run_id: str, tenant: str):
+        """Serialize short review writes across connections, including nested store calls."""
+        with self._tx():
+            if self.pg:
+                self._one("SELECT run_id FROM runs WHERE run_id=? AND tenant_id=? FOR UPDATE", (run_id, tenant))
+            elif not self._db.in_transaction:
+                self._x("BEGIN IMMEDIATE")
+            self._review_transaction = True
+            try:
+                yield
+            finally:
+                self._review_transaction = False
 
     def _next_seq(self, table: str, run_id: str) -> int:
         return int(self._one(f"SELECT COALESCE(MAX(seq),0)+1 AS n FROM {table} WHERE run_id=?", (run_id,))["n"])
@@ -321,13 +341,20 @@ class RunStore:
             (tenant_id, transaction_id, exclude))
         return json.loads(r["state_json"]) if r else None
 
-    def set_status(self, run_id: str, status: str) -> None:
+    def set_status(self, run_id: str, status: str, *, expected_context_hash: Optional[str] = None) -> bool:
+        """Write the run status. With ``expected_context_hash`` the write is conditional (CAS): it happens only
+        if the stored snapshot is still that one, checked in the same UPDATE, so a revision saved by another
+        connection between the checks and this write makes it a no-op (returns False) on SQLite and PostgreSQL."""
         with self._tx():
             r = self._one("SELECT state_json FROM runs WHERE run_id=?", (run_id,))
             st = json.loads(r["state_json"])
             st["status"] = status
-            self._x("UPDATE runs SET status=?, state_json=?, updated_at=? WHERE run_id=?",
-                    (status, json.dumps(st, default=str), now(), run_id))
+            sql, args = "UPDATE runs SET status=?, state_json=?, updated_at=? WHERE run_id=?", [
+                status, json.dumps(st, default=str), now(), run_id]
+            if expected_context_hash is not None:
+                sql += " AND context_hash=?"
+                args.append(expected_context_hash)
+            return int(self._x(sql, args).rowcount or 0) == 1
 
     def list_runs(self, tenant_id: str, transaction_id: str | None = None) -> list[dict[str, Any]]:
         q, args = "SELECT state_json FROM runs WHERE tenant_id=?", [tenant_id]
@@ -769,7 +796,7 @@ class RunStore:
 
     def list_waivers(self, run_id: str, tenant_id: str) -> list[dict[str, Any]]:
         self._require_run_tenant(run_id, tenant_id)
-        return self._all("SELECT * FROM waivers WHERE run_id=? ORDER BY seq", (run_id,))
+        return self._all("SELECT w.*, r.revoked_at, r.revoked_by FROM waivers w LEFT JOIN waiver_revocations r USING(run_id,seq) WHERE w.run_id=? ORDER BY w.seq", (run_id,))
 
     # ------------------------------------------------- payment requests (S1-03 / S4-04 unified)
     def save_payment_request(self, pr: dict[str, Any]) -> None:

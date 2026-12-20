@@ -1,4 +1,4 @@
-# Tài liệu khởi động nhanh và trạng thái dự án (NovaCore / TradeGuard AI)
+# TradeGuard AI — Tài liệu khởi động và bàn giao của nhóm NovaCore
 
 Cập nhật: 2026-12-19. Tài liệu này cung cấp bối cảnh cuộc thi, hiện trạng triển khai từng phân hệ S1-S5, cách chạy nhanh và các ràng buộc bắt buộc để mọi phiên AI mới mở repo `Tradeguard-AI-Agent` có thể tiếp tục công việc ngay mà không làm hỏng phần đã hoàn thành.
 
@@ -9,7 +9,7 @@ Cập nhật: 2026-12-19. Tài liệu này cung cấp bối cảnh cuộc thi, h
 - Hạn nộp vòng Đăng ký (Proposal PPT và Demo Video): **03/01/2027**.
 - Bài toán: AI Agent kiểm soát bộ chứng từ xuất nhập khẩu (PO, Invoice, Packing List, Bill of Lading, Payment Instruction) và đề nghị thanh toán T/T xuyên biên giới từ doanh nghiệp nhập khẩu Hong Kong sang nhà cung cấp Việt Nam trước khi tiền rời tài khoản.
 - Kiến trúc V2: Modular Monolith trong monorepo (`apps/backend/`, `apps/frontend/`), vận hành theo nguyên tắc "Harness verifies, Agent investigates, Human decides".
-- Thương hiệu hiển thị: giao diện Review UI V2 hiện dùng thương hiệu **NovaCore** (`apps/frontend/static/logo.png`), trong khi tên repository giữ nguyên `Tradeguard-AI-Agent`. Nhóm cần thống nhất một tên gọi (NovaCore hoặc TradeGuard AI) trước khi chốt slide PPT và video demo.
+- **TradeGuard AI** là tên sản phẩm. **NovaCore** là tên nhóm phát triển. Dùng cách gọi này trên giao diện, slide và video demo.
 
 ## 2. Phân công S1-S5 và tiến độ hiện tại (2026-12-19)
 
@@ -39,7 +39,7 @@ Chi tiết giao diện ghép nối giữa các phân hệ xem tại [docs/archit
 
 Chạy các lệnh dưới đây từ thư mục gốc repo `Tradeguard-AI-Agent` (PowerShell trên Windows):
 
-### Chạy bằng Docker Compose (PostgreSQL 16 + FastAPI + NovaCore UI)
+### Chạy bằng Docker Compose (PostgreSQL 16 + FastAPI + TradeGuard AI UI)
 
 ```powershell
 Copy-Item .env.example .env
@@ -93,4 +93,4 @@ Mọi phiên AI làm việc trên repo phải tuân thủ các ràng buộc tron
 3. Hợp (S4) + Hiệp: khi S4 merge, `approval_gate()` đọc Gate S4 thay cho `compute_readiness_status` + `_v2_approval_blocker`; `waivable_rule_ids` đọc từ `WAIVABLE_RULES` của catalog; waiver ghi vào Ledger (`waiver_id`).
 4. An (S4-09): 4 test stub đang skip chờ S2 (BUG-04, BUG-05, invalid waiver, concurrent approval) có thể bật — logic đã có test trong `tests/unit/test_review_s2.py`, `tests/smoke/test_web_api_s2.py`.
 5. Chạy test PostgreSQL thật (`TG_PG_URL`) cho bảng `waivers` và race approval; Docker compose sạch 3 lượt.
-6. Thống nhất tên hiển thị (NovaCore / TradeGuard AI) trước khi làm slide và video (hạn **03/01/2027**).
+6. Kiểm tra tên sản phẩm TradeGuard AI và tên nhóm NovaCore trên slide và video.

@@ -52,3 +52,36 @@ def test_api_batch_and_review_on_postgres(pg_url):
     assert cl.get(f"/api/files/{sha}").content[:5] == b"%PDF-"
     assert cl.post(f"/api/runs/{rid}/review", json={"action": "approve", "reviewer": "AP"}).status_code == 200
     assert cl.get(f"/api/runs/{rid}").json()["approval"]["approval_valid"]
+
+
+def test_concurrent_approval_and_status_cas_on_postgres(pg_url):
+    """S2-05 on PostgreSQL: two connections approving one snapshot -> one winner; a status write on a snapshot
+    that changed underneath (another connection saved a revision) is refused by the conditional UPDATE."""
+    import threading
+
+    from fastapi.testclient import TestClient
+
+    from app.api.v1.endpoints.web import create_app
+    from app.repositories.store import RunStore
+    from tests.smoke.test_safety_suite_s4_09 import _approve, _v2_run
+
+    a = TestClient(create_app(pg_url))
+    run_id, tenant = _v2_run(a)
+    b = TestClient(create_app(pg_url))
+    gate, codes = threading.Barrier(2), []
+
+    def go(cl, who):
+        gate.wait()
+        codes.append(_approve(cl, run_id, reviewer=who).status_code)
+
+    ts = [threading.Thread(target=go, args=(a, "fm.one")), threading.Thread(target=go, args=(b, "fm.two"))]
+    [t.start() for t in ts]
+    [t.join() for t in ts]
+    assert sorted(codes) == [200, 409], codes
+
+    s1, s2 = RunStore(pg_url), RunStore(pg_url)
+    st = s1.load(run_id, tenant)
+    old = st["context_hash"]
+    s2.save({**st, "context_hash": "newer-revision"})
+    assert s1.set_status(run_id, "approved", expected_context_hash=old) is False
+    assert s1.set_status(run_id, "awaiting_review", expected_context_hash="newer-revision") is True

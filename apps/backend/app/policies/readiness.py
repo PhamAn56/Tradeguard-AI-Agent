@@ -136,6 +136,8 @@ def record_gate_result(state: dict, result: Any) -> dict:
     out["policy_gate"] = {
         "readiness": res["readiness"], "decision": res.get("decision"), "complete": res["complete"],
         "engine_used": res.get("engine_used"), "state_context_hash": state.get("context_hash"),
+        "rules": {o["id"]: o.get("rule_results", []) for o in ledger.get("obligations", [])},
+        "waivers_rejected": raw.get("waivers_rejected", []),
         "ledger_context_hash": ledger.get("context_hash"), "gate": raw.get("gate"),
         "stop_reason": raw.get("stop_reason"), "obligations": _ledger_obligations(ledger),
     }

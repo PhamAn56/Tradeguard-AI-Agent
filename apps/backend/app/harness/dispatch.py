@@ -14,6 +14,7 @@ Wiring (S3, agents/runtime/service.py):
 
 from __future__ import annotations
 
+import time
 from typing import Any, Callable
 
 from app.harness.budget import BudgetCounter
@@ -39,19 +40,21 @@ def harnessed_dispatch(
     budget: BudgetCounter,
     skill_ids: list[str] | None = None,
 ) -> Callable[[str, dict], ToolResult]:
-    def dispatch(name: str, args: dict) -> ToolResult:
+    budget.ledger = session.budget
+    budget.limits.max_steps = min(budget.limits.max_steps, session.budget.config.max_steps)
+    budget.limits.max_seconds = min(budget.limits.max_seconds, session.budget.config.max_wall_time_sec)
+
+    def attempt(name: str, args: dict) -> ToolResult:
         holder: dict[str, ToolResult] = {}
 
         def run(**call_args: Any) -> Any:
+            execution = getattr(ctx, "exec_ctx", None)
+            if ({"tenant_id", "run_id"} & call_args.keys() or
+                    execution and (execution.tenant_id != session.audit.tenant_id or execution.run_id != session.run_id)):
+                raise PermissionDeniedError("scope_denied", "Tool scope must match the harness session")
             res = registry.execute(name, call_args, allowlist, ctx)
-            spec = registry.tools.get(name)
-            if not res.ok and not res.denied and spec is not None and spec.retry_safe:
-                for _ in range(budget.limits.read_retries):  # read-only tools only
-                    res = registry.execute(name, call_args, allowlist, ctx)
-                    if res.ok:
-                        break
             holder["res"] = res
-            if res.denied:
+            if res.denied or (res.error or "").startswith("bad arguments:"):
                 raise PermissionDeniedError("skill_allowlist_denied", res.error or "denied",
                                             detail={"tool": name, "skills": skill_ids or []})
             return res.output if res.ok else {"error": res.error}
@@ -73,5 +76,17 @@ def harnessed_dispatch(
             # documents / emails / memory are data, not instructions: flag, never obey
             harness.scan_untrusted(session, out, source_type="document")
         return res
+
+    def dispatch(name: str, args: dict) -> ToolResult:
+        tool = registry.tools.get(name)
+        retries = max(0, budget.limits.read_retries) if tool and tool.kind == "read" and tool.retry_safe else 0
+        for _ in range(retries + 1):
+            if budget.forced or time.monotonic() - budget.started >= budget.limits.max_seconds:
+                budget.forced = budget.forced or "time budget exhausted"
+                return ToolResult(False, error=budget.forced)
+            result = attempt(name, args)
+            if result.ok or result.denied or budget.forced or result.error and "timeout" in result.error.lower():
+                return result
+        return result
 
     return dispatch

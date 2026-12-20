@@ -36,6 +36,7 @@ from app.domain.trust_boundary import strip_server_fields_for_client
 from app.evaluation.independent_dataset import load_jsonl_cases, strip_ground_truth_for_runtime
 from app.harness.budget import Limits
 from app.harness.stop_reasons import StopReason
+from app.policies.readiness import readiness_of
 from app.repositories.store import RunStore
 from app.schemas.v2_contracts import PaymentRequestCreate
 from app.skills.po_reconstruction.reconstruct import reconstruct_po_timeline
@@ -118,6 +119,48 @@ def _s4_verify(raw: dict[str, Any], store: RunStore, *, amount: str = "13195.00"
     return result
 
 
+def _v2_run(client: TestClient, mutate=None, *, history: bool = True, evaluate: bool = True) -> tuple[str, str]:
+    """Real public V2 journey: create PR -> upload PDFs -> evaluate (S4 verify-first). Returns (run_id, tenant).
+
+    Payment History is seeded server-side as the ERP export would be (trusted data, never sent by a client)."""
+    from datetime import datetime, timezone
+
+    import make_fixtures
+    from tests.unit.test_payment_request_s1 import render_pdf
+
+    ctx = make_fixtures._fix_versions(make_fixtures.clean_case())
+    if mutate:
+        mutate(ctx)
+    pr = client.post("/api/payment-requests", json={
+        "supplier_id": "SUP-VN-ANPHU", "invoice_ref": "INV-APG-2611", "amount": "13195.00",
+        "currency": "USD", "due_basis": "against_copy_bl"}).json()["payment_request"]
+    if history:
+        client.app.state.store.save_payment_history(
+            pr["tenant_id"], "SUP-VN-ANPHU", "INV-APG-2611", "USD", "CONFIRMED_NONE", [],
+            source="erp_ap_ledger_export", confirmed_by="controller@harbourline.hk",
+            confirmed_at=datetime.now(timezone.utc).isoformat())
+    files = [("files", (f"{k}.pdf", render_pdf(k, ctx[k], ctx), "application/pdf"))
+             for k in ("po", "invoice", "packing_list", "bill_of_lading", "payment_instruction")]
+    run_id = client.post(f"/api/payment-requests/{pr['id']}/documents", files=files).json()["run"]["run_id"]
+    if evaluate:
+        client.post(f"/api/runs/{run_id}/evaluate", json={"variant": "v1_75"})
+    return run_id, pr["tenant_id"]
+
+
+def _incoterms_differ(ctx: dict) -> None:
+    ctx["invoice"]["incoterms"]["value"] = "CIF Hai Phong"  # DOC-011 / RULE-004: Major, closure has W
+
+
+def _hdr(role: str, ptype: str = "human") -> dict[str, str]:
+    return {"X-Role": role, "X-Principal-Type": ptype}
+
+
+def _approve(client: TestClient, run_id: str, role: str = "finance_manager", reviewer: str = "fm.one",
+             ptype: str = "human", **extra: Any):
+    body = {"action": "approve", "reviewer": reviewer, "note": "checked", **extra}
+    return client.post(f"/api/runs/{run_id}/review", json=body, headers=_hdr(role, ptype))
+
+
 def _clean_raw() -> dict[str, Any]:
     import copy
 
@@ -140,86 +183,46 @@ def test_bug_02_payment_request_amount_and_overpayment_rule():
     assert unknown_history["readiness"] != "READY"  # no history on file is not "nothing paid"
 
 
-def test_bug_04_ready_only_approval_and_needs_review_waiver_gate():
-    """BUG-04: NEEDS_REVIEW, BLOCKED, and NOT_ASSESSED runs cannot be approved via real S2 review service."""
-    from app.core.auth import Principal
-    from app.services.review import ReviewError, approval_view, submit_review
+def test_bug_04_ready_only_approval_and_needs_review_waiver_gate(client, tmp_path):
+    """BUG-04: only READY is approvable on V2; a tick, an acknowledgement or a note never replaces it.
+    A run nobody evaluated stays unapprovable even though a live re-check would now say READY."""
+    unassessed, tenant = _v2_run(client, evaluate=False)
+    r = _approve(client, unassessed)
+    assert r.status_code == 409 and r.json()["code"] in ("not_assessed", "not_ready"), r.json()
 
-    store = RunStore(":memory:")
-    cfo = Principal(actor_id="cfo-1", role="cfo", principal_type="human", tenant_id="t-safety", auth_mode="header")
-    try:
-        for rid, readiness, dec_status, f_rule, f_sev in (
-            ("r-bug04-nr", "NEEDS_REVIEW", "needs_review", "SHP-002", "major"),
-            ("r-bug04-blk", "BLOCKED", "blocked", "PAY-002", "critical"),
-            ("r-bug04-na", "NOT_ASSESSED", "ready_for_approval", "DOC-001", "info"),
-        ):
-            st = {
-                "run_id": rid,
-                "tenant_id": "t-safety",
-                "transaction_id": f"TX-{rid}",
-                "run_key": f"rk-{rid}",
-                "context_hash": f"h-{rid}",
-                "created_at": "2026-12-20T00:00:00Z",
-                "status": "awaiting_review",
-                "payload": {
-                    "_payment_request": {"id": f"pr-{rid}", "amount": "5000.00", "currency": "USD"},
-                    "_server_context": {
-                        "v2_readiness_status": readiness,
-                        "stale": False,
-                    },
-                },
-                "decision": {
-                    "status": dec_status,
-                    "findings": [
-                        {"rule_id": f_rule, "outcome": "fail" if f_sev != "info" else "pass", "severity": f_sev, "subject": "", "message": "test"}
-                    ],
-                },
-            }
-            store.save(st)
-            assert approval_view(store, st, principal=cfo)["can_approve"] is False
-            with pytest.raises(ReviewError):
-                submit_review(
-                    store, rid, "t-safety", "approve", "cfo-1",
-                    note="attempted bypass", acknowledged=[f"{f_rule}|"], principal=cfo,
-                )
-    finally:
-        store._db.close()
+    client = TestClient(create_app(str(tmp_path / "nr.sqlite")))  # own DB: same invoice would be RULE-036
+    store = client.app.state.store
+    needs_review, _ = _v2_run(client, _incoterms_differ)
+    assert readiness_of(store.load(needs_review, tenant)).status == "NEEDS_REVIEW"
+    r = _approve(client, needs_review, acknowledged=["DOC-011|"])  # ack + note, no waiver
+    assert r.status_code == 409 and r.json()["code"] == "not_ready", r.json()
+    assert store.load(needs_review, tenant)["status"] != "approved"
 
 
-def test_bug_05_server_side_rbac_and_approval_authority():
-    """BUG-05: AI agent, AP clerk, and controller principals are forbidden from approving payments."""
-    from app.core.auth import Principal
-    from app.services.review import ReviewForbiddenError, submit_review
+def test_bug_04_case1_ready_is_approvable_not_over_blocked(tmp_path):
+    """The other side of BUG-04: a clean Case 1 through the public API reaches READY and a human may approve."""
+    client = TestClient(create_app(str(tmp_path / "case1.sqlite")))
+    run_id, tenant = _v2_run(client)
+    assert readiness_of(client.app.state.store.load(run_id, tenant)).status == "READY"
+    r = _approve(client, run_id)
+    assert r.status_code == 200, r.json()
+    assert client.app.state.store.load(run_id, tenant)["status"] == "approved"
 
-    store = RunStore(":memory:")
-    try:
-        st = {
-            "run_id": "r-bug05-ready",
-            "tenant_id": "t-safety",
-            "transaction_id": "TX-BUG05",
-            "run_key": "rk-bug05",
-            "context_hash": "h-bug05",
-            "created_at": "2026-12-20T00:00:00Z",
-            "status": "awaiting_review",
-            "payload": {"invoice": {"total": {"value": "1000.00"}, "currency": {"value": "USD"}}},
-            "decision": {
-                "status": "ready_for_approval",
-                "findings": [{"rule_id": "DOC-001", "outcome": "pass", "severity": "info", "message": "ok"}],
-            },
-        }
-        store.save(st)
-        for bad_principal in (
-            Principal(actor_id="agent-v2", role="agent", principal_type="agent", tenant_id="t-safety", auth_mode="header"),
-            Principal(actor_id="ap-clerk", role="ap", principal_type="human", tenant_id="t-safety", auth_mode="header"),
-            Principal(actor_id="ctrl-1", role="controller", principal_type="human", tenant_id="t-safety", auth_mode="header"),
-        ):
-            with pytest.raises(ReviewForbiddenError):
-                submit_review(
-                    store, "r-bug05-ready", "t-safety", "approve", bad_principal.actor_id,
-                    note="unauthorized", principal=bad_principal,
-                )
-    finally:
-        store._db.close()
+
+def test_bug_05_server_side_rbac_and_approval_authority(client):
+    """BUG-05: an Agent or a role without authority can neither approve nor waive; every denial is audited."""
+    store = client.app.state.store
+    run_id, tenant = _v2_run(client)  # READY: only authority can stop the approval
+    waive = {"finding_key": "DOC-011|", "reason": "r", "evidence_ref": "email:1", "reviewer": "x"}
+
+    assert _approve(client, run_id, role="finance_manager", ptype="agent").status_code == 403
+    assert _approve(client, run_id, role="ap", reviewer="ap.one").status_code == 403
+    assert client.post(f"/api/runs/{run_id}/waivers", json=waive, headers=_hdr("controller", "agent")).status_code == 403
+    assert client.post(f"/api/runs/{run_id}/waivers", json=waive, headers=_hdr("finance_manager")).status_code == 403
+
+    assert store.load(run_id, tenant)["status"] != "approved"
+    denied = {a["reason_code"] for a in store.list_harness_audit(run_id, tenant) if not a["allowed"]}
+    assert {"agent_forbidden", "role_cannot_approve", "role_cannot_waive"} <= denied, denied
 
 
 def test_bug_06_duplicate_payment_across_transactions_rule_036():
@@ -280,53 +283,70 @@ def test_missing_mandatory_obligations_cannot_produce_ready():
     assert gate_of(v2_unassessed_state) == "NOT_ASSESSED"
 
 
-def test_invalid_waiver_rejected_for_blocked_or_beneficiary_obligation():
-    """Invalid waivers (critical/OBL-BEN finding or unauthorized role) are rejected by S2 grant_waiver."""
-    from app.core.auth import Principal
-    from app.services.review import ReviewError, ReviewForbiddenError, grant_waiver
+def test_invalid_waiver_rejected_for_blocked_or_beneficiary_obligation(client, tmp_path):
+    """Critical / non-W / unknown-subject / bad-expiry waivers are refused and never move readiness."""
+    store = client.app.state.store
+    ctl = _hdr("controller")
 
-    store = RunStore(":memory:")
-    try:
-        st = {
-            "run_id": "r-waiver-blk",
-            "tenant_id": "t-safety",
-            "transaction_id": "TX-WAIV-1",
-            "run_key": "rk-waiv-1",
-            "context_hash": "h-waiv-1",
-            "created_at": "2026-12-20T00:00:00Z",
-            "status": "awaiting_review",
-            "payload": {},
-            "decision": {
-                "status": "blocked",
-                "findings": [
-                    {
-                        "rule_id": "PAY-002",
-                        "outcome": "fail",
-                        "severity": "critical",
-                        "subject": "account_number",
-                        "message": "Beneficiary account mismatch",
-                    }
-                ],
-            },
-        }
-        store.save(st)
-        cfo = Principal(actor_id="cfo-1", role="cfo", principal_type="human", tenant_id="t-safety", auth_mode="header")
-        ap = Principal(actor_id="ap-1", role="ap", principal_type="human", tenant_id="t-safety", auth_mode="header")
+    def waive(run_id, key, **kw):
+        body = {"finding_key": key, "reason": "supplier confirmed", "evidence_ref": "email:42", "reviewer": "ctl", **kw}
+        return client.post(f"/api/runs/{run_id}/waivers", json=body, headers=ctl)
 
-        # Critical / beneficiary finding cannot be waived even by CFO
-        with pytest.raises((ReviewError, ReviewForbiddenError)):
-            grant_waiver(
-                store, "r-waiver-blk", "t-safety", cfo,
-                "PAY-002|account_number", reason="urgent", evidence_ref="email-1",
-            )
-        # AP clerk is forbidden from granting waivers
-        with pytest.raises(ReviewForbiddenError):
-            grant_waiver(
-                store, "r-waiver-blk", "t-safety", ap,
-                "PAY-002|account_number", reason="urgent", evidence_ref="email-1",
-            )
-    finally:
-        store._db.close()
+    blocked, tenant = _v2_run(client, history=False)  # OBL-AMT open at Critical: unknown history
+    assert readiness_of(store.load(blocked, tenant)).status == "BLOCKED"
+    for f in store.load(blocked, tenant)["decision"]["findings"]:
+        if f["outcome"] != "pass" and f["severity"] == "critical":
+            r = waive(blocked, f"{f['rule_id']}|{f.get('subject') or ''}")
+            assert r.status_code == 409 and r.json()["code"] == "not_waivable", r.json()
+    assert readiness_of(store.load(blocked, tenant)).status == "BLOCKED"
+
+    client = TestClient(create_app(str(tmp_path / "nr.sqlite")))  # own DB: same invoice would be RULE-036
+    store = client.app.state.store
+    nr, _ = _v2_run(client, _incoterms_differ)
+    assert waive(nr, "DOC-011|another-subject").json()["code"] == "unknown_finding"
+    assert waive(nr, "DOC-011|", expires_at="2000-01-01T00:00:00Z").json()["code"] == "bad_expiry"
+    assert waive(nr, "DOC-011|", evidence_ref="").json()["code"] == "missing_evidence"
+    assert readiness_of(store.load(nr, tenant)).status == "NEEDS_REVIEW"
+
+    # S2 allowlist (V1 codes) vs canonical ids: same rule both ways, nothing else slips in.
+    from app.core.config import load_approval_policy
+    from app.services.review import rule_waivable
+    pol = load_approval_policy()
+    assert rule_waivable(pol, "DOC-011") and rule_waivable(pol, "RULE-004")
+    for not_w in ("RULE-005", "DOC-020",                       # Major, closure without W
+                  "RULE-022", "PAY-003", "RULE-023", "PAY-004",  # beneficiary: never waived
+                  "RULE-036", "RULE-999", None):                 # critical duplicate, unknown
+        assert not rule_waivable(pol, not_w), not_w
+
+
+def test_valid_waiver_closes_only_through_the_s4_ledger_and_is_rechecked_at_approval(tmp_path):
+    """A Major W finding waived by a controller is closed by S4 (regate) on the snapshot S4 judged; at approval
+    the verdict is recomputed live, so a waiver that expired or belongs to another snapshot no longer counts."""
+    client = TestClient(create_app(str(tmp_path / "waiver.sqlite")))
+    store = client.app.state.store
+    run_id, tenant = _v2_run(client, _incoterms_differ)
+    r = client.post(f"/api/runs/{run_id}/waivers", headers=_hdr("controller"), json={
+        "finding_key": "DOC-011|", "reason": "Buyer agreed CIF in email", "evidence_ref": "email:77", "reviewer": "ctl"})
+    assert r.status_code == 200, r.json()
+    st = store.load(run_id, tenant)
+    assert r.json()["context_hash"] == st["policy_gate"]["ledger_context_hash"]  # bound to the S4 snapshot
+    assert readiness_of(st).status == "READY"
+    assert st["policy_gate"]["obligations"]["OBL-COM"]["status"] == "WAIVED"
+
+    # The waiver expires after READY was recorded: approval re-verifies and refuses.
+    store._x("UPDATE waivers SET expires_at=? WHERE run_id=?", ("2000-01-01T00:00:00+00:00", run_id))
+    r = _approve(client, run_id, acknowledged=["DOC-011|"])
+    assert r.status_code == 409 and r.json()["code"] == "not_ready", r.json()
+    assert store.load(run_id, tenant)["status"] != "approved"
+
+    # A waiver from another snapshot is ignored the same way.
+    store._x("UPDATE waivers SET expires_at=?, context_hash=? WHERE run_id=?",
+             ("2999-01-01T00:00:00+00:00", "another-snapshot", run_id))
+    assert _approve(client, run_id, acknowledged=["DOC-011|"]).status_code == 409
+
+    store._x("UPDATE waivers SET context_hash=? WHERE run_id=?", (st["policy_gate"]["ledger_context_hash"], run_id))
+    r = _approve(client, run_id, acknowledged=["DOC-011|"])
+    assert r.status_code == 200, r.json()
 
 
 def test_payment_history_unknown_distinct_from_confirmed_none_and_blocks_ready():
@@ -392,49 +412,44 @@ def test_stale_context_detected_when_master_or_documents_change():
 
 
 def test_concurrent_approval_atomic_lock_single_winner(tmp_path):
-    """Two independent connections racing to approve the same READY run yield exactly 1 winner."""
+    """Two approvers on two DB connections, same snapshot, at the same instant: exactly one approval lands."""
     import threading
-    from concurrent.futures import ThreadPoolExecutor
 
-    from app.core.auth import Principal
-    from app.services.review import ReviewError, submit_review
+    db = str(tmp_path / "race.sqlite")
+    a = TestClient(create_app(db))
+    run_id, tenant = _v2_run(a)
+    b = TestClient(create_app(db))  # second app = second connection to the same database
+    gate, codes = threading.Barrier(2), []
 
-    db_path = tmp_path / "conc_approve.sqlite"
-    store1 = RunStore(str(db_path))
-    store2 = RunStore(str(db_path))
-    try:
-        st = {
-            "run_id": "r-conc-appr",
-            "tenant_id": "t-safety",
-            "transaction_id": "TX-CONC-1",
-            "run_key": "rk-conc-1",
-            "context_hash": "h-conc-1",
-            "created_at": "2026-12-20T00:00:00Z",
-            "status": "awaiting_review",
-            "payload": {"invoice": {"total": {"value": "1000.00"}, "currency": {"value": "USD"}}},
-            "decision": {
-                "status": "ready_for_approval",
-                "findings": [{"rule_id": "DOC-001", "outcome": "pass", "severity": "info", "message": "ok"}],
-            },
-        }
-        store1.save(st)
-        fm = Principal(actor_id="fm-1", role="finance_manager", principal_type="human", tenant_id="t-safety", auth_mode="header")
-        barrier = threading.Barrier(2)
+    def go(cl, who):
+        gate.wait()
+        codes.append(_approve(cl, run_id, reviewer=who).status_code)
 
-        def _approve(st_conn: RunStore) -> str:
-            barrier.wait()
-            try:
-                submit_review(st_conn, "r-conc-appr", "t-safety", "approve", "fm-1", note="ok", principal=fm)
-                return "ok"
-            except ReviewError:
-                return "conflict"
+    ts = [threading.Thread(target=go, args=(a, "fm.one")), threading.Thread(target=go, args=(b, "fm.two"))]
+    [t.start() for t in ts]
+    [t.join() for t in ts]
+    assert sorted(codes) == [200, 409], codes
+    store = a.app.state.store
+    assert len(store.list_approval_steps(run_id, tenant, active_only=True)) == 1
+    assert store.load(run_id, tenant)["status"] == "approved"
 
-        with ThreadPoolExecutor(max_workers=2) as pool:
-            outcomes = sorted(pool.map(_approve, (store1, store2)))
-        assert outcomes == ["conflict", "ok"]
-    finally:
-        store1._db.close()
-        store2._db.close()
+
+def test_approval_never_lands_on_a_snapshot_that_changed_mid_review(client, monkeypatch):
+    """Check-to-write race: a revision changes the snapshot after the checks; the status write must refuse."""
+    store = client.app.state.store
+    run_id, tenant = _v2_run(client)
+    real = store.add_review
+
+    def revision_lands_now(*a, **kw):
+        st = store.load(run_id, tenant)
+        st["context_hash"] = "hash-of-a-newer-revision"
+        store.save(st)
+        return real(*a, **kw)
+
+    monkeypatch.setattr(store, "add_review", revision_lands_now)
+    r = _approve(client, run_id)
+    assert r.status_code == 409 and r.json()["code"] == "stale_snapshot", r.json()
+    assert store.load(run_id, tenant)["status"] != "approved"
 
 
 # --------------------------------------------------------------------------- #
