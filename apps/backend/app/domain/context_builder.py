@@ -147,6 +147,43 @@ def compute_duplicate_context_hash(
     return _canonical_hash(summary)
 
 
+def compute_pr_financial_hash(pr: Optional[PaymentRequest]) -> Optional[str]:
+    if pr is None:
+        return None
+    return _canonical_hash(
+        {
+            "id": pr.id,
+            "tenant_id": pr.tenant_id,
+            "supplier_id": pr.supplier_id,
+            "invoice_ref": pr.invoice_ref,
+            "amount": str(pr.amount),
+            "currency": pr.currency.upper(),
+            "due_basis": pr.due_basis,
+        }
+    )
+
+
+def compute_confirmed_facts_hash(confirmed_facts: Optional[list[dict[str, Any]]]) -> str:
+    active = sorted(
+        [
+            {
+                "fact_id": f.get("fact_id"),
+                "field": f.get("field"),
+                "subject": f.get("subject"),
+                "proposed_value": str(f.get("proposed_value")),
+                "source_ref": f.get("source_ref"),
+                "confirmed_by": f.get("confirmed_by"),
+                "confirmed_role": f.get("confirmed_role"),
+                "doc_revision": f.get("doc_revision"),
+            }
+            for f in (confirmed_facts or [])
+            if isinstance(f, dict) and f.get("status", "active") == "active"
+        ],
+        key=lambda x: str(x.get("fact_id") or ""),
+    )
+    return _canonical_hash(active)
+
+
 def detect_stale_reasons(
     pr: Optional[PaymentRequest],
     *,
@@ -155,6 +192,7 @@ def detect_stale_reasons(
     history_hash: str,
     documents_hash: Optional[str] = None,
     duplicate_context_hash: Optional[str] = None,
+    confirmed_facts_hash: Optional[str] = None,
 ) -> list[str]:
     if pr is None:
         return []
@@ -169,6 +207,8 @@ def detect_stale_reasons(
         reasons.append("payment_history_changed")
     if pr.duplicate_context_hash and duplicate_context_hash and pr.duplicate_context_hash != duplicate_context_hash:
         reasons.append("duplicate_context_changed")
+    if pr.confirmed_facts_hash and confirmed_facts_hash and pr.confirmed_facts_hash != confirmed_facts_hash:
+        reasons.append("confirmed_facts_changed")
     return reasons
 
 
@@ -374,8 +414,9 @@ class ServerContextBuilder:
         pr: PaymentRequest,
         *,
         run_context: Optional[dict[str, Any]] = None,
+        confirmed_facts: Optional[list[dict[str, Any]]] = None,
     ) -> ServerContextMetadata:
-        """Compute live server metadata, alignment facts, and stale state for a PaymentRequest."""
+        """Compute live server metadata, canonical VerificationSnapshot ID, and stale state."""
         master = load_master(tenant_id, self.master_dir)
         history_snap = load_payment_history_snapshot(
             self.store, tenant_id, pr.supplier_id, pr.invoice_ref, pr.currency
@@ -387,6 +428,10 @@ class ServerContextBuilder:
         dup_hash = compute_duplicate_context_hash(
             self.store, tenant_id, pr.supplier_id, pr.invoice_ref, exclude_pr_id=pr.id
         )
+        facts_list = confirmed_facts if confirmed_facts is not None else (
+            (run_context or {}).get("_confirmed_supporting_facts") if isinstance(run_context, dict) else None
+        )
+        facts_hash = compute_confirmed_facts_hash(facts_list)
         stale_reasons = detect_stale_reasons(
             pr,
             master_hash=master_hash,
@@ -394,16 +439,19 @@ class ServerContextBuilder:
             history_hash=history_hash,
             documents_hash=docs_hash,
             duplicate_context_hash=dup_hash,
+            confirmed_facts_hash=facts_hash,
         )
         alignment = assess_payment_request_alignment(pr, run_context, history_snap)
         snapshot_hash = _canonical_hash(
             {
-                "pr_id": pr.id,
+                "snapshot_schema_version": "v2.1",
+                "pr_financial_hash": compute_pr_financial_hash(pr),
                 "documents_hash": docs_hash,
                 "master_hash": master_hash,
                 "policy_hash": policy_hash,
                 "history_hash": history_hash,
                 "duplicate_context_hash": dup_hash,
+                "confirmed_facts_hash": facts_hash,
             }
         )
         return ServerContextMetadata(
@@ -413,6 +461,9 @@ class ServerContextBuilder:
             policy_hash=policy_hash,
             history_hash=history_hash,
             duplicate_context_hash=dup_hash,
+            confirmed_facts_hash=facts_hash,
+            snapshot_schema_version="v2.1",
+            verification_snapshot_id=f"sha256:{snapshot_hash}",
             snapshot_hash=snapshot_hash,
             v2_readiness_status="NOT_ASSESSED",
             payment_request=pr,
