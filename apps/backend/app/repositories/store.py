@@ -781,6 +781,14 @@ class RunStore:
         ts = now()
         inv_norm = pr.get("invoice_ref_norm") or norm_code(pr["invoice_ref"])
         with self._tx():
+            existing_owner = self._one(
+                "SELECT tenant_id FROM payment_requests WHERE pr_id=?",
+                (pr["id"],),
+            )
+            if existing_owner is not None and existing_owner["tenant_id"] != pr["tenant_id"]:
+                raise PermissionError(
+                    f"cross-tenant overwrite refused for payment request '{pr['id']}'"
+                )
             self._x(
                 """INSERT INTO payment_requests(
                        pr_id, tenant_id, idempotency_key, transaction_id, supplier_id,
@@ -791,7 +799,8 @@ class RunStore:
                        transaction_id=excluded.transaction_id,
                        invoice_ref_norm=excluded.invoice_ref_norm,
                        detail_json=excluded.detail_json,
-                       updated_at=excluded.updated_at""",
+                       updated_at=excluded.updated_at
+                   WHERE payment_requests.tenant_id = excluded.tenant_id""",
                 (
                     pr["id"],
                     pr["tenant_id"],
@@ -893,11 +902,33 @@ class RunStore:
     def get_payment_history_record(
         self, tenant_id: str, supplier_id: str, invoice_ref: str, currency: str
     ) -> Optional[dict[str, Any]]:
+        from app.engines.normalize import norm_code
+
+        sup = supplier_id.strip()
+        ref = invoice_ref.strip()
+        curr = currency.strip().upper()
         r = self._one(
             """SELECT * FROM payment_history
                WHERE tenant_id=? AND supplier_id=? AND invoice_ref=? AND currency=?""",
-            (tenant_id, supplier_id.strip(), invoice_ref.strip(), currency.strip().upper()),
+            (tenant_id, sup, ref, curr),
         )
+        if r is None:
+            target_norm = norm_code(ref)
+            if target_norm:
+                candidates = self._all(
+                    """SELECT * FROM payment_history
+                       WHERE tenant_id=? AND supplier_id=? AND currency=?""",
+                    (tenant_id, sup, curr),
+                )
+                matched = [c for c in candidates if norm_code(c["invoice_ref"]) == target_norm]
+                if len(matched) == 1:
+                    r = matched[0]
+                elif len(matched) > 1:
+                    logger.warning(
+                        "Ambiguous normalized payment_history collision for tenant=%s supplier=%s norm=%s currency=%s (%d rows); failing closed to UNKNOWN",
+                        tenant_id, sup, target_norm, curr, len(matched),
+                    )
+                    return None
         if not r:
             return None
         r["entries"] = json.loads(r.pop("entries_json") or "[]")

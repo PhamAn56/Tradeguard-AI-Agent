@@ -20,6 +20,7 @@ from typing import Any, Optional
 from app.documents.normalization.assemble import load_master
 from app.domain.context_builder import (
     ServerContextBuilder,
+    compute_duplicate_context_hash,
     compute_history_hash,
     compute_master_hash,
     compute_policy_hash,
@@ -122,10 +123,14 @@ class PaymentRequestService:
             master_hash = compute_master_hash(master, req.supplier_id)
             policy_hash = compute_policy_hash(master)
             history_hash = compute_history_hash(history_snap)
+            pr_id = f"PR-{uuid.uuid4().hex[:12].upper()}"
+            dup_hash = compute_duplicate_context_hash(
+                self.store, tenant_id, req.supplier_id, req.invoice_ref, exclude_pr_id=pr_id
+            )
 
             now_dt = _utc_now()
             pr = PaymentRequest(
-                id=f"PR-{uuid.uuid4().hex[:12].upper()}",
+                id=pr_id,
                 tenant_id=tenant_id,
                 supplier_id=req.supplier_id,
                 invoice_ref=req.invoice_ref,
@@ -141,6 +146,7 @@ class PaymentRequestService:
                 master_hash=master_hash,
                 policy_hash=policy_hash,
                 history_hash=history_hash,
+                duplicate_context_hash=dup_hash,
             )
             try:
                 self.store.save_payment_request(pr.model_dump(mode="json"))

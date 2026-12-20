@@ -184,6 +184,7 @@ class PaymentRequest(BaseModel):
     master_hash: Optional[str] = None
     policy_hash: Optional[str] = None
     history_hash: Optional[str] = None
+    duplicate_context_hash: Optional[str] = None
     trust_level: TrustLevel = TrustLevel.UNTRUSTED
 
     @field_serializer("amount")
@@ -332,6 +333,7 @@ class ServerContextMetadata(BaseModel):
     master_hash: str
     policy_hash: str
     history_hash: str
+    duplicate_context_hash: Optional[str] = None
     snapshot_hash: str
     v2_readiness_status: str = "NOT_ASSESSED"  # S4 Policy Gate owns V2 READY computation
     pending_v2_obligations: list[str] = Field(default_factory=lambda: ["OBL-PR", "OBL-AMT"])

@@ -116,6 +116,37 @@ def compute_history_hash(snapshot: PaymentHistorySnapshot) -> str:
     return _canonical_hash(snapshot.model_dump(mode="json"))
 
 
+def compute_duplicate_context_hash(
+    store: RunStore,
+    tenant_id: str,
+    supplier_id: Optional[str],
+    invoice_ref: Optional[str],
+    *,
+    exclude_pr_id: Optional[str] = None,
+) -> str:
+    """Canonical hash of competing Payment Requests for (tenant, supplier, norm(invoice_ref))."""
+    sup = (supplier_id or "").strip()
+    ref = (invoice_ref or "").strip()
+    if not (sup and ref):
+        return _canonical_hash([])
+    rows = store.find_payment_requests(tenant_id, sup, ref)
+    summary = sorted(
+        [
+            {
+                "id": r.get("id"),
+                "transaction_id": r.get("transaction_id"),
+                "amount": str(r.get("amount")),
+                "currency": str(r.get("currency") or "").upper(),
+                "due_basis": r.get("due_basis"),
+            }
+            for r in rows
+            if not exclude_pr_id or r.get("id") != exclude_pr_id
+        ],
+        key=lambda x: str(x.get("id") or ""),
+    )
+    return _canonical_hash(summary)
+
+
 def detect_stale_reasons(
     pr: Optional[PaymentRequest],
     *,
@@ -123,6 +154,7 @@ def detect_stale_reasons(
     policy_hash: str,
     history_hash: str,
     documents_hash: Optional[str] = None,
+    duplicate_context_hash: Optional[str] = None,
 ) -> list[str]:
     if pr is None:
         return []
@@ -135,6 +167,8 @@ def detect_stale_reasons(
         reasons.append("policy_changed")
     if pr.history_hash and pr.history_hash != history_hash:
         reasons.append("payment_history_changed")
+    if pr.duplicate_context_hash and duplicate_context_hash and pr.duplicate_context_hash != duplicate_context_hash:
+        reasons.append("duplicate_context_changed")
     return reasons
 
 
@@ -350,12 +384,16 @@ class ServerContextBuilder:
         master_hash = compute_master_hash(master, pr.supplier_id)
         policy_hash = compute_policy_hash(master)
         history_hash = compute_history_hash(history_snap)
+        dup_hash = compute_duplicate_context_hash(
+            self.store, tenant_id, pr.supplier_id, pr.invoice_ref, exclude_pr_id=pr.id
+        )
         stale_reasons = detect_stale_reasons(
             pr,
             master_hash=master_hash,
             policy_hash=policy_hash,
             history_hash=history_hash,
             documents_hash=docs_hash,
+            duplicate_context_hash=dup_hash,
         )
         alignment = assess_payment_request_alignment(pr, run_context, history_snap)
         snapshot_hash = _canonical_hash(
@@ -365,6 +403,7 @@ class ServerContextBuilder:
                 "master_hash": master_hash,
                 "policy_hash": policy_hash,
                 "history_hash": history_hash,
+                "duplicate_context_hash": dup_hash,
             }
         )
         return ServerContextMetadata(
@@ -373,6 +412,7 @@ class ServerContextBuilder:
             master_hash=master_hash,
             policy_hash=policy_hash,
             history_hash=history_hash,
+            duplicate_context_hash=dup_hash,
             snapshot_hash=snapshot_hash,
             v2_readiness_status="NOT_ASSESSED",
             payment_request=pr,
