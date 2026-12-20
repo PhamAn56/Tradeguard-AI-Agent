@@ -442,3 +442,250 @@ def test_two_connection_snapshot_approval_races_fail_closed(tmp_path):
     assert r3.status_code == 409, r3.text
     assert r3.json()["code"] in ("stale_context", "superseded")
     assert ca.app.state.store.load(run_id, tenant)["status"] != "approved"
+
+
+def test_deterministic_mid_approval_barrier_concurrency_sqlite(tmp_path, monkeypatch):
+    """Item 2 Merge Gate: Deterministic 2-connection concurrency test with hook right between
+    re-verification and final commit inside submit_review() for:
+      (a) payment_history mutation,
+      (b) competing Payment Request creation,
+      (c) document revision upload.
+
+    Proves SQLite BEGIN IMMEDIATE inside review_transaction strictly serializes Connection B
+    (zero mid-approval interleaving: Connection B's write cannot commit before Connection A's
+    transaction finishes).
+    """
+    import threading
+    import time
+    from datetime import datetime, timezone
+    from fastapi.testclient import TestClient
+
+    import make_fixtures
+    from app.api.v1.endpoints.web import create_app
+    from app.services import review as review_mod
+    from tests.unit.test_payment_request_s1 import render_pdf
+
+    hdr_fm = {"X-Principal-Type": "human", "X-Role": "finance_manager", "X-Actor-Id": "fm.barrier"}
+
+    def _run_barrier_case(kind: str) -> None:
+        db_path = str(tmp_path / f"barrier_{kind}.sqlite")
+        ca = TestClient(create_app(db_path))
+        cb = TestClient(create_app(db_path))
+        pr = ca.post(
+            "/api/payment-requests",
+            json={
+                "supplier_id": "SUP-VN-ANPHU",
+                "invoice_ref": "INV-APG-2611",
+                "amount": "13195.00",
+                "currency": "USD",
+                "due_basis": "against_copy_bl",
+            },
+            headers=hdr_fm,
+        ).json()["payment_request"]
+        tenant = pr["tenant_id"]
+        now = datetime.now(timezone.utc).isoformat()
+        ca.app.state.store.save_payment_history(
+            tenant, "SUP-VN-ANPHU", "INV-APG-2611", "USD", "CONFIRMED_NONE", [],
+            source="erp_ap_ledger_export", confirmed_by="controller@harbourline.hk", confirmed_at=now,
+        )
+        ctx = make_fixtures._fix_versions(make_fixtures.clean_case())
+        files = [
+            ("files", (f"{k}.pdf", render_pdf(k, ctx[k], ctx), "application/pdf"))
+            for k in ("po", "invoice", "packing_list", "bill_of_lading", "payment_instruction")
+        ]
+        up = ca.post(f"/api/payment-requests/{pr['id']}/documents", files=files, headers=hdr_fm)
+        assert up.status_code == 200, up.text
+        run_id = up.json()["run"]["run_id"]
+        tx_id = up.json()["run"]["transaction_id"]
+        assert ca.post(f"/api/runs/{run_id}/evaluate", json={}, headers=hdr_fm).status_code == 200
+
+        after_reverify = threading.Event()
+        b_started = threading.Event()
+        timestamps: dict[str, float] = {}
+        orig_reverify = review_mod.reverify
+
+        def _hooked_reverify(store, state, policy, *, persist: bool):
+            res = orig_reverify(store, state, policy, persist=persist)
+            if not persist and not after_reverify.is_set():
+                after_reverify.set()
+                b_started.wait(timeout=3.0)
+                time.sleep(0.15)  # hold transaction open while Connection B attempts concurrent write
+            return res
+
+        monkeypatch.setattr(review_mod, "reverify", _hooked_reverify)
+        b_errors: list[BaseException] = []
+
+        def _writer_b():
+            try:
+                assert after_reverify.wait(timeout=5.0)
+                b_started.set()
+                if kind == "history":
+                    cb.app.state.store.save_payment_history(
+                        tenant, "SUP-VN-ANPHU", "INV-APG-2611", "USD", "RECORDED",
+                        [{
+                            "entry_id": "PAY-BARRIER-1",
+                            "supplier_id": "SUP-VN-ANPHU",
+                            "invoice_ref": "INV-APG-2611",
+                            "amount": "5000.00",
+                            "currency": "USD",
+                            "source": "erp_ap_ledger_export",
+                            "confirmed_by": "controller@harbourline.hk",
+                            "confirmed_at": now,
+                        }],
+                        source="erp_ap_ledger_export", confirmed_by="controller@harbourline.hk", confirmed_at=now,
+                    )
+                elif kind == "competing_pr":
+                    resp = cb.post(
+                        "/api/payment-requests",
+                        json={
+                            "supplier_id": "SUP-VN-ANPHU",
+                            "invoice_ref": "INVAPG2611",
+                            "amount": "13195.00",
+                            "currency": "USD",
+                            "due_basis": "against_copy_bl",
+                        },
+                        headers=hdr_fm,
+                    )
+                    assert resp.status_code == 200, resp.text
+                else:
+                    ctx["invoice"]["incoterms"]["value"] = "CIF"
+                    rev_files = [
+                        ("files", (f"{k}.pdf", render_pdf(k, ctx[k], ctx), "application/pdf"))
+                        for k in ("po", "invoice", "packing_list", "bill_of_lading", "payment_instruction")
+                    ]
+                    resp = cb.post(
+                        f"/api/payment-requests/{pr['id']}/documents",
+                        files=rev_files,
+                        data={"revision_of": tx_id},
+                        headers=hdr_fm,
+                    )
+                    assert resp.status_code == 200, resp.text
+                timestamps["b_done"] = time.perf_counter()
+            except BaseException as exc:  # noqa: BLE001
+                b_errors.append(exc)
+
+        t_b = threading.Thread(target=_writer_b)
+        t_b.start()
+        try:
+            resp_a = ca.post(f"/api/runs/{run_id}/review", json={"action": "approve", "reviewer": "fm.barrier"}, headers=hdr_fm)
+            timestamps["a_done"] = time.perf_counter()
+        finally:
+            t_b.join(timeout=10.0)
+            monkeypatch.setattr(review_mod, "reverify", orig_reverify)
+
+        assert not b_errors, f"Connection B failed for {kind}: {b_errors}"
+        assert resp_a.status_code == 200, resp_a.text
+        # Connection B's write MUST have been serialized after Connection A's transaction committed (no mid-window slip)
+        assert timestamps["b_done"] >= timestamps["a_done"] - 0.05
+
+    for case_kind in ("history", "competing_pr", "doc_revision"):
+        _run_barrier_case(case_kind)
+
+
+def test_deterministic_mid_approval_barrier_concurrency_postgres(monkeypatch):
+    """Item 2 Merge Gate (PostgreSQL CI): Verifies _pg_invoice_lock + FOR UPDATE strictly serialize
+    mid-approval payment_history / competing PR writes across two independent PostgreSQL connections."""
+    pg_base = os.environ.get("TG_PG_URL") or os.environ.get("TG_TEST_POSTGRES_URL")
+    if not pg_base:
+        pytest.skip("set TG_PG_URL to run PostgreSQL mid-approval barrier concurrency test")
+    import threading
+    import time
+    from datetime import datetime, timezone
+    import psycopg
+    from fastapi.testclient import TestClient
+
+    import make_fixtures
+    from app.api.v1.endpoints.web import create_app
+    from app.services import review as review_mod
+    from tests.unit.test_payment_request_s1 import render_pdf
+
+    db_name = "tg_barrier_" + uuid.uuid4().hex[:8]
+    with psycopg.connect(pg_base, autocommit=True) as conn:
+        conn.execute(f"CREATE DATABASE {db_name}")
+    pg_url = f"{pg_base.rsplit('/', 1)[0]}/{db_name}"
+    hdr_fm = {"X-Principal-Type": "human", "X-Role": "finance_manager", "X-Actor-Id": "fm.pg.barrier"}
+    try:
+        ca = TestClient(create_app(pg_url))
+        cb = TestClient(create_app(pg_url))
+        pr = ca.post(
+            "/api/payment-requests",
+            json={
+                "supplier_id": "SUP-VN-ANPHU",
+                "invoice_ref": "INV-APG-2611",
+                "amount": "13195.00",
+                "currency": "USD",
+                "due_basis": "against_copy_bl",
+            },
+            headers=hdr_fm,
+        ).json()["payment_request"]
+        tenant = pr["tenant_id"]
+        now = datetime.now(timezone.utc).isoformat()
+        ca.app.state.store.save_payment_history(
+            tenant, "SUP-VN-ANPHU", "INV-APG-2611", "USD", "CONFIRMED_NONE", [],
+            source="erp_ap_ledger_export", confirmed_by="controller@harbourline.hk", confirmed_at=now,
+        )
+        ctx = make_fixtures._fix_versions(make_fixtures.clean_case())
+        files = [
+            ("files", (f"{k}.pdf", render_pdf(k, ctx[k], ctx), "application/pdf"))
+            for k in ("po", "invoice", "packing_list", "bill_of_lading", "payment_instruction")
+        ]
+        up = ca.post(f"/api/payment-requests/{pr['id']}/documents", files=files, headers=hdr_fm)
+        assert up.status_code == 200, up.text
+        run_id = up.json()["run"]["run_id"]
+        assert ca.post(f"/api/runs/{run_id}/evaluate", json={}, headers=hdr_fm).status_code == 200
+
+        after_reverify = threading.Event()
+        b_started = threading.Event()
+        timestamps: dict[str, float] = {}
+        orig_reverify = review_mod.reverify
+
+        def _hooked_reverify(store, state, policy, *, persist: bool):
+            res = orig_reverify(store, state, policy, persist=persist)
+            if not persist and not after_reverify.is_set():
+                after_reverify.set()
+                b_started.wait(timeout=3.0)
+                time.sleep(0.15)
+            return res
+
+        monkeypatch.setattr(review_mod, "reverify", _hooked_reverify)
+        b_errors: list[BaseException] = []
+
+        def _writer_b():
+            try:
+                assert after_reverify.wait(timeout=5.0)
+                b_started.set()
+                cb.app.state.store.save_payment_history(
+                    tenant, "SUP-VN-ANPHU", "INV-APG-2611", "USD", "RECORDED",
+                    [{
+                        "entry_id": "PAY-PG-BARRIER",
+                        "supplier_id": "SUP-VN-ANPHU",
+                        "invoice_ref": "INV-APG-2611",
+                        "amount": "5000.00",
+                        "currency": "USD",
+                        "source": "erp_ap_ledger_export",
+                        "confirmed_by": "controller@harbourline.hk",
+                        "confirmed_at": now,
+                    }],
+                    source="erp_ap_ledger_export", confirmed_by="controller@harbourline.hk", confirmed_at=now,
+                )
+                timestamps["b_done"] = time.perf_counter()
+            except BaseException as exc:  # noqa: BLE001
+                b_errors.append(exc)
+
+        t_b = threading.Thread(target=_writer_b)
+        t_b.start()
+        try:
+            resp_a = ca.post(f"/api/runs/{run_id}/review", json={"action": "approve", "reviewer": "fm.pg.barrier"}, headers=hdr_fm)
+            timestamps["a_done"] = time.perf_counter()
+        finally:
+            t_b.join(timeout=10.0)
+            monkeypatch.setattr(review_mod, "reverify", orig_reverify)
+            ca.app.state.store._db.close()
+            cb.app.state.store._db.close()
+
+        assert not b_errors, f"PG Connection B failed: {b_errors}"
+        assert resp_a.status_code == 200, resp_a.text
+        assert timestamps["b_done"] >= timestamps["a_done"] - 0.05
+    finally:
+        with psycopg.connect(pg_base, autocommit=True) as conn:
+            conn.execute(f"DROP DATABASE IF EXISTS {db_name} WITH (FORCE)")

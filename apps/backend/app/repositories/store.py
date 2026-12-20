@@ -292,12 +292,33 @@ class RunStore:
                 with self._db:
                     yield
 
+    def _pg_invoice_lock(self, tenant_id: str, supplier_id: Optional[str], invoice_ref: Optional[str]) -> None:
+        """PostgreSQL transaction-scoped advisory lock per (tenant, supplier, normalized invoice).
+
+        Closes the READ COMMITTED cross-table window where ``SELECT ... FOR UPDATE`` on ``runs``
+        alone would not serialize concurrent writes to ``payment_history`` or competing
+        ``payment_requests`` rows. No-op on SQLite (which serializes via ``BEGIN IMMEDIATE``).
+        """
+        if not self.pg or not supplier_id or not invoice_ref:
+            return
+        from app.engines.normalize import norm_code
+
+        key = f"tg:inv:{tenant_id.strip()}:{supplier_id.strip()}:{norm_code(invoice_ref)}"
+        self._x("SELECT pg_advisory_xact_lock(hashtext(?))", (key,))
+
     @contextmanager
     def review_transaction(self, run_id: str, tenant: str):
         """Serialize short review writes across connections, including nested store calls."""
         with self._tx():
             if self.pg:
-                self._one("SELECT run_id FROM runs WHERE run_id=? AND tenant_id=? FOR UPDATE", (run_id, tenant))
+                row = self._one(
+                    "SELECT state_json FROM runs WHERE run_id=? AND tenant_id=? FOR UPDATE",
+                    (run_id, tenant),
+                )
+                if row and row.get("state_json"):
+                    st_pr = ((json.loads(row["state_json"]).get("payload") or {}).get("_payment_request") or {})
+                    if isinstance(st_pr, dict):
+                        self._pg_invoice_lock(tenant, st_pr.get("supplier_id"), st_pr.get("invoice_ref"))
             elif not self._db.in_transaction:
                 self._x("BEGIN IMMEDIATE")
             self._review_transaction = True
@@ -816,6 +837,7 @@ class RunStore:
                 raise PermissionError(
                     f"cross-tenant overwrite refused for payment request '{pr['id']}'"
                 )
+            self._pg_invoice_lock(pr["tenant_id"], pr.get("supplier_id"), pr.get("invoice_ref"))
             self._x(
                 """INSERT INTO payment_requests(
                        pr_id, tenant_id, idempotency_key, transaction_id, supplier_id,
@@ -900,6 +922,7 @@ class RunStore:
         curr = currency.strip().upper()
         src = source.strip() if isinstance(source, str) and source.strip() else None
         with self._tx():
+            self._pg_invoice_lock(tenant_id, supplier_id, invoice_ref)
             self._x(
                 """INSERT INTO payment_history(
                        tenant_id, supplier_id, invoice_ref, currency, status,
