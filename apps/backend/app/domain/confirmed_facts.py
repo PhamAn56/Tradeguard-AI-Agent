@@ -34,9 +34,14 @@ COMMERCIAL_CONFIRMABLE_FIELDS: frozenset[str] = frozenset(
         "incoterms",
         "currency",
         "packages",
+        "package_count",
+        "gross_weight",
         "gross_weight_kg",
+        "net_weight",
         "net_weight_kg",
         "po_revision",
+        "delivery_date",
+        "amount_due",
         "shipment_ref",
     }
 )

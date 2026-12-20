@@ -207,3 +207,147 @@ def test_confirmed_fact_negative_guards_bank_role_tenant_revision_subject_stale(
             known_subjects={"SKU-999"},
         )
     assert exc_subj.value.code == "unknown_subject"
+
+
+def test_case2_public_api_e2e_po_reconstruction_and_human_confirmation(tmp_path, monkeypatch):
+    """TASK B Public API E2E (Case 2):
+    POST /api/payment-requests -> upload docs (invoice price != PO) -> POST /api/runs/{id}/evaluate
+    -> Agent selects SKILL-003 -> compare_po_revisions -> propose_fact -> negative role/tenant/forbidden tests
+    -> controller confirms via POST /api/runs/{id}/confirm-trusted-data -> HumanConfirmedFact persisted,
+    canonical PR snapshot refreshed, original PO NOT mutated, S4 re-verifies (RULE-008 fail-closed).
+    """
+    from datetime import datetime, timezone
+    from fastapi.testclient import TestClient
+
+    import make_fixtures
+    from app.agents.providers.base import ModelTurn
+    from app.agents.providers.scripted import ScriptedProvider, call as tool_call
+    from app.agents.runtime import service as runtime_service
+    from app.api.v1.endpoints.web import create_app
+    from tests.unit.test_payment_request_s1 import render_pdf
+
+    client = TestClient(create_app(str(tmp_path / "case2_api_e2e.sqlite")))
+    store = client.app.state.store
+    hdr_ctl = {"X-Principal-Type": "human", "X-Role": "controller", "X-Actor-Id": "ctl.case2"}
+    hdr_ap = {"X-Principal-Type": "human", "X-Role": "ap", "X-Actor-Id": "ap.case2"}
+    hdr_agent = {"X-Principal-Type": "agent", "X-Role": "controller", "X-Actor-Id": "agent.case2"}
+
+    # 1. Create Payment Request for Case 2 (unit price amended on invoice)
+    pr = client.post(
+        "/api/payment-requests",
+        json={
+            "supplier_id": "SUP-VN-ANPHU",
+            "invoice_ref": "INV-APG-2611",
+            "amount": "13195.00",
+            "currency": "USD",
+            "due_basis": "against_copy_bl",
+        },
+        headers=hdr_ctl,
+    ).json()["payment_request"]
+    tenant = pr["tenant_id"]
+    now = datetime.now(timezone.utc).isoformat()
+    store.save_payment_history(
+        tenant, "SUP-VN-ANPHU", "INV-APG-2611", "USD", "CONFIRMED_NONE", [],
+        source="erp_ap_ledger_export", confirmed_by="controller@harbourline.hk", confirmed_at=now,
+    )
+
+    # 2. Upload Case 2 PDFs where Invoice unit price (5.95) != PO unit price (5.50)
+    ctx = make_fixtures._fix_versions(make_fixtures.clean_case())
+    orig_po_price = ctx["po"]["lines"][0]["unit_price"]["value"]
+    sku = ctx["po"]["lines"][0]["sku"]
+    ctx["invoice"]["lines"][0]["unit_price"]["value"] = round(float(orig_po_price) + 0.45, 2)
+    files = [
+        ("files", (f"{k}.pdf", render_pdf(k, ctx[k], ctx), "application/pdf"))
+        for k in ("po", "invoice", "packing_list", "bill_of_lading", "payment_instruction")
+    ]
+    up = client.post(f"/api/payment-requests/{pr['id']}/documents", files=files, headers=hdr_ctl)
+    assert up.status_code == 200, up.text
+    run_id = up.json()["run"]["run_id"]
+
+    # 3. Inject scripted V2 provider that activates SKILL-003, compares PO revisions, and proposes a commercial fact
+    inv_doc_id = store.load(run_id, tenant)["payload"]["invoice"]["doc_id"]
+    scripted = ScriptedProvider([
+        ModelTurn(tool_calls=[tool_call("select_skill", skill_id="SKILL-003", reason="Investigate PO price discrepancy")]),
+        ModelTurn(tool_calls=[tool_call("compare_po_revisions")]),
+        ModelTurn(tool_calls=[
+            tool_call(
+                "propose_fact",
+                field_name="unit_price",
+                value=str(round(float(orig_po_price) + 0.45, 2)),
+                source_ref=inv_doc_id,
+                rationale=f"Invoice and amendment evidence show unit_price change for {sku}",
+            )
+        ]),
+        ModelTurn(tool_calls=[
+            tool_call(
+                "finish",
+                summary="Found commercial unit_price discrepancy; proposed supporting fact pending human confirmation.",
+                outcome="needs_human",
+                evidence_refs=[inv_doc_id],
+            )
+        ]),
+    ])
+    orig_pick = runtime_service.pick_provider
+
+    def _pick_scripted(variant, ws, provider):
+        if variant == "v2" and provider is None:
+            return scripted, "v2", "injected", None
+        return orig_pick(variant, ws, provider)
+
+    monkeypatch.setattr(runtime_service, "pick_provider", _pick_scripted)
+
+    # 4. Evaluate via public API -> S4 detects discrepancy, Agent selects SKILL-003 & proposes fact
+    ev = client.post(f"/api/runs/{run_id}/evaluate", json={"variant": "v2"}, headers=hdr_ctl)
+    assert ev.status_code == 200, ev.text
+    ev_body = ev.json()
+    assert "SKILL-003" in ev_body.get("skills", [])
+    ledger = client.get(f"/api/runs/{run_id}/ledger", headers=hdr_ctl).json()
+    assert ledger["readiness"] in ("NEEDS_REVIEW", "BLOCKED")
+    assert len(ledger["facts"]) == 1
+    fact_entry = ledger["facts"][0]
+    assert fact_entry["field"] == "unit_price"
+
+    url = f"/api/runs/{run_id}/confirm-trusted-data"
+    body = {
+        "fact_id": fact_entry["fact_id"],
+        "key": fact_entry["key"],
+        "reason": "Verified merchandiser email amendment EM-2026-041",
+        "reviewer": "ctl.case2",
+    }
+
+    # 5. Negative tests: ap role -> 403, agent -> 403, cross-tenant -> 404, forged extra field -> 400
+    assert client.post(url, headers=hdr_ap, json=body).status_code == 403
+    assert client.post(url, headers=hdr_agent, json=body).status_code == 403
+    assert client.post(url, headers={**hdr_ctl, "X-Tenant-Id": "t-other-tenant"}, json=body).status_code == 404
+    assert client.post(url, headers=hdr_ctl, json={**body, "value": "999.00"}).status_code == 400
+
+    # 6. Controller confirms proposal -> persisted as HumanConfirmedFact, snapshot refreshed, S4 re-runs fail-closed
+    st_before = store.load(run_id, tenant)
+    snap_before = st_before["context_hash"]
+    pr_before = store.get_payment_request(tenant, pr["id"])
+
+    ok = client.post(url, headers=hdr_ctl, json=body)
+    assert ok.status_code == 200, ok.text
+    res_body = ok.json()
+    assert res_body["snapshot"] != snap_before
+    # RULE-008 remains fail-closed (blocked_by_policy_review): confirmation never auto-promotes to READY
+    assert res_body["readiness"] != "READY"
+    assert res_body["stale"] == []
+
+    st_after = store.load(run_id, tenant)
+    confirmed_list = st_after["payload"].get("_confirmed_supporting_facts") or []
+    assert len(confirmed_list) == 1
+    assert confirmed_list[0]["fact_layer"] == "human_confirmed_supporting"
+    assert confirmed_list[0]["field"] == "unit_price"
+    assert confirmed_list[0]["confirmed_role"] == "controller"
+
+    # Original PO document value & approval flag are NEVER mutated by human confirmation
+    assert Decimal(str(st_after["payload"]["po"]["lines"][0]["unit_price"]["value"])) == Decimal(str(orig_po_price))
+    assert st_after["payload"]["po"].get("approved") == st_before["payload"]["po"].get("approved")
+
+    # Canonical PR confirmed_facts_hash updated in RunStore
+    pr_after = store.get_payment_request(tenant, pr["id"])
+    assert pr_after["confirmed_facts_hash"] != pr_before["confirmed_facts_hash"]
+
+    # 7. Stale replay of same proposal key is rejected (400)
+    assert client.post(url, headers=hdr_ctl, json=body).status_code == 400
