@@ -46,6 +46,8 @@ class VariantRunOutput(BaseModel):
     obligations_complete: bool = False
     investigation_outcome: Optional[str] = None
     has_actionable_tasks: bool = False
+    has_structured_action_and_role: bool = False
+    has_evidence_or_trace: bool = False
     tool_calls: int = 0
     stop_reason: Optional[str] = None
     latency_ms: float = 0.0

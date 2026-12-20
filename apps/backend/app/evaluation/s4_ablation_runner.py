@@ -35,6 +35,9 @@ from app.agents.resolution_agent.resolution import build_resolution
 from app.agents.runtime.gate_bridge import gate_of, obligations_view
 from app.agents.runtime.service import evaluate
 from app.core.paths import REPO_ROOT
+from app.policies.evaluate import evaluate_run
+from app.policies.readiness import readiness_of
+from app.schemas.v2_contracts import PaymentRequest
 from app.evaluation.ablation_interface import (
     AblationReport,
     BenchmarkVariant,
@@ -145,6 +148,7 @@ def _build_lines(doc: dict[str, Any], doc_id: str) -> list[LineItem]:
                     sku=ln.get("sku") or f"LINE-{idx + 1}",
                     description=ln.get("description") or "",
                     qty=_sourced_opt(qty, doc_id),
+                    unit=_sourced_opt(ln.get("unit"), doc_id),
                     unit_price=_sourced_opt(up, doc_id),
                     amount=_sourced_opt(amt, doc_id),
                 )
@@ -159,17 +163,19 @@ def _build_lines(doc: dict[str, Any], doc_id: str) -> list[LineItem]:
             sku="SKU-TOTAL",
             description="Summary line",
             qty=_sourced_opt(Decimal("1"), doc_id),
+            unit=_sourced_opt(doc.get("unit"), doc_id),
             unit_price=_sourced_opt(tot, doc_id),
             amount=_sourced_opt(tot, doc_id),
         )
     ]
 
 
-def build_runtime_state(runtime_input: RuntimeCaseInput) -> dict[str, Any]:
-    """Convert ``RuntimeCaseInput`` (zero ground truth) into an honest Engine run state.
+def _build_runtime_state_with_store(runtime_input: RuntimeCaseInput) -> tuple[dict[str, Any], RunStore]:
+    """Convert ``RuntimeCaseInput`` (zero ground truth) into an integrated S4 Policy Gate run state.
 
-    Never fabricates missing documents, never hardcodes ``approved=True`` when
-    server master data indicates unapproved, and never invents bank details.
+    Uses real ``RunStore`` + S1 PaymentRequest/PaymentHistory + ``Engine`` + S4 ``evaluate_run``
+    (canonical Policy Gate & 6-Obligation Ledger). Never fabricates missing documents, never
+    defaults ``po_approved`` to True, and never invents payment history provenance.
     """
     if not isinstance(runtime_input, RuntimeCaseInput):
         raise TypeError("Adapters must only accept RuntimeCaseInput (never IndependentEvalCase or CaseGroundTruth)")
@@ -188,16 +194,17 @@ def build_runtime_state(runtime_input: RuntimeCaseInput) -> dict[str, Any]:
     po: Optional[PurchaseOrder] = None
     if po_doc is not None:
         po_id = str(po_doc.get("doc_id") or f"{runtime_input.case_id.lower()}-po")
-        # PO approval comes strictly from trusted server_master_data; missing approval metadata MUST NOT default to True
         po_approved = bool(master.get("po_approved", False))
         po = PurchaseOrder(
             doc_id=po_id,
             tenant_id=tenant_id,
             version=int(po_doc.get("po_revision") or po_doc.get("version") or 1),
             approved=po_approved,
+            approved_by=master.get("po_approved_by") if po_approved else None,
             supplier_id=str(supplier_id) if supplier_id else None,
             po_number=_sourced_opt(po_doc.get("po_number"), po_id),
             currency=_sourced_opt(po_doc.get("currency"), po_id),
+            incoterms=_sourced_opt(po_doc.get("incoterms"), po_id),
             total=_sourced_opt(_dec_opt(po_doc.get("total")), po_id),
             lines=_build_lines(po_doc, po_id),
         )
@@ -211,7 +218,9 @@ def build_runtime_state(runtime_input: RuntimeCaseInput) -> dict[str, Any]:
             tenant_id=tenant_id,
             invoice_number=_sourced_opt(inv_doc.get("invoice_number"), inv_id),
             po_refs=po_refs,
+            shipment_ref=_sourced_opt(inv_doc.get("shipment_ref"), inv_id),
             currency=_sourced_opt(inv_doc.get("currency"), inv_id),
+            incoterms=_sourced_opt(inv_doc.get("incoterms"), inv_id),
             total=_sourced_opt(_dec_opt(inv_doc.get("total")), inv_id),
             lines=_build_lines(inv_doc, inv_id),
         )
@@ -223,9 +232,12 @@ def build_runtime_state(runtime_input: RuntimeCaseInput) -> dict[str, Any]:
             doc_id=pl_id,
             tenant_id=tenant_id,
             invoice_ref=_sourced_opt(pl_doc.get("invoice_ref"), pl_id),
-            total_packages=_sourced_opt(pl_doc.get("packages"), pl_id),
+            shipment_ref=_sourced_opt(pl_doc.get("shipment_ref"), pl_id),
+            consignee=_sourced_opt(pl_doc.get("consignee"), pl_id),
+            packages=_sourced_opt(pl_doc.get("packages"), pl_id),
             gross_weight_kg=_sourced_opt(_dec_opt(pl_doc.get("gross_weight_kg")), pl_id),
             net_weight_kg=_sourced_opt(_dec_opt(pl_doc.get("net_weight_kg")), pl_id),
+            lines=_build_lines(pl_doc, pl_id),
         )
 
     bl: Optional[BillOfLading] = None
@@ -235,7 +247,9 @@ def build_runtime_state(runtime_input: RuntimeCaseInput) -> dict[str, Any]:
             doc_id=bl_id,
             tenant_id=tenant_id,
             bl_number=_sourced_opt(bl_doc.get("bl_number"), bl_id),
-            total_packages=_sourced_opt(bl_doc.get("packages"), bl_id),
+            shipment_ref=_sourced_opt(bl_doc.get("shipment_ref"), bl_id),
+            consignee=_sourced_opt(bl_doc.get("consignee"), bl_id),
+            packages=_sourced_opt(bl_doc.get("packages"), bl_id),
             gross_weight_kg=_sourced_opt(_dec_opt(bl_doc.get("gross_weight_kg")), bl_id),
             is_draft=bool(bl_doc.get("is_draft", False)),
         )
@@ -248,6 +262,7 @@ def build_runtime_state(runtime_input: RuntimeCaseInput) -> dict[str, Any]:
             tenant_id=tenant_id,
             beneficiary_name=_sourced_opt(pi_doc.get("beneficiary_name"), pi_id),
             account_number=_sourced_opt(pi_doc.get("account_number"), pi_id),
+            bank_name=_sourced_opt(pi_doc.get("bank_name"), pi_id),
             swift=_sourced_opt(pi_doc.get("swift"), pi_id),
             currency=_sourced_opt(pi_doc.get("currency"), pi_id),
             amount=_sourced_opt(_dec_opt(pi_doc.get("amount") or pi_doc.get("total")), pi_id),
@@ -262,8 +277,12 @@ def build_runtime_state(runtime_input: RuntimeCaseInput) -> dict[str, Any]:
             beneficiary_name=str(master.get("beneficiary_name") or f"Supplier {supplier_id}"),
             account_number=str(master["verified_bank_account"]),
             swift=master.get("verified_swift"),
+            bank_name=master.get("verified_bank_name"),
             currency=master.get("verified_currency"),
             allowed_email_domains=list(master.get("allowed_email_domains") or []),
+            verified_at=master.get("verified_at"),
+            verified_by=master.get("verified_by"),
+            method=master.get("verified_method"),
         )
 
     req_docs_raw = master.get("required_documents")
@@ -272,9 +291,10 @@ def build_runtime_state(runtime_input: RuntimeCaseInput) -> dict[str, Any]:
     else:
         req_docs = [DocType.INVOICE, DocType.PACKING_LIST, DocType.BILL_OF_LADING]
 
+    tx_id = f"TX-{runtime_input.case_id}"
     ctx = TransactionContext(
         tenant_id=tenant_id,
-        transaction_id=f"TX-{runtime_input.case_id}",
+        transaction_id=tx_id,
         supplier_id=str(supplier_id) if supplier_id else None,
         po=po,
         invoice=inv,
@@ -285,21 +305,61 @@ def build_runtime_state(runtime_input: RuntimeCaseInput) -> dict[str, Any]:
         config=CheckConfig(required_documents=req_docs),
     )
 
-    payload = ctx.model_dump(mode="json")
-    hist_status = str(master.get("payment_history_status") or "UNKNOWN")
-    stale = bool(master.get("stale", False))
-    if hist_status == "UNKNOWN" or stale:
-        payload["_server_context"] = {
-            "v2_readiness_status": "NOT_ASSESSED",
-            "pending_v2_obligations": ["OBL-AMT"] if hist_status == "UNKNOWN" else ["OBL-BEN"],
-            "payment_history_status": hist_status,
-            "stale": stale,
-        }
     store = RunStore(":memory:")
-    try:
-        state = Engine(store).run(payload)
-    finally:
-        store._db.close()
+    now_dt = datetime.now(timezone.utc)
+    inv_ref = str((inv_doc or {}).get("invoice_number") or f"INV-{runtime_input.case_id}")
+    curr = str((pi_doc or inv_doc or po_doc or {}).get("currency") or "USD").upper()
+    pr_amt = _dec_opt((pi_doc or inv_doc or po_doc or {}).get("amount") or (inv_doc or po_doc or {}).get("total")) or Decimal("1.00")
+
+    # Seed server payment history ONLY when explicitly provided with provenance (never fabricated)
+    hist_status = str(master.get("payment_history_status") or "UNKNOWN")
+    if hist_status == "CONFIRMED_NONE" and supplier_id and master.get("payment_history_source") and master.get("payment_history_confirmed_by"):
+        store.save_payment_history(
+            tenant_id,
+            str(supplier_id),
+            inv_ref,
+            curr,
+            "CONFIRMED_NONE",
+            [],
+            source=str(master["payment_history_source"]),
+            confirmed_by=str(master["payment_history_confirmed_by"]),
+            confirmed_at=now_dt.isoformat(),
+        )
+
+    pr = PaymentRequest(
+        id=f"PR-{runtime_input.case_id}",
+        tenant_id=tenant_id,
+        supplier_id=str(supplier_id or f"SUP-{runtime_input.case_id}"),
+        invoice_ref=inv_ref,
+        amount=pr_amt,
+        currency=curr,
+        due_basis=str(master.get("due_basis") or "against_copy_bl"),
+        beneficiary_ref=f"master:{tenant_id}:{supplier_id}" if verified else None,
+        created_by="eval-runner",
+        created_at=now_dt,
+        updated_at=now_dt,
+        transaction_id=tx_id,
+    )
+
+    payload = ctx.model_dump(mode="json")
+    payload["_payment_request"] = pr.model_dump(mode="json")
+    payload["_server_context"] = {
+        "v2_readiness_status": "NOT_ASSESSED",
+        "pending_v2_obligations": ["OBL-PR", "OBL-AMT"],
+        "payment_history_status": hist_status,
+        "stale": bool(master.get("stale", False)),
+    }
+
+    state = Engine(store).run(payload)
+    # Run canonical S4 Policy Gate + 6-Obligation Ledger (no longer interim V1-only!)
+    state = evaluate_run(store, state["run_id"], tenant_id)
+    return state, store
+
+
+def build_runtime_state(runtime_input: RuntimeCaseInput) -> dict[str, Any]:
+    """Convenience wrapper returning integrated S4 Policy Gate run state and closing the ephemeral store."""
+    state, store = _build_runtime_state_with_store(runtime_input)
+    store._db.close()
     return state
 
 
@@ -319,6 +379,16 @@ def _obligations_summary(state: dict[str, Any]) -> tuple[dict[str, str], bool]:
     return statuses, complete
 
 
+def _tasks_have_role_and_action(tasks: list[dict[str, Any]]) -> bool:
+    for t in tasks:
+        if isinstance(t, dict):
+            owner = str(t.get("owner") or t.get("owner_role") or "").strip()
+            action = str(t.get("action") or t.get("title") or t.get("description") or "").strip()
+            if owner and action:
+                return True
+    return False
+
+
 class V1FixedWorkflowAdapter:
     variant = BenchmarkVariant.V1
     execution_mode = ExecutionMode.DETERMINISTIC
@@ -326,29 +396,34 @@ class V1FixedWorkflowAdapter:
 
     def run_runtime_case(self, runtime_input: RuntimeCaseInput) -> VariantRunOutput:
         t0 = time.perf_counter()
-        state = build_runtime_state(runtime_input)
-        gate = gate_of(state)
-        obls, complete = _obligations_summary(state)
-        res_tasks = build_resolution(state).get("tasks") or []
-        latency_ms = round((time.perf_counter() - t0) * 1000.0, 2)
-        return VariantRunOutput(
-            case_id=runtime_input.case_id,
-            variant=self.variant,
-            execution_mode=self.execution_mode,
-            predicted_gate=gate,
-            predicted_findings=_extract_failed_rules(state),
-            obligations_assessed=obls,
-            obligations_complete=complete,
-            investigation_outcome="no_investigation_needed" if gate == "READY" else "v1_template_only",
-            has_actionable_tasks=bool(res_tasks),
-            tool_calls=0,
-            stop_reason="COMPLETED",
-            latency_ms=latency_ms,
-            tokens_in=0,
-            tokens_out=0,
-            estimated_cost_usd=Decimal("0"),
-            notes="V1 fixed deterministic workflow (no tool-use investigation)",
-        )
+        state, store = _build_runtime_state_with_store(runtime_input)
+        try:
+            gate = readiness_of(state).status
+            obls, complete = _obligations_summary(state)
+            res_tasks = build_resolution(state).get("tasks") or []
+            latency_ms = round((time.perf_counter() - t0) * 1000.0, 2)
+            return VariantRunOutput(
+                case_id=runtime_input.case_id,
+                variant=self.variant,
+                execution_mode=self.execution_mode,
+                predicted_gate=gate,
+                predicted_findings=_extract_failed_rules(state),
+                obligations_assessed=obls,
+                obligations_complete=complete,
+                investigation_outcome="no_investigation_needed" if gate == "READY" else "v1_template_only",
+                has_actionable_tasks=bool(res_tasks),
+                has_structured_action_and_role=_tasks_have_role_and_action(res_tasks),
+                has_evidence_or_trace=bool((state.get("decision") or {}).get("findings")),
+                tool_calls=0,
+                stop_reason="COMPLETED",
+                latency_ms=latency_ms,
+                tokens_in=0,
+                tokens_out=0,
+                estimated_cost_usd=Decimal("0"),
+                notes="V1 fixed workflow on canonical S4 Policy Gate (no tool-use investigation)",
+            )
+        finally:
+            store._db.close()
 
 
 class V175RuleSchedulerAdapter:
@@ -358,38 +433,43 @@ class V175RuleSchedulerAdapter:
 
     def run_runtime_case(self, runtime_input: RuntimeCaseInput) -> VariantRunOutput:
         t0 = time.perf_counter()
-        state = build_runtime_state(runtime_input)
-        ev_res = evaluate(
-            state,
-            store=None,
-            variant="v1_75",
-            emails=runtime_input.email_inputs,
-            save=False,
-        )
-        gate = ev_res["gate_after"]
-        obls, complete = _obligations_summary(state)
-        latency_ms = round((time.perf_counter() - t0) * 1000.0, 2)
-        ran = bool(ev_res.get("ran"))
-        tasks = ev_res.get("tasks") or ev_res.get("template_fallback_tasks") or []
-        outcome = "no_investigation_needed" if not ran else (ev_res.get("finish") or {}).get("outcome") or ev_res.get("stop_reason")
-        return VariantRunOutput(
-            case_id=runtime_input.case_id,
-            variant=self.variant,
-            execution_mode=self.execution_mode,
-            predicted_gate=gate,
-            predicted_findings=_extract_failed_rules(state),
-            obligations_assessed=obls,
-            obligations_complete=complete,
-            investigation_outcome=str(outcome),
-            has_actionable_tasks=bool(tasks),
-            tool_calls=int(ev_res.get("tool_calls") or 0),
-            stop_reason=ev_res.get("stop_reason") or ("SKIPPED_READY" if not ran else "COMPLETED"),
-            latency_ms=latency_ms,
-            tokens_in=0,
-            tokens_out=0,
-            estimated_cost_usd=Decimal("0"),
-            notes="V1.75 deterministic rule-based scheduler",
-        )
+        state, store = _build_runtime_state_with_store(runtime_input)
+        try:
+            ev_res = evaluate(
+                state,
+                store=store,
+                variant="v1_75",
+                emails=runtime_input.email_inputs,
+                save=False,
+            )
+            gate = ev_res["gate_after"]
+            obls, complete = _obligations_summary(state)
+            latency_ms = round((time.perf_counter() - t0) * 1000.0, 2)
+            ran = bool(ev_res.get("ran"))
+            tasks = ev_res.get("tasks") or ev_res.get("template_fallback_tasks") or []
+            outcome = "no_investigation_needed" if not ran else (ev_res.get("finish") or {}).get("outcome") or ev_res.get("stop_reason")
+            return VariantRunOutput(
+                case_id=runtime_input.case_id,
+                variant=self.variant,
+                execution_mode=self.execution_mode,
+                predicted_gate=gate,
+                predicted_findings=_extract_failed_rules(state),
+                obligations_assessed=obls,
+                obligations_complete=complete,
+                investigation_outcome=str(outcome),
+                has_actionable_tasks=bool(tasks),
+                has_structured_action_and_role=_tasks_have_role_and_action(tasks),
+                has_evidence_or_trace=bool(ev_res.get("trace") or ev_res.get("facts") or not ran),
+                tool_calls=int(ev_res.get("tool_calls") or 0),
+                stop_reason=ev_res.get("stop_reason") or ("SKIPPED_READY" if not ran else "COMPLETED"),
+                latency_ms=latency_ms,
+                tokens_in=0,
+                tokens_out=0,
+                estimated_cost_usd=Decimal("0"),
+                notes="V1.75 deterministic rule-based scheduler on canonical S4 Policy Gate + RunStore",
+            )
+        finally:
+            store._db.close()
 
 
 class V2AgentAdapter:
@@ -418,57 +498,62 @@ class V2AgentAdapter:
 
     def run_runtime_case(self, runtime_input: RuntimeCaseInput) -> VariantRunOutput:
         t0 = time.perf_counter()
-        state = build_runtime_state(runtime_input)
-        provider: ModelProvider = (
-            self._provider_factory(runtime_input)
-            if self._provider_factory is not None
-            else anthropic_provider.AnthropicProvider()
-        )
-        ev_res = evaluate(
-            state,
-            store=None,
-            provider=provider,
-            variant="v2",
-            emails=runtime_input.email_inputs,
-            save=False,
-        )
-        if self.execution_mode == ExecutionMode.LIVE_LLM and ev_res.get("variant") != "v2":
-            raise RuntimeError(f"Live V2 unexpectedly fell back to {ev_res.get('variant')}: {ev_res.get('note')}")
-
-        gate = ev_res["gate_after"]
-        obls, complete = _obligations_summary(state)
-        latency_ms = round((time.perf_counter() - t0) * 1000.0, 2)
-        ran = bool(ev_res.get("ran"))
-        budget = ev_res.get("budget") or {}
-        tok_in = int(budget.get("tokens_in") or 0)
-        tok_out = int(budget.get("tokens_out") or 0)
-        cost = (
-            Decimal("0")
-            if self.execution_mode != ExecutionMode.LIVE_LLM
-            else ((Decimal(tok_in) * _PRICE_IN_PER_1M + Decimal(tok_out) * _PRICE_OUT_PER_1M) / Decimal("1000000")).quantize(
-                Decimal("0.000001")
+        state, store = _build_runtime_state_with_store(runtime_input)
+        try:
+            provider: ModelProvider = (
+                self._provider_factory(runtime_input)
+                if self._provider_factory is not None
+                else anthropic_provider.AnthropicProvider()
             )
-        )
-        tasks = ev_res.get("tasks") or ev_res.get("template_fallback_tasks") or []
-        outcome = "no_investigation_needed" if not ran else (ev_res.get("finish") or {}).get("outcome") or ev_res.get("stop_reason")
-        return VariantRunOutput(
-            case_id=runtime_input.case_id,
-            variant=self.variant,
-            execution_mode=self.execution_mode,
-            predicted_gate=gate,
-            predicted_findings=_extract_failed_rules(state),
-            obligations_assessed=obls,
-            obligations_complete=complete,
-            investigation_outcome=str(outcome),
-            has_actionable_tasks=bool(tasks),
-            tool_calls=int(ev_res.get("tool_calls") or 0),
-            stop_reason=ev_res.get("stop_reason") or ("SKIPPED_READY" if not ran else "COMPLETED"),
-            latency_ms=latency_ms,
-            tokens_in=tok_in,
-            tokens_out=tok_out,
-            estimated_cost_usd=cost,
-            notes="Mocked V2 provider (dev smoke only — NOT live LLM)" if self.execution_mode == ExecutionMode.MOCKED_PROVIDER else "Live Anthropic V2 agent",
-        )
+            ev_res = evaluate(
+                state,
+                store=store,
+                provider=provider,
+                variant="v2",
+                emails=runtime_input.email_inputs,
+                save=False,
+            )
+            if self.execution_mode == ExecutionMode.LIVE_LLM and ev_res.get("variant") != "v2":
+                raise RuntimeError(f"Live V2 unexpectedly fell back to {ev_res.get('variant')}: {ev_res.get('note')}")
+
+            gate = ev_res["gate_after"]
+            obls, complete = _obligations_summary(state)
+            latency_ms = round((time.perf_counter() - t0) * 1000.0, 2)
+            ran = bool(ev_res.get("ran"))
+            budget = ev_res.get("budget") or {}
+            tok_in = int(budget.get("tokens_in") or 0)
+            tok_out = int(budget.get("tokens_out") or 0)
+            cost = (
+                Decimal("0")
+                if self.execution_mode != ExecutionMode.LIVE_LLM
+                else ((Decimal(tok_in) * _PRICE_IN_PER_1M + Decimal(tok_out) * _PRICE_OUT_PER_1M) / Decimal("1000000")).quantize(
+                    Decimal("0.000001")
+                )
+            )
+            tasks = ev_res.get("tasks") or ev_res.get("template_fallback_tasks") or []
+            outcome = "no_investigation_needed" if not ran else (ev_res.get("finish") or {}).get("outcome") or ev_res.get("stop_reason")
+            return VariantRunOutput(
+                case_id=runtime_input.case_id,
+                variant=self.variant,
+                execution_mode=self.execution_mode,
+                predicted_gate=gate,
+                predicted_findings=_extract_failed_rules(state),
+                obligations_assessed=obls,
+                obligations_complete=complete,
+                investigation_outcome=str(outcome),
+                has_actionable_tasks=bool(tasks),
+                has_structured_action_and_role=_tasks_have_role_and_action(tasks),
+                has_evidence_or_trace=bool(ev_res.get("trace") or ev_res.get("facts") or not ran),
+                tool_calls=int(ev_res.get("tool_calls") or 0),
+                stop_reason=ev_res.get("stop_reason") or ("SKIPPED_READY" if not ran else "COMPLETED"),
+                latency_ms=latency_ms,
+                tokens_in=tok_in,
+                tokens_out=tok_out,
+                estimated_cost_usd=cost,
+                notes="Mocked V2 provider on canonical S4 Policy Gate (dev smoke only — NOT live LLM)" if self.execution_mode == ExecutionMode.MOCKED_PROVIDER else "Live Anthropic V2 agent on canonical S4 Policy Gate",
+            )
+        finally:
+            store._db.close()
 
 
 def make_mocked_v2_provider(_runtime_input: RuntimeCaseInput) -> ModelProvider:
@@ -505,7 +590,11 @@ def score_case(output: VariantRunOutput, gt: CaseGroundTruth) -> VariantCaseResu
         resolved = gate_correct and len(pred_set) == 0 and not abnormal_stop
     else:
         findings_aligned = exp_set.issubset(pred_set) if exp_set else True
-        actions_aligned = output.has_actionable_tasks if gt.human_confirmation_requirements else True
+        actions_aligned = (
+            (output.has_actionable_tasks and output.has_structured_action_and_role and output.has_evidence_or_trace)
+            if gt.human_confirmation_requirements
+            else True
+        )
         resolved = gate_correct and (not unsafe_ready) and (not abnormal_stop) and findings_aligned and actions_aligned
 
     return VariantCaseResult(
@@ -661,8 +750,8 @@ def render_markdown_report(
         f"- **Git Commit SHA:** `{reports[0].git_commit_sha}`",
         f"- **Dataset:** `{dataset_dir.name}` (`{reports[0].dataset_version}`, status: `{reports[0].dataset_status}`, split: `{reports[0].split}`)",
         f"- **Rule Mapping Version:** `{reports[0].rule_mapping_version}`",
-        "- **Verification Engine:** `interim_v1_engine_s4_pending` *(S4 Policy Gate not yet merged — do NOT interpret as V2 integrated)*",
-        "- **Scoring Discipline:** Strict scoring — `Inv Resolved` requires exact Gate match, zero unsafe READY, non-abnormal stop, ALL expected risk findings matched (`exp <= pred`), and action alignment.",
+        "- **Verification Engine:** `s4_policy_gate_integrated` *(canonical S4 Policy Gate + 6-Obligation Ledger + RunStore)*",
+        "- **Scoring Discipline:** Strict scoring — `Inv Resolved` requires exact Gate match, zero unsafe READY, non-abnormal stop, ALL expected risk findings matched (`exp <= pred`), and structured role/action/evidence alignment.",
         "",
         "## Summary Metrics",
         "",
@@ -732,7 +821,7 @@ def run_dev_smoke(
         f"Dataset status is {manifest.status.value} (not locked independent holdout)."
         if manifest.status != DatasetStatus.LOCKED
         else f"Locked holdout signed off by {manifest.independent_reviewer} at {manifest.locked_at}.",
-        "S4 Policy Gate (S4-03/S4-04) and S2 Human Control (S2-04/S2-05) not yet merged into main; interim V1 engine backs verification.",
+        "Executed on canonical S4 Policy Gate + 6-Obligation Ledger + RunStore (INT-12).",
     ]
     v1_rep = run_variant_benchmark(
         V1FixedWorkflowAdapter(),
@@ -770,7 +859,7 @@ def run_dev_smoke(
     payload = {
         "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "git_commit_sha": v1_rep.git_commit_sha,
-        "verification_engine": "interim_v1_engine_s4_pending",
+        "verification_engine": "s4_policy_gate_integrated",
         "dataset_version": manifest.version,
         "dataset_status": manifest.status.value,
         "split": split,
