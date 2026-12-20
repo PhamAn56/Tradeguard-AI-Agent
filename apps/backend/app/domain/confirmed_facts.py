@@ -46,6 +46,23 @@ COMMERCIAL_CONFIRMABLE_FIELDS: frozenset[str] = frozenset(
     }
 )
 
+# Line-item fields that MUST bind to a known SKU/subject in PO/Invoice lines
+LINE_ITEM_FACT_FIELDS: frozenset[str] = frozenset({"unit_price", "qty"})
+
+# Commercial fields that MUST bind to a server-side document ID and exact revision
+DOC_REVISION_REQUIRED_FIELDS: frozenset[str] = frozenset(
+    {
+        "unit_price",
+        "qty",
+        "po_revision",
+        "incoterms",
+        "total",
+        "amount_due",
+        "currency",
+        "delivery_date",
+    }
+)
+
 # Strictly forbidden fields: can NEVER be confirmed via email or proposed facts
 FORBIDDEN_FACT_FIELDS: frozenset[str] = frozenset(
     {
@@ -131,8 +148,10 @@ def validate_confirmed_fact_for_context(
     current_snapshot_hash: str,
     expected_doc_revisions: Optional[dict[str, int]] = None,
     known_subjects: Optional[set[str]] = None,
+    known_evidence_refs: Optional[set[str]] = None,
+    require_strict_bindings: bool = True,
 ) -> None:
-    """Validate tenant, transaction, snapshot, revision, and subject integrity."""
+    """Validate tenant, transaction, snapshot, document registry, revision, subject, and evidence integrity."""
     if fact.status != "active":
         raise ConfirmedFactError(f"fact '{fact.fact_id}' is revoked", code="fact_revoked")
     if fact.tenant_id != tenant_id:
@@ -144,18 +163,51 @@ def validate_confirmed_fact_for_context(
             "stale confirmed fact: snapshot_hash does not match current verification snapshot",
             code="stale_snapshot",
         )
-    if expected_doc_revisions and fact.doc_id:
-        expected_rev = expected_doc_revisions.get(fact.doc_id)
-        if expected_rev is not None and fact.doc_revision != expected_rev:
+    if require_strict_bindings and fact.field in LINE_ITEM_FACT_FIELDS:
+        if not (fact.subject and fact.subject.strip()):
             raise ConfirmedFactError(
-                f"document revision mismatch for '{fact.doc_id}': expected {expected_rev}, got {fact.doc_revision}",
-                code="revision_mismatch",
+                f"line-item field '{fact.field}' requires a non-empty subject (SKU)",
+                code="missing_subject",
             )
     if known_subjects is not None and fact.subject and fact.subject not in known_subjects:
         raise ConfirmedFactError(
             f"unknown subject/SKU '{fact.subject}' for confirmed fact",
             code="unknown_subject",
         )
+    if expected_doc_revisions is not None:
+        if fact.doc_id:
+            if fact.doc_id not in expected_doc_revisions:
+                raise ConfirmedFactError(
+                    f"unknown document '{fact.doc_id}' not in server-side document registry",
+                    code="unknown_document",
+                )
+            if fact.doc_revision is None:
+                raise ConfirmedFactError(
+                    f"missing required doc_revision for document '{fact.doc_id}'",
+                    code="missing_revision",
+                )
+            expected_rev = expected_doc_revisions[fact.doc_id]
+            if fact.doc_revision != expected_rev:
+                raise ConfirmedFactError(
+                    f"document revision mismatch for '{fact.doc_id}': expected {expected_rev}, got {fact.doc_revision}",
+                    code="revision_mismatch",
+                )
+        elif require_strict_bindings and fact.field in DOC_REVISION_REQUIRED_FIELDS:
+            raise ConfirmedFactError(
+                f"field '{fact.field}' requires server-verified doc_id and doc_revision binding",
+                code="missing_document_binding",
+            )
+    if known_evidence_refs is not None:
+        if fact.source_ref not in known_evidence_refs:
+            raise ConfirmedFactError(
+                f"unknown evidence reference '{fact.source_ref}' not resolved in server-side registry",
+                code="unknown_evidence",
+            )
+        if fact.doc_id and not fact.source_ref.startswith("email:") and fact.source_ref != fact.doc_id:
+            raise ConfirmedFactError(
+                f"mismatched evidence: source_ref '{fact.source_ref}' does not match bound doc_id '{fact.doc_id}'",
+                code="mismatched_evidence",
+            )
 
 
 def attach_confirmed_facts_to_context(
@@ -167,6 +219,8 @@ def attach_confirmed_facts_to_context(
     current_snapshot_hash: str,
     expected_doc_revisions: Optional[dict[str, int]] = None,
     known_subjects: Optional[set[str]] = None,
+    known_evidence_refs: Optional[set[str]] = None,
+    require_strict_bindings: bool = True,
 ) -> dict[str, Any]:
     """Attach validated human-confirmed supporting facts without mutating source documents or PO approval.
 
@@ -181,6 +235,8 @@ def attach_confirmed_facts_to_context(
             current_snapshot_hash=current_snapshot_hash,
             expected_doc_revisions=expected_doc_revisions,
             known_subjects=known_subjects,
+            known_evidence_refs=known_evidence_refs,
+            require_strict_bindings=require_strict_bindings,
         )
         validated.append(fact.model_dump(mode="json"))
 

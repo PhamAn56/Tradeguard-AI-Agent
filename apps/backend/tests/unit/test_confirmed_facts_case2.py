@@ -210,9 +210,11 @@ def test_confirmed_fact_negative_guards_bank_role_tenant_revision_subject_stale(
 
 
 def test_case2_public_api_e2e_po_reconstruction_and_human_confirmation(tmp_path, monkeypatch):
-    """TASK B Public API E2E (Case 2):
-    POST /api/payment-requests -> upload docs (invoice price != PO) -> POST /api/runs/{id}/evaluate
-    -> Agent selects SKILL-003 -> compare_po_revisions -> propose_fact -> negative role/tenant/forbidden tests
+    """TASK B + Pre-PR Hardening Public API E2E (Case 2 with real TX-2026-0002 email amendment):
+    POST /api/payment-requests (TX-2026-0002) -> upload PO/Invoice (PL-220 price 5.75 vs 5.95)
+    -> POST /api/runs/{id}/evaluate -> Agent selects SKILL-003 -> compare_po_revisions -> search_emails
+    -> propose_fact citing real email:e2-2 + subject=PL-220 + po doc_id/doc_revision
+    -> negative & zero-leak rollback tests (unknown doc, missing rev, unknown SKU, unknown evidence, ap/agent/tenant)
     -> controller confirms via POST /api/runs/{id}/confirm-trusted-data -> HumanConfirmedFact persisted,
     canonical PR snapshot refreshed, original PO NOT mutated, S4 re-verifies (RULE-008 fail-closed).
     """
@@ -224,6 +226,7 @@ def test_case2_public_api_e2e_po_reconstruction_and_human_confirmation(tmp_path,
     from app.agents.providers.scripted import ScriptedProvider, call as tool_call
     from app.agents.runtime import service as runtime_service
     from app.api.v1.endpoints.web import create_app
+    from app.services.s2_actions import proposal_key
     from tests.unit.test_payment_request_s1 import render_pdf
 
     client = TestClient(create_app(str(tmp_path / "case2_api_e2e.sqlite")))
@@ -232,7 +235,7 @@ def test_case2_public_api_e2e_po_reconstruction_and_human_confirmation(tmp_path,
     hdr_ap = {"X-Principal-Type": "human", "X-Role": "ap", "X-Actor-Id": "ap.case2"}
     hdr_agent = {"X-Principal-Type": "agent", "X-Role": "controller", "X-Actor-Id": "agent.case2"}
 
-    # 1. Create Payment Request for Case 2 (unit price amended on invoice)
+    # 1. Create Payment Request linked to TX-2026-0002 (loads real email amendment fixture e2-1/e2-2)
     pr = client.post(
         "/api/payment-requests",
         json={
@@ -241,6 +244,7 @@ def test_case2_public_api_e2e_po_reconstruction_and_human_confirmation(tmp_path,
             "amount": "13195.00",
             "currency": "USD",
             "due_basis": "against_copy_bl",
+            "transaction_id": "TX-2026-0002",
         },
         headers=hdr_ctl,
     ).json()["payment_request"]
@@ -251,11 +255,14 @@ def test_case2_public_api_e2e_po_reconstruction_and_human_confirmation(tmp_path,
         source="erp_ap_ledger_export", confirmed_by="controller@harbourline.hk", confirmed_at=now,
     )
 
-    # 2. Upload Case 2 PDFs where Invoice unit price (5.95) != PO unit price (5.50)
+    # 2. Upload Case 2 PDFs where PO line PL-220 is 5.75 and Invoice line PL-220 is 5.95
     ctx = make_fixtures._fix_versions(make_fixtures.clean_case())
-    orig_po_price = ctx["po"]["lines"][0]["unit_price"]["value"]
-    sku = ctx["po"]["lines"][0]["sku"]
-    ctx["invoice"]["lines"][0]["unit_price"]["value"] = round(float(orig_po_price) + 0.45, 2)
+    ctx["transaction_id"] = "TX-2026-0002"
+    pl_line_idx = next((i for i, ln in enumerate(ctx["po"]["lines"]) if ln.get("sku") == "PL-220"), 0)
+    sku = ctx["po"]["lines"][pl_line_idx]["sku"]
+    orig_po_price = ctx["po"]["lines"][pl_line_idx]["unit_price"]["value"]
+    amended_price = "5.95" if str(orig_po_price) != "5.95" else "6.15"
+    ctx["invoice"]["lines"][pl_line_idx]["unit_price"]["value"] = amended_price
     files = [
         ("files", (f"{k}.pdf", render_pdf(k, ctx[k], ctx), "application/pdf"))
         for k in ("po", "invoice", "packing_list", "bill_of_lading", "payment_instruction")
@@ -264,26 +271,32 @@ def test_case2_public_api_e2e_po_reconstruction_and_human_confirmation(tmp_path,
     assert up.status_code == 200, up.text
     run_id = up.json()["run"]["run_id"]
 
-    # 3. Inject scripted V2 provider that activates SKILL-003, compares PO revisions, and proposes a commercial fact
-    inv_doc_id = store.load(run_id, tenant)["payload"]["invoice"]["doc_id"]
+    st_uploaded = store.load(run_id, tenant)
+    po_doc_id = st_uploaded["payload"]["po"]["doc_id"]
+    po_rev = st_uploaded["payload"]["po"]["version"]
+
+    # 3. Inject scripted V2 provider that activates SKILL-003, compares PO revisions, reads real emails, and proposes fact
     scripted = ScriptedProvider([
         ModelTurn(tool_calls=[tool_call("select_skill", skill_id="SKILL-003", reason="Investigate PO price discrepancy")]),
-        ModelTurn(tool_calls=[tool_call("compare_po_revisions")]),
+        ModelTurn(tool_calls=[tool_call("compare_po_revisions"), tool_call("search_emails", query=sku)]),
         ModelTurn(tool_calls=[
             tool_call(
                 "propose_fact",
                 field_name="unit_price",
-                value=str(round(float(orig_po_price) + 0.45, 2)),
-                source_ref=inv_doc_id,
-                rationale=f"Invoice and amendment evidence show unit_price change for {sku}",
+                value=amended_price,
+                source_ref="email:e2-2",
+                rationale=f"Merchandiser Karen Lee approved {sku} at USD {amended_price}/pc in email:e2-2",
+                subject=sku,
+                doc_id=po_doc_id,
+                doc_revision=po_rev,
             )
         ]),
         ModelTurn(tool_calls=[
             tool_call(
                 "finish",
-                summary="Found commercial unit_price discrepancy; proposed supporting fact pending human confirmation.",
+                summary=f"Found commercial unit_price discrepancy on {sku}; proposed supporting fact citing email:e2-2.",
                 outcome="needs_human",
-                evidence_refs=[inv_doc_id],
+                evidence_refs=["email:e2-2", po_doc_id],
             )
         ]),
     ])
@@ -296,7 +309,7 @@ def test_case2_public_api_e2e_po_reconstruction_and_human_confirmation(tmp_path,
 
     monkeypatch.setattr(runtime_service, "pick_provider", _pick_scripted)
 
-    # 4. Evaluate via public API -> S4 detects discrepancy, Agent selects SKILL-003 & proposes fact
+    # 4. Evaluate via public API -> S4 detects discrepancy, Agent selects SKILL-003, searches email:e2-2 & proposes fact
     ev = client.post(f"/api/runs/{run_id}/evaluate", json={"variant": "v2"}, headers=hdr_ctl)
     assert ev.status_code == 200, ev.text
     ev_body = ev.json()
@@ -306,22 +319,45 @@ def test_case2_public_api_e2e_po_reconstruction_and_human_confirmation(tmp_path,
     assert len(ledger["facts"]) == 1
     fact_entry = ledger["facts"][0]
     assert fact_entry["field"] == "unit_price"
+    assert fact_entry["source_ref"] == "email:e2-2"
+    assert fact_entry["subject"] == sku
 
     url = f"/api/runs/{run_id}/confirm-trusted-data"
     body = {
         "fact_id": fact_entry["fact_id"],
         "key": fact_entry["key"],
-        "reason": "Verified merchandiser email amendment EM-2026-041",
+        "reason": "Verified merchandiser Karen Lee email amendment e2-2",
         "reviewer": "ctl.case2",
     }
 
-    # 5. Negative tests: ap role -> 403, agent -> 403, cross-tenant -> 404, forged extra field -> 400
+    # 5. Negative role/tenant/payload tests -> zero DB writes
     assert client.post(url, headers=hdr_ap, json=body).status_code == 403
     assert client.post(url, headers=hdr_agent, json=body).status_code == 403
     assert client.post(url, headers={**hdr_ctl, "X-Tenant-Id": "t-other-tenant"}, json=body).status_code == 404
     assert client.post(url, headers=hdr_ctl, json={**body, "value": "999.00"}).status_code == 400
+    assert store.list_trusted_confirmations(run_id, tenant) == []
 
-    # 6. Controller confirms proposal -> persisted as HumanConfirmedFact, snapshot refreshed, S4 re-runs fail-closed
+    # 6. Hardening negative tests (unknown doc, missing rev, unknown SKU, unknown email evidence) -> 400 + ZERO DB leak
+    bad_proposals = [
+        {"fact_id": "BAD-DOC", "field": "unit_price", "value": amended_price, "source_ref": "email:e2-2", "subject": sku, "doc_id": "po-unknown-999", "doc_revision": po_rev},
+        {"fact_id": "BAD-REV", "field": "unit_price", "value": amended_price, "source_ref": "email:e2-2", "subject": sku, "doc_id": po_doc_id},
+        {"fact_id": "BAD-SKU", "field": "unit_price", "value": amended_price, "source_ref": "email:e2-2", "subject": "SKU-NONEXISTENT", "doc_id": po_doc_id, "doc_revision": po_rev},
+        {"fact_id": "BAD-EV", "field": "unit_price", "value": amended_price, "source_ref": "email:forged-999", "subject": sku, "doc_id": po_doc_id, "doc_revision": po_rev},
+    ]
+    st_mut = store.load(run_id, tenant)
+    st_mut["agent_v2"]["facts"].extend(bad_proposals)
+    store.save(st_mut)
+    for bp in bad_proposals:
+        st_cur = store.load(run_id, tenant)
+        bad_resp = client.post(
+            url,
+            headers=hdr_ctl,
+            json={"fact_id": bp["fact_id"], "key": proposal_key(st_cur, bp), "reason": "attempt invalid", "reviewer": "ctl.case2"},
+        )
+        assert bad_resp.status_code == 400, f"expected 400 for {bp['fact_id']}, got {bad_resp.status_code}: {bad_resp.text}"
+    assert store.list_trusted_confirmations(run_id, tenant) == []
+
+    # 7. Controller confirms valid email:e2-2 proposal -> persisted as HumanConfirmedFact, snapshot refreshed, S4 fail-closed
     st_before = store.load(run_id, tenant)
     snap_before = st_before["context_hash"]
     pr_before = store.get_payment_request(tenant, pr["id"])
@@ -339,15 +375,19 @@ def test_case2_public_api_e2e_po_reconstruction_and_human_confirmation(tmp_path,
     assert len(confirmed_list) == 1
     assert confirmed_list[0]["fact_layer"] == "human_confirmed_supporting"
     assert confirmed_list[0]["field"] == "unit_price"
+    assert confirmed_list[0]["subject"] == sku
+    assert confirmed_list[0]["source_ref"] == "email:e2-2"
+    assert confirmed_list[0]["doc_id"] == po_doc_id
+    assert confirmed_list[0]["doc_revision"] == po_rev
     assert confirmed_list[0]["confirmed_role"] == "controller"
 
     # Original PO document value & approval flag are NEVER mutated by human confirmation
-    assert Decimal(str(st_after["payload"]["po"]["lines"][0]["unit_price"]["value"])) == Decimal(str(orig_po_price))
+    assert Decimal(str(st_after["payload"]["po"]["lines"][pl_line_idx]["unit_price"]["value"])) == Decimal(str(orig_po_price))
     assert st_after["payload"]["po"].get("approved") == st_before["payload"]["po"].get("approved")
 
     # Canonical PR confirmed_facts_hash updated in RunStore
     pr_after = store.get_payment_request(tenant, pr["id"])
     assert pr_after["confirmed_facts_hash"] != pr_before["confirmed_facts_hash"]
 
-    # 7. Stale replay of same proposal key is rejected (400)
+    # 8. Stale replay of same proposal key is rejected (400)
     assert client.post(url, headers=hdr_ctl, json=body).status_code == 400

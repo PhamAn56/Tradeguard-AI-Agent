@@ -29,8 +29,10 @@ def revoke(store, state, seq, actor, reason, policy):
     return reverify(store, store.load(rid, tenant), policy, persist=True)
 
 
-def _extract_doc_revisions_and_subjects(state: dict) -> tuple[dict[str, int], set[str]]:
-    """Collect document revisions and line-item SKUs from the run payload for server-side fact validation."""
+def _extract_server_registries(state: dict, store) -> tuple[dict[str, int], set[str], set[str], bool]:
+    """Resolve document revisions, known SKUs, and known server-side evidence refs (docs + emails)."""
+    from app.tools.registry.case_tools import build_workspace
+
     payload = state.get("payload") or state.get("context") or {}
     revs: dict[str, int] = {}
     subjects: set[str] = set()
@@ -45,16 +47,22 @@ def _extract_doc_revisions_and_subjects(state: dict) -> tuple[dict[str, int], se
         for line in doc.get("lines") or []:
             if isinstance(line, dict) and isinstance(line.get("sku"), str) and line["sku"].strip():
                 subjects.add(line["sku"].strip())
-    return revs, subjects
+    ws = build_workspace(state, store)
+    email_refs = {f"email:{e['email_id']}" for e in ws.emails if isinstance(e, dict) and e.get("email_id")}
+    evidence_refs = set(revs.keys()) | email_refs
+    return revs, subjects, evidence_refs, bool(email_refs)
 
 
 def confirm_proposal(store, state, principal, body, policy):
+    from app.core.config import load_approval_policy
     from app.domain.confirmed_facts import (
         ConfirmedFactError,
         HumanConfirmedFact,
+        LINE_ITEM_FACT_FIELDS,
         validate_confirmed_fact_for_context,
     )
     from app.domain.payment_request import PaymentRequestService
+    from app.services.review import ReviewForbiddenError, _resolve_actor_id
     from app.tools.registry.case_tools import PROPOSABLE_FIELDS
 
     rid, tenant = state["run_id"], state["tenant_id"]
@@ -71,14 +79,36 @@ def confirm_proposal(store, state, principal, body, policy):
     if waiver_snapshot(fresh) != waiver_snapshot(state):
         raise ReviewError("Evidence changed, evaluate again")
 
-    # Pre-validate S1 HumanConfirmedFact contract (field allowlist, revision, subject) before persisting.
-    expected_revs, known_subjects = _extract_doc_revisions_and_subjects(state)
+    # 1. Pre-check principal/role BEFORE any DB writes (preserving 403 for ap/agent with zero side effects)
+    eff_policy = policy or load_approval_policy()
+    if principal is None or principal.principal_type != "human":
+        raise ReviewForbiddenError("AI Agent principal is forbidden from confirming trusted data", "agent_forbidden")
+    role = (principal.role or "").strip().lower()
+    rp = eff_policy.roles.get(role)
+    if rp is None or not rp.can_confirm_trusted_data:
+        raise ReviewForbiddenError(
+            f"Role '{role}' is not allowed to confirm trusted data; controller required",
+            "controller_role_required",
+        )
+    actor_id = _resolve_actor_id(principal, body.get("reviewer"))
+    if not actor_id:
+        raise ReviewForbiddenError("actor_id is required", "missing_actor_id")
+
+    # 2. Pre-validate S1 HumanConfirmedFact contract BEFORE ANY DB WRITE (unknown doc/rev/SKU/evidence -> 400 + 0 writes)
+    expected_revs, known_subjects, evidence_refs, has_server_emails = _extract_server_registries(state, store)
     proposed_val = fact.get("value") if "value" in fact else fact.get("proposed_value")
-    # Run S2 role/principal check & audit persistence (enforces human + controller -> 403 for ap/agent)
-    evidence = {"fact": fact, "valid_for": "this revision", "snapshot": state["context_hash"]}
-    rec = confirm_trusted_data(store, rid, tenant, principal, fact["field"], body.get("reason"),
-                               evidence_ref=fact["source_ref"], evidence=evidence,
-                               reviewer=body.get("reviewer"), policy=policy)
+    source_ref = str(fact["source_ref"]).strip()
+    doc_id = fact.get("doc_id")
+    doc_revision = fact.get("doc_revision")
+    # For non-line-item facts omitting doc_id/doc_revision, bind to server-side PO baseline if present
+    if doc_id is None and doc_revision is None and str(fact["field"]).strip().lower() not in LINE_ITEM_FACT_FIELDS:
+        po_doc = (state.get("payload") or {}).get("po") or {}
+        if isinstance(po_doc, dict) and po_doc.get("doc_id") in expected_revs:
+            doc_id = po_doc["doc_id"]
+            doc_revision = expected_revs[doc_id]
+
+    # Resolve evidence against server-side registry: document refs always strict; email refs strict whenever emails loaded
+    effective_evidence_refs = evidence_refs if (has_server_emails or not source_ref.startswith("email:")) else None
     try:
         confirmed_fact = HumanConfirmedFact(
             fact_id=str(fact["fact_id"]),
@@ -89,12 +119,12 @@ def confirm_proposal(store, state, principal, body, policy):
             subject=fact.get("subject"),
             proposed_value=proposed_val,
             previous_value=fact.get("previous_value"),
-            source_ref=str(fact["source_ref"]),
-            confirmed_by=str(rec["actor_id"]),
-            confirmed_role=str(rec["role"]),
+            source_ref=source_ref,
+            confirmed_by=actor_id,
+            confirmed_role=role,
             snapshot_hash=str(state["context_hash"]),
-            doc_id=fact.get("doc_id"),
-            doc_revision=fact.get("doc_revision"),
+            doc_id=doc_id,
+            doc_revision=doc_revision,
         )
         validate_confirmed_fact_for_context(
             confirmed_fact,
@@ -103,41 +133,57 @@ def confirm_proposal(store, state, principal, body, policy):
             current_snapshot_hash=str(state["context_hash"]),
             expected_doc_revisions=expected_revs or None,
             known_subjects=known_subjects or None,
+            known_evidence_refs=effective_evidence_refs,
+            require_strict_bindings=True,
         )
     except (ConfirmedFactError, ValueError) as exc:
         code = getattr(exc, "code", "invalid_confirmed_fact")
         raise ReviewError(str(exc), code) from exc
 
-    confirmed_dump = confirmed_fact.model_dump(mode="json")
-    # Confirmation is supporting review evidence only. Original documents and PO approval are NEVER mutated;
-    # S4 Policy Gate still requires authoritative source documents / policy review (e.g. RULE-008 fail-closed).
-    state.setdefault("confirmed_proposals", []).append({**rec["evidence"], "confirmed_fact": confirmed_dump})
-    if isinstance(state.get("payload"), dict):
-        state["payload"].setdefault("_confirmed_supporting_facts", []).append(confirmed_dump)
-    for w in store.list_waivers(rid, tenant):
-        if not w.get("revoked_at"):
-            store._x("INSERT INTO waiver_revocations VALUES (?,?,?,?,?)",
-                     (rid, w["seq"], datetime.now(timezone.utc).isoformat(), rec["actor_id"], "Snapshot changed"))
-    state["context_hash"] = hashlib.sha256(
-        json.dumps([evidence, rec["seq"]], sort_keys=True).encode()).hexdigest()
-    state.pop("agent_v2", None)
-    state.pop("policy_gate", None)
-    state["status"] = "awaiting_review"
-    store.invalidate_approval_steps(rid, tenant)
+    # 3. Atomic persistence under SAVEPOINT so any failure rolls back all DB mutations cleanly
+    sp = "confirm_proposal_sp"
+    store._x(f"SAVEPOINT {sp}", ())
+    try:
+        evidence = {"fact": fact, "valid_for": "this revision", "snapshot": state["context_hash"]}
+        rec = confirm_trusted_data(store, rid, tenant, principal, fact["field"], body.get("reason"),
+                                   evidence_ref=source_ref, evidence=evidence,
+                                   reviewer=body.get("reviewer"), policy=eff_policy)
+        confirmed_dump = confirmed_fact.model_dump(mode="json")
+        # Confirmation is supporting review evidence only. Original documents and PO approval are NEVER mutated;
+        # S4 Policy Gate still requires authoritative source documents / policy review (e.g. RULE-008 fail-closed).
+        state.setdefault("confirmed_proposals", []).append({**rec["evidence"], "confirmed_fact": confirmed_dump})
+        if isinstance(state.get("payload"), dict):
+            state["payload"].setdefault("_confirmed_supporting_facts", []).append(confirmed_dump)
+        for w in store.list_waivers(rid, tenant):
+            if not w.get("revoked_at"):
+                store._x("INSERT INTO waiver_revocations VALUES (?,?,?,?,?)",
+                         (rid, w["seq"], datetime.now(timezone.utc).isoformat(), rec["actor_id"], "Snapshot changed"))
+        state["context_hash"] = hashlib.sha256(
+            json.dumps([evidence, rec["seq"]], sort_keys=True).encode()).hexdigest()
+        state.pop("agent_v2", None)
+        state.pop("policy_gate", None)
+        state["status"] = "awaiting_review"
+        store.invalidate_approval_steps(rid, tenant)
 
-    # Refresh canonical PR verification snapshot (TASK A + TASK B) so confirmed_facts_hash is synchronized
-    pr_doc = (state.get("payload") or {}).get("_payment_request")
-    pr_id = pr_doc.get("id") if isinstance(pr_doc, dict) else None
-    if pr_id:
-        pr_service = PaymentRequestService(store)
-        updated_pr, fresh_meta, _ = pr_service.refresh_snapshot(
-            tenant,
-            pr_id,
-            run_context=state.get("context") or state.get("payload"),
-            confirmed_facts=state.get("confirmed_proposals"),
-        )
-        state["payload"]["_payment_request"] = updated_pr.model_dump(mode="json")
-        state["payload"]["_server_context"] = fresh_meta.model_dump(mode="json")
+        # Refresh canonical PR verification snapshot (TASK A + TASK B) so confirmed_facts_hash is synchronized
+        pr_doc = (state.get("payload") or {}).get("_payment_request")
+        pr_id = pr_doc.get("id") if isinstance(pr_doc, dict) else None
+        if pr_id:
+            pr_service = PaymentRequestService(store)
+            updated_pr, fresh_meta, _ = pr_service.refresh_snapshot(
+                tenant,
+                pr_id,
+                run_context=state.get("context") or state.get("payload"),
+                confirmed_facts=state.get("confirmed_proposals"),
+            )
+            state["payload"]["_payment_request"] = updated_pr.model_dump(mode="json")
+            state["payload"]["_server_context"] = fresh_meta.model_dump(mode="json")
 
-    store.save(state)
-    return reverify(store, state, policy, persist=True)
+        store.save(state)
+        result = reverify(store, state, eff_policy, persist=True)
+        store._x(f"RELEASE SAVEPOINT {sp}", ())
+        return result
+    except Exception:
+        store._x(f"ROLLBACK TO SAVEPOINT {sp}", ())
+        store._x(f"RELEASE SAVEPOINT {sp}", ())
+        raise
