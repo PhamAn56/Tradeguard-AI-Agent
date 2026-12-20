@@ -2,7 +2,7 @@
   "dataset_name": "tradeguard_v2_independent_eval",
   "version": "2.0.0-candidate",
   "status": "candidate_pending_independent_review",
-  "created_at": "2026-12-20T07:19:49+00:00",
+  "created_at": "2026-12-20T11:50:23+00:00",
   "author_note": "CANDIDATE ONLY (10 dev + 20 holdout): authored by S1 (An) as schema/structure template. Must be reviewed, modified/authored independently, and signed off by an independent reviewer who did not author rules/prompts/extractors before locking as S4-07 holdout.",
   "independent_reviewer": null,
   "locked_at": null,
@@ -10,7 +10,7 @@
   "dev_cases": 10,
   "holdout_cases": 20,
   "files_sha256": {
-    "dev_candidate.jsonl": "a7f22bd71ef0f3ce828964d698fbe367710c78bcf71f8b5fd8382578fd101dde",
+    "dev_candidate.jsonl": "2fd0d67f847083bdfc57cebc8fbbd7156313faf8ede8cb2c748e0b47e3ab0a02",
     "holdout_candidate.jsonl": "92e3127c15dd45e8ac5bf4e50ca36ba546395cf5bda555ce5501e0af7c0559d2"
   },
   "scenario_coverage": [

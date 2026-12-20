@@ -76,35 +76,10 @@ from app.schemas.transaction import (
 _PRICE_IN_PER_1M = Decimal("3.00")
 _PRICE_OUT_PER_1M = Decimal("15.00")
 
-RULE_MAPPING_VERSION = "1.0.0"
+RULE_MAPPING_VERSION = "2.0.0-s4-catalog"
 
-# Versioned V1 engine rule_id -> BRD v1.3 V2 RULE-xxx mapping (explicit provenance)
-V1_TO_V2_RULE_MAP: dict[str, str] = {
-    "DOC-001": "RULE-001",
-    "DOC-002": "RULE-002",
-    "DOC-003": "RULE-005",
-    "DOC-004": "RULE-006",
-    "DOC-005": "RULE-008",
-    "DOC-006": "RULE-009",
-    "DOC-007": "RULE-010",
-    "DOC-008": "RULE-008",
-    "DOC-009": "RULE-010",
-    "SHP-001": "RULE-012",
-    "SHP-002": "RULE-013",
-    "SHP-003": "RULE-015",
-    "SHP-004": "RULE-018",
-    "SHP-005": "RULE-019",
-    "SHP-010": "RULE-018",
-    "PAY-001": "RULE-021",
-    "PAY-002": "RULE-021",
-    "PAY-003": "RULE-022",
-    "PAY-004": "RULE-023",
-    "PAY-005": "RULE-025",
-    "PAY-006": "RULE-026",
-    "PAY-007": "RULE-026",
-    "PAY-008": "RULE-036",
-    "SYS-001": "RULE-035",
-}
+# Single source of truth: canonical V1 engine code -> S4 BRD v1.3 RULE-xxx from app.policies.catalog
+from app.policies.catalog import V1_TO_RULE as V1_TO_V2_RULE_MAP  # noqa: E402
 
 
 def _git_commit_sha() -> str:

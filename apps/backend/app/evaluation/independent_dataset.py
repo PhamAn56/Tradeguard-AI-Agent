@@ -348,15 +348,42 @@ def _make_candidate_cases() -> list[IndependentEvalCase]:
         )
         refs = [f"{cid.lower()}-inv"] + ([f"email:em-{cid.lower()}-1"] if has_email else [])
         is_clean_dev = split == "dev" and gate == "READY"
-        if is_clean_dev:
+        is_ben_change_dev = cid == "IND-DEV-007"
+        if is_clean_dev or is_ben_change_dev:
             clean_lines = [{"sku": "SKU-EVAL-1", "description": "Garment Batch", "qty": "100", "unit": "PCS", "unit_price": "100.00", "amount": "10000.00"}]
             ship_ref = f"SHP-{cid}"
+            pi_entry = (
+                {
+                    "doc_id": f"{cid.lower()}-pi",
+                    "doc_type": "PAYMENT_INSTRUCTION",
+                    "beneficiary_name": f"Supplier SUP-{cid}",
+                    "account_number": "998877665544",
+                    "bank_name": "Offshore Unverified Bank Ltd",
+                    "swift": "UNVRHKHH",
+                    "currency": "USD",
+                    "amount": "10000.00",
+                    "channel": "email",
+                    "sender_email": "billing@supplier-examp1e.vn",
+                }
+                if is_ben_change_dev
+                else {
+                    "doc_id": f"{cid.lower()}-pi",
+                    "doc_type": "PAYMENT_INSTRUCTION",
+                    "beneficiary_name": f"Supplier SUP-{cid}",
+                    "account_number": "001122334455",
+                    "bank_name": "Vietcombank",
+                    "swift": "BFTVVNVX",
+                    "currency": "USD",
+                    "amount": "10000.00",
+                    "channel": "portal",
+                }
+            )
             doc_inputs = [
                 {"doc_id": f"{cid.lower()}-po", "doc_type": "PO", "po_number": f"PO-{cid}", "po_revision": 2, "currency": "USD", "incoterms": "FOB", "total": "10000.00", "lines": clean_lines},
                 {"doc_id": f"{cid.lower()}-inv", "doc_type": "INVOICE", "invoice_number": f"INV-{cid}", "po_refs": [f"PO-{cid}"], "shipment_ref": ship_ref, "currency": "USD", "incoterms": "FOB", "total": "10000.00", "lines": clean_lines},
                 {"doc_id": f"{cid.lower()}-pl", "doc_type": "PACKING_LIST", "invoice_ref": f"INV-{cid}", "shipment_ref": ship_ref, "consignee": "Harbourline Trading Ltd", "packages": 50, "gross_weight_kg": "1200.00", "net_weight_kg": "1100.00", "lines": clean_lines},
                 {"doc_id": f"{cid.lower()}-bl", "doc_type": "BILL_OF_LADING", "bl_number": f"BL-{cid}", "shipment_ref": ship_ref, "consignee": "Harbourline Trading Ltd", "packages": 50, "gross_weight_kg": "1200.00", "is_draft": False},
-                {"doc_id": f"{cid.lower()}-pi", "doc_type": "PAYMENT_INSTRUCTION", "beneficiary_name": f"Supplier SUP-{cid}", "account_number": "001122334455", "bank_name": "Vietcombank", "swift": "BFTVVNVX", "currency": "USD", "amount": "10000.00", "channel": "portal"},
+                pi_entry,
             ]
             master_data = {
                 "tenant_id": "t-eval-candidate",
@@ -368,6 +395,7 @@ def _make_candidate_cases() -> list[IndependentEvalCase]:
                 "verified_bank_name": "Vietcombank",
                 "verified_swift": "BFTVVNVX",
                 "verified_currency": "USD",
+                "allowed_email_domains": ["supplier-example.vn"],
                 "verified_by": "controller@harbourline.hk",
                 "verified_at": "2026-12-01T00:00:00+00:00",
                 "verified_method": "callback_on_file",
