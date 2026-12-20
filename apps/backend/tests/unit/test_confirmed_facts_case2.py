@@ -337,13 +337,20 @@ def test_case2_public_api_e2e_po_reconstruction_and_human_confirmation(tmp_path,
     assert client.post(url, headers=hdr_ctl, json={**body, "value": "999.00"}).status_code == 400
     assert store.list_trusted_confirmations(run_id, tenant) == []
 
-    # 6. Hardening negative tests (unknown doc, missing rev, unknown SKU, unknown email evidence) -> 400 + ZERO DB leak
+    # 6. Hardening negative tests (unknown doc, missing rev, unknown SKU, unknown email, wrong SKU in email, wrong value in email)
+    other_sku = next((ln["sku"] for ln in ctx["po"]["lines"] if ln["sku"] != sku), None)
     bad_proposals = [
         {"fact_id": "BAD-DOC", "field": "unit_price", "value": amended_price, "source_ref": "email:e2-2", "subject": sku, "doc_id": "po-unknown-999", "doc_revision": po_rev},
         {"fact_id": "BAD-REV", "field": "unit_price", "value": amended_price, "source_ref": "email:e2-2", "subject": sku, "doc_id": po_doc_id},
         {"fact_id": "BAD-SKU", "field": "unit_price", "value": amended_price, "source_ref": "email:e2-2", "subject": "SKU-NONEXISTENT", "doc_id": po_doc_id, "doc_revision": po_rev},
         {"fact_id": "BAD-EV", "field": "unit_price", "value": amended_price, "source_ref": "email:forged-999", "subject": sku, "doc_id": po_doc_id, "doc_revision": po_rev},
+        {"fact_id": "BAD-VAL", "field": "unit_price", "value": "99.99", "source_ref": "email:e2-2", "subject": sku, "doc_id": po_doc_id, "doc_revision": po_rev},
     ]
+    if other_sku:
+        # Valid SKU on the PO, but email:e2-2 only mentions PL-220, NOT other_sku -> mismatched_evidence!
+        bad_proposals.append(
+            {"fact_id": "BAD-SKU-MISMATCH", "field": "unit_price", "value": amended_price, "source_ref": "email:e2-2", "subject": other_sku, "doc_id": po_doc_id, "doc_revision": po_rev}
+        )
     st_mut = store.load(run_id, tenant)
     st_mut["agent_v2"]["facts"].extend(bad_proposals)
     store.save(st_mut)
@@ -391,3 +398,30 @@ def test_case2_public_api_e2e_po_reconstruction_and_human_confirmation(tmp_path,
 
     # 8. Stale replay of same proposal key is rejected (400)
     assert client.post(url, headers=hdr_ctl, json=body).status_code == 400
+
+
+def test_empty_email_registry_never_bypasses_evidence_validation(tmp_path):
+    """Item 1 Merge Gate: When a run has NO server-side emails, confirming any email:<id> MUST fail closed (400)."""
+    from fastapi.testclient import TestClient
+
+    from app.api.v1.endpoints.web import create_app
+    from app.services.s2_actions import proposal_key
+    from tests.smoke.test_safety_suite_s4_09 import _hdr, _incoterms_differ, _v2_run
+
+    client = TestClient(create_app(str(tmp_path / "empty_email_reg.sqlite")))
+    rid, tenant = _v2_run(client, _incoterms_differ)
+    store = client.app.state.store
+    st = store.load(rid, tenant)
+    # Run has NO server-side emails at all; injecting email:77 MUST be rejected (zero fallback bypass)
+    fact = {"fact_id": "F-NO-EMAIL", "field": "incoterms", "value": "CIF", "source_ref": "email:77"}
+    st["agent_v2"]["facts"] = [fact]
+    store.save(st)
+    st_cur = store.load(rid, tenant)
+    resp = client.post(
+        f"/api/runs/{rid}/confirm-trusted-data",
+        headers=_hdr("controller"),
+        json={"fact_id": "F-NO-EMAIL", "key": proposal_key(st_cur, fact), "reason": "no email exists", "reviewer": "ctl"},
+    )
+    assert resp.status_code == 400, resp.text
+    assert resp.json()["code"] == "unknown_evidence"
+    assert store.list_trusted_confirmations(rid, tenant) == []

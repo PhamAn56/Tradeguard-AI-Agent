@@ -140,6 +140,28 @@ class HumanConfirmedFact(BaseModel):
         return role
 
 
+def _value_variants(value: Any) -> list[str]:
+    """Build normalized text forms of a proposed value for evidence relevance verification."""
+    raw = str(value).strip()
+    if not raw:
+        return []
+    variants = {raw.lower()}
+    try:
+        from decimal import Decimal, InvalidOperation  # noqa: PLC0415
+
+        dec = Decimal(raw.replace(",", ""))
+        norm = format(dec.normalize(), "f")
+        variants.add(norm.lower())
+        variants.add(f"{dec:.2f}")
+        variants.add(f"{dec:,.2f}")
+        if dec == dec.to_integral_value():
+            variants.add(str(int(dec)))
+            variants.add(f"{int(dec):,}")
+    except (InvalidOperation, ValueError):
+        pass
+    return [v for v in variants if v]
+
+
 def validate_confirmed_fact_for_context(
     fact: HumanConfirmedFact,
     *,
@@ -149,9 +171,10 @@ def validate_confirmed_fact_for_context(
     expected_doc_revisions: Optional[dict[str, int]] = None,
     known_subjects: Optional[set[str]] = None,
     known_evidence_refs: Optional[set[str]] = None,
+    evidence_contents: Optional[dict[str, str]] = None,
     require_strict_bindings: bool = True,
 ) -> None:
-    """Validate tenant, transaction, snapshot, document registry, revision, subject, and evidence integrity."""
+    """Validate tenant, transaction, snapshot, document registry, revision, subject, and evidence relevance."""
     if fact.status != "active":
         raise ConfirmedFactError(f"fact '{fact.fact_id}' is revoked", code="fact_revoked")
     if fact.tenant_id != tenant_id:
@@ -208,6 +231,25 @@ def validate_confirmed_fact_for_context(
                 f"mismatched evidence: source_ref '{fact.source_ref}' does not match bound doc_id '{fact.doc_id}'",
                 code="mismatched_evidence",
             )
+    if evidence_contents is not None:
+        ev_text = evidence_contents.get(fact.source_ref)
+        if not isinstance(ev_text, str) or not ev_text.strip():
+            raise ConfirmedFactError(
+                f"evidence '{fact.source_ref}' has no verifiable server-side content",
+                code="unknown_evidence",
+            )
+        ev_lower = ev_text.lower()
+        if fact.subject and fact.subject.strip().lower() not in ev_lower:
+            raise ConfirmedFactError(
+                f"mismatched evidence: '{fact.source_ref}' does not reference subject '{fact.subject}'",
+                code="mismatched_evidence",
+            )
+        val_variants = _value_variants(fact.proposed_value)
+        if val_variants and not any(v in ev_lower for v in val_variants):
+            raise ConfirmedFactError(
+                f"mismatched evidence: '{fact.source_ref}' does not support proposed value '{fact.proposed_value}'",
+                code="mismatched_evidence",
+            )
 
 
 def attach_confirmed_facts_to_context(
@@ -220,6 +262,7 @@ def attach_confirmed_facts_to_context(
     expected_doc_revisions: Optional[dict[str, int]] = None,
     known_subjects: Optional[set[str]] = None,
     known_evidence_refs: Optional[set[str]] = None,
+    evidence_contents: Optional[dict[str, str]] = None,
     require_strict_bindings: bool = True,
 ) -> dict[str, Any]:
     """Attach validated human-confirmed supporting facts without mutating source documents or PO approval.
@@ -236,6 +279,7 @@ def attach_confirmed_facts_to_context(
             expected_doc_revisions=expected_doc_revisions,
             known_subjects=known_subjects,
             known_evidence_refs=known_evidence_refs,
+            evidence_contents=evidence_contents,
             require_strict_bindings=require_strict_bindings,
         )
         validated.append(fact.model_dump(mode="json"))

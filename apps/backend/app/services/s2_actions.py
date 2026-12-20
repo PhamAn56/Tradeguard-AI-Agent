@@ -29,13 +29,14 @@ def revoke(store, state, seq, actor, reason, policy):
     return reverify(store, store.load(rid, tenant), policy, persist=True)
 
 
-def _extract_server_registries(state: dict, store) -> tuple[dict[str, int], set[str], set[str], bool]:
-    """Resolve document revisions, known SKUs, and known server-side evidence refs (docs + emails)."""
+def _extract_server_registries(state: dict, store) -> tuple[dict[str, int], set[str], set[str], dict[str, str]]:
+    """Resolve document revisions, known SKUs, and server-side evidence refs + content (docs + emails)."""
     from app.tools.registry.case_tools import build_workspace
 
     payload = state.get("payload") or state.get("context") or {}
     revs: dict[str, int] = {}
     subjects: set[str] = set()
+    evidence_contents: dict[str, str] = {}
     for key in ("po", "invoice", "packing_list", "bill_of_lading", "payment_instruction"):
         doc = payload.get(key)
         if not isinstance(doc, dict):
@@ -44,13 +45,21 @@ def _extract_server_registries(state: dict, store) -> tuple[dict[str, int], set[
         ver = doc.get("version")
         if isinstance(doc_id, str) and doc_id and isinstance(ver, int):
             revs[doc_id] = ver
+            evidence_contents[doc_id] = json.dumps(doc, sort_keys=True, default=str)
         for line in doc.get("lines") or []:
             if isinstance(line, dict) and isinstance(line.get("sku"), str) and line["sku"].strip():
                 subjects.add(line["sku"].strip())
     ws = build_workspace(state, store)
-    email_refs = {f"email:{e['email_id']}" for e in ws.emails if isinstance(e, dict) and e.get("email_id")}
-    evidence_refs = set(revs.keys()) | email_refs
-    return revs, subjects, evidence_refs, bool(email_refs)
+    server_emails = list(ws.emails or [])
+    if isinstance(payload.get("_emails"), list):
+        server_emails.extend(e for e in payload["_emails"] if isinstance(e, dict))
+    for e in server_emails:
+        eid = e.get("email_id")
+        if eid:
+            ref = f"email:{eid}"
+            evidence_contents[ref] = f"{e.get('subject') or ''}\n{e.get('body') or ''}".strip()
+    evidence_refs = set(evidence_contents.keys())
+    return revs, subjects, evidence_refs, evidence_contents
 
 
 def confirm_proposal(store, state, principal, body, policy):
@@ -94,8 +103,8 @@ def confirm_proposal(store, state, principal, body, policy):
     if not actor_id:
         raise ReviewForbiddenError("actor_id is required", "missing_actor_id")
 
-    # 2. Pre-validate S1 HumanConfirmedFact contract BEFORE ANY DB WRITE (unknown doc/rev/SKU/evidence -> 400 + 0 writes)
-    expected_revs, known_subjects, evidence_refs, has_server_emails = _extract_server_registries(state, store)
+    # 2. Pre-validate S1 HumanConfirmedFact contract BEFORE ANY DB WRITE (zero bypass on empty email registry)
+    expected_revs, known_subjects, evidence_refs, evidence_contents = _extract_server_registries(state, store)
     proposed_val = fact.get("value") if "value" in fact else fact.get("proposed_value")
     source_ref = str(fact["source_ref"]).strip()
     doc_id = fact.get("doc_id")
@@ -107,8 +116,6 @@ def confirm_proposal(store, state, principal, body, policy):
             doc_id = po_doc["doc_id"]
             doc_revision = expected_revs[doc_id]
 
-    # Resolve evidence against server-side registry: document refs always strict; email refs strict whenever emails loaded
-    effective_evidence_refs = evidence_refs if (has_server_emails or not source_ref.startswith("email:")) else None
     try:
         confirmed_fact = HumanConfirmedFact(
             fact_id=str(fact["fact_id"]),
@@ -131,9 +138,10 @@ def confirm_proposal(store, state, principal, body, policy):
             tenant_id=tenant,
             transaction_id=str(state.get("transaction_id") or rid),
             current_snapshot_hash=str(state["context_hash"]),
-            expected_doc_revisions=expected_revs or None,
-            known_subjects=known_subjects or None,
-            known_evidence_refs=effective_evidence_refs,
+            expected_doc_revisions=expected_revs,
+            known_subjects=known_subjects,
+            known_evidence_refs=evidence_refs,
+            evidence_contents=evidence_contents,
             require_strict_bindings=True,
         )
     except (ConfirmedFactError, ValueError) as exc:
