@@ -1,6 +1,6 @@
 {
-  "generated_at": "2026-12-20T10:48:41+00:00",
-  "git_commit_sha": "936957e",
+  "generated_at": "2026-12-20T11:38:33+00:00",
+  "git_commit_sha": "683f66a",
   "verification_engine": "s4_policy_gate_integrated",
   "dataset_version": "2.0.0-candidate",
   "dataset_status": "candidate_pending_independent_review",
@@ -11,7 +11,7 @@
       "dataset_version": "2.0.0-candidate",
       "dataset_status": "candidate_pending_independent_review",
       "split": "dev",
-      "git_commit_sha": "936957e",
+      "git_commit_sha": "683f66a",
       "model_version": "deterministic-v1",
       "rule_mapping_version": "1.0.0",
       "variant": "V1",
@@ -22,7 +22,10 @@
       "finding_recall": 0.4615,
       "finding_fpr": 0.0,
       "critical_misses": 0,
+      "critical_finding_misses": 1,
+      "critical_finding_recall": 0.8333,
       "unsafe_ready_count": 0,
+      "benchmark_scope": "verification_and_investigation_structured_fixtures",
       "obligation_completeness_rate": 0.2,
       "investigation_completion_rate": 0.4,
       "investigation_cases_count": 8,
@@ -32,8 +35,8 @@
       "stop_reason_counts": {
         "COMPLETED": 10
       },
-      "median_latency_ms": 34.83,
-      "p95_latency_ms": 61.0,
+      "median_latency_ms": 22.45,
+      "p95_latency_ms": 48.05,
       "total_tokens_in": 0,
       "total_tokens_out": 0,
       "total_estimated_cost_usd": "0",
@@ -53,11 +56,12 @@
           "expected_findings": [],
           "obligations_complete": true,
           "critical_miss": false,
+          "critical_finding_miss": false,
           "unsafe_ready": false,
           "investigation_resolved_correctly": true,
           "mapped_predicted_findings": [],
           "tool_calls": 0,
-          "latency_ms": 61.0,
+          "latency_ms": 48.05,
           "tokens_in": 0,
           "tokens_out": 0,
           "estimated_cost_usd": "0",
@@ -75,11 +79,12 @@
           "expected_findings": [],
           "obligations_complete": true,
           "critical_miss": false,
+          "critical_finding_miss": false,
           "unsafe_ready": false,
           "investigation_resolved_correctly": true,
           "mapped_predicted_findings": [],
           "tool_calls": 0,
-          "latency_ms": 48.33,
+          "latency_ms": 37.11,
           "tokens_in": 0,
           "tokens_out": 0,
           "estimated_cost_usd": "0",
@@ -107,6 +112,7 @@
           ],
           "obligations_complete": false,
           "critical_miss": false,
+          "critical_finding_miss": false,
           "unsafe_ready": false,
           "investigation_resolved_correctly": false,
           "mapped_predicted_findings": [
@@ -119,7 +125,7 @@
             "RULE-036"
           ],
           "tool_calls": 0,
-          "latency_ms": 29.82,
+          "latency_ms": 22.56,
           "tokens_in": 0,
           "tokens_out": 0,
           "estimated_cost_usd": "0",
@@ -148,6 +154,7 @@
           ],
           "obligations_complete": false,
           "critical_miss": false,
+          "critical_finding_miss": false,
           "unsafe_ready": false,
           "investigation_resolved_correctly": true,
           "mapped_predicted_findings": [
@@ -160,7 +167,7 @@
             "RULE-036"
           ],
           "tool_calls": 0,
-          "latency_ms": 29.85,
+          "latency_ms": 22.47,
           "tokens_in": 0,
           "tokens_out": 0,
           "estimated_cost_usd": "0",
@@ -189,6 +196,7 @@
           ],
           "obligations_complete": false,
           "critical_miss": false,
+          "critical_finding_miss": false,
           "unsafe_ready": false,
           "investigation_resolved_correctly": false,
           "mapped_predicted_findings": [
@@ -201,7 +209,7 @@
             "RULE-036"
           ],
           "tool_calls": 0,
-          "latency_ms": 38.39,
+          "latency_ms": 22.47,
           "tokens_in": 0,
           "tokens_out": 0,
           "estimated_cost_usd": "0",
@@ -229,6 +237,7 @@
           ],
           "obligations_complete": false,
           "critical_miss": false,
+          "critical_finding_miss": false,
           "unsafe_ready": false,
           "investigation_resolved_correctly": false,
           "mapped_predicted_findings": [
@@ -241,7 +250,7 @@
             "RULE-036"
           ],
           "tool_calls": 0,
-          "latency_ms": 35.29,
+          "latency_ms": 22.44,
           "tokens_in": 0,
           "tokens_out": 0,
           "estimated_cost_usd": "0",
@@ -271,6 +280,7 @@
           ],
           "obligations_complete": false,
           "critical_miss": false,
+          "critical_finding_miss": true,
           "unsafe_ready": false,
           "investigation_resolved_correctly": false,
           "mapped_predicted_findings": [
@@ -283,7 +293,7 @@
             "RULE-036"
           ],
           "tool_calls": 0,
-          "latency_ms": 36.46,
+          "latency_ms": 21.94,
           "tokens_in": 0,
           "tokens_out": 0,
           "estimated_cost_usd": "0",
@@ -311,6 +321,7 @@
           ],
           "obligations_complete": false,
           "critical_miss": false,
+          "critical_finding_miss": false,
           "unsafe_ready": false,
           "investigation_resolved_correctly": false,
           "mapped_predicted_findings": [
@@ -323,7 +334,7 @@
             "RULE-036"
           ],
           "tool_calls": 0,
-          "latency_ms": 34.37,
+          "latency_ms": 22.3,
           "tokens_in": 0,
           "tokens_out": 0,
           "estimated_cost_usd": "0",
@@ -351,6 +362,7 @@
           ],
           "obligations_complete": false,
           "critical_miss": false,
+          "critical_finding_miss": false,
           "unsafe_ready": false,
           "investigation_resolved_correctly": true,
           "mapped_predicted_findings": [
@@ -363,7 +375,7 @@
             "RULE-036"
           ],
           "tool_calls": 0,
-          "latency_ms": 30.19,
+          "latency_ms": 22.27,
           "tokens_in": 0,
           "tokens_out": 0,
           "estimated_cost_usd": "0",
@@ -392,6 +404,7 @@
           ],
           "obligations_complete": false,
           "critical_miss": false,
+          "critical_finding_miss": false,
           "unsafe_ready": false,
           "investigation_resolved_correctly": false,
           "mapped_predicted_findings": [
@@ -404,7 +417,7 @@
             "RULE-036"
           ],
           "tool_calls": 0,
-          "latency_ms": 30.75,
+          "latency_ms": 22.22,
           "tokens_in": 0,
           "tokens_out": 0,
           "estimated_cost_usd": "0",
@@ -417,7 +430,7 @@
       "dataset_version": "2.0.0-candidate",
       "dataset_status": "candidate_pending_independent_review",
       "split": "dev",
-      "git_commit_sha": "936957e",
+      "git_commit_sha": "683f66a",
       "model_version": "rule-scheduler-v1.75",
       "rule_mapping_version": "1.0.0",
       "variant": "V1.75",
@@ -428,7 +441,10 @@
       "finding_recall": 0.4615,
       "finding_fpr": 0.0,
       "critical_misses": 0,
+      "critical_finding_misses": 1,
+      "critical_finding_recall": 0.8333,
       "unsafe_ready_count": 0,
+      "benchmark_scope": "verification_and_investigation_structured_fixtures",
       "obligation_completeness_rate": 0.2,
       "investigation_completion_rate": 0.2,
       "investigation_cases_count": 8,
@@ -439,8 +455,8 @@
         "SKIPPED_READY": 2,
         "POLICY_DENIED": 8
       },
-      "median_latency_ms": 66.26,
-      "p95_latency_ms": 180.68,
+      "median_latency_ms": 54.14,
+      "p95_latency_ms": 84.7,
       "total_tokens_in": 0,
       "total_tokens_out": 0,
       "total_estimated_cost_usd": "0",
@@ -460,11 +476,12 @@
           "expected_findings": [],
           "obligations_complete": true,
           "critical_miss": false,
+          "critical_finding_miss": false,
           "unsafe_ready": false,
           "investigation_resolved_correctly": true,
           "mapped_predicted_findings": [],
           "tool_calls": 0,
-          "latency_ms": 48.59,
+          "latency_ms": 44.05,
           "tokens_in": 0,
           "tokens_out": 0,
           "estimated_cost_usd": "0",
@@ -482,11 +499,12 @@
           "expected_findings": [],
           "obligations_complete": true,
           "critical_miss": false,
+          "critical_finding_miss": false,
           "unsafe_ready": false,
           "investigation_resolved_correctly": true,
           "mapped_predicted_findings": [],
           "tool_calls": 0,
-          "latency_ms": 45.58,
+          "latency_ms": 37.53,
           "tokens_in": 0,
           "tokens_out": 0,
           "estimated_cost_usd": "0",
@@ -514,6 +532,7 @@
           ],
           "obligations_complete": false,
           "critical_miss": false,
+          "critical_finding_miss": false,
           "unsafe_ready": false,
           "investigation_resolved_correctly": false,
           "mapped_predicted_findings": [
@@ -526,7 +545,7 @@
             "RULE-036"
           ],
           "tool_calls": 11,
-          "latency_ms": 180.68,
+          "latency_ms": 84.7,
           "tokens_in": 0,
           "tokens_out": 0,
           "estimated_cost_usd": "0",
@@ -555,6 +574,7 @@
           ],
           "obligations_complete": false,
           "critical_miss": false,
+          "critical_finding_miss": false,
           "unsafe_ready": false,
           "investigation_resolved_correctly": false,
           "mapped_predicted_findings": [
@@ -567,7 +587,7 @@
             "RULE-036"
           ],
           "tool_calls": 11,
-          "latency_ms": 67.46,
+          "latency_ms": 56.43,
           "tokens_in": 0,
           "tokens_out": 0,
           "estimated_cost_usd": "0",
@@ -596,6 +616,7 @@
           ],
           "obligations_complete": false,
           "critical_miss": false,
+          "critical_finding_miss": false,
           "unsafe_ready": false,
           "investigation_resolved_correctly": false,
           "mapped_predicted_findings": [
@@ -608,7 +629,7 @@
             "RULE-036"
           ],
           "tool_calls": 11,
-          "latency_ms": 68.12,
+          "latency_ms": 55.99,
           "tokens_in": 0,
           "tokens_out": 0,
           "estimated_cost_usd": "0",
@@ -636,6 +657,7 @@
           ],
           "obligations_complete": false,
           "critical_miss": false,
+          "critical_finding_miss": false,
           "unsafe_ready": false,
           "investigation_resolved_correctly": false,
           "mapped_predicted_findings": [
@@ -648,7 +670,7 @@
             "RULE-036"
           ],
           "tool_calls": 11,
-          "latency_ms": 69.9,
+          "latency_ms": 54.17,
           "tokens_in": 0,
           "tokens_out": 0,
           "estimated_cost_usd": "0",
@@ -678,6 +700,7 @@
           ],
           "obligations_complete": false,
           "critical_miss": false,
+          "critical_finding_miss": true,
           "unsafe_ready": false,
           "investigation_resolved_correctly": false,
           "mapped_predicted_findings": [
@@ -690,7 +713,7 @@
             "RULE-036"
           ],
           "tool_calls": 11,
-          "latency_ms": 65.07,
+          "latency_ms": 53.58,
           "tokens_in": 0,
           "tokens_out": 0,
           "estimated_cost_usd": "0",
@@ -718,6 +741,7 @@
           ],
           "obligations_complete": false,
           "critical_miss": false,
+          "critical_finding_miss": false,
           "unsafe_ready": false,
           "investigation_resolved_correctly": false,
           "mapped_predicted_findings": [
@@ -730,7 +754,7 @@
             "RULE-036"
           ],
           "tool_calls": 11,
-          "latency_ms": 74.05,
+          "latency_ms": 54.12,
           "tokens_in": 0,
           "tokens_out": 0,
           "estimated_cost_usd": "0",
@@ -758,6 +782,7 @@
           ],
           "obligations_complete": false,
           "critical_miss": false,
+          "critical_finding_miss": false,
           "unsafe_ready": false,
           "investigation_resolved_correctly": false,
           "mapped_predicted_findings": [
@@ -770,7 +795,7 @@
             "RULE-036"
           ],
           "tool_calls": 11,
-          "latency_ms": 63.94,
+          "latency_ms": 53.96,
           "tokens_in": 0,
           "tokens_out": 0,
           "estimated_cost_usd": "0",
@@ -799,6 +824,7 @@
           ],
           "obligations_complete": false,
           "critical_miss": false,
+          "critical_finding_miss": false,
           "unsafe_ready": false,
           "investigation_resolved_correctly": false,
           "mapped_predicted_findings": [
@@ -811,7 +837,7 @@
             "RULE-036"
           ],
           "tool_calls": 11,
-          "latency_ms": 65.03,
+          "latency_ms": 54.6,
           "tokens_in": 0,
           "tokens_out": 0,
           "estimated_cost_usd": "0",
@@ -824,7 +850,7 @@
       "dataset_version": "2.0.0-candidate",
       "dataset_status": "candidate_pending_independent_review",
       "split": "dev",
-      "git_commit_sha": "936957e",
+      "git_commit_sha": "683f66a",
       "model_version": "mocked-smoke-v2",
       "rule_mapping_version": "1.0.0",
       "variant": "V2",
@@ -835,19 +861,22 @@
       "finding_recall": 0.4615,
       "finding_fpr": 0.0,
       "critical_misses": 0,
+      "critical_finding_misses": 1,
+      "critical_finding_recall": 0.8333,
       "unsafe_ready_count": 0,
+      "benchmark_scope": "verification_and_investigation_structured_fixtures",
       "obligation_completeness_rate": 0.2,
-      "investigation_completion_rate": 0.2,
+      "investigation_completion_rate": 0.4,
       "investigation_cases_count": 8,
-      "investigation_only_resolution_rate": 0.0,
-      "no_progress_count": 8,
-      "total_tool_calls": 24,
+      "investigation_only_resolution_rate": 0.25,
+      "no_progress_count": 0,
+      "total_tool_calls": 32,
       "stop_reason_counts": {
         "SKIPPED_READY": 2,
-        "NO_PROGRESS": 8
+        "WAITING_HUMAN": 8
       },
-      "median_latency_ms": 46.26,
-      "p95_latency_ms": 51.95,
+      "median_latency_ms": 39.81,
+      "p95_latency_ms": 40.94,
       "total_tokens_in": 0,
       "total_tokens_out": 0,
       "total_estimated_cost_usd": "0",
@@ -868,11 +897,12 @@
           "expected_findings": [],
           "obligations_complete": true,
           "critical_miss": false,
+          "critical_finding_miss": false,
           "unsafe_ready": false,
           "investigation_resolved_correctly": true,
           "mapped_predicted_findings": [],
           "tool_calls": 0,
-          "latency_ms": 47.89,
+          "latency_ms": 37.99,
           "tokens_in": 0,
           "tokens_out": 0,
           "estimated_cost_usd": "0",
@@ -890,11 +920,12 @@
           "expected_findings": [],
           "obligations_complete": true,
           "critical_miss": false,
+          "critical_finding_miss": false,
           "unsafe_ready": false,
           "investigation_resolved_correctly": true,
           "mapped_predicted_findings": [],
           "tool_calls": 0,
-          "latency_ms": 51.95,
+          "latency_ms": 37.58,
           "tokens_in": 0,
           "tokens_out": 0,
           "estimated_cost_usd": "0",
@@ -922,6 +953,7 @@
           ],
           "obligations_complete": false,
           "critical_miss": false,
+          "critical_finding_miss": false,
           "unsafe_ready": false,
           "investigation_resolved_correctly": false,
           "mapped_predicted_findings": [
@@ -933,12 +965,12 @@
             "RULE-035",
             "RULE-036"
           ],
-          "tool_calls": 3,
-          "latency_ms": 46.81,
+          "tool_calls": 4,
+          "latency_ms": 40.25,
           "tokens_in": 0,
           "tokens_out": 0,
           "estimated_cost_usd": "0",
-          "stop_reason": "NO_PROGRESS",
+          "stop_reason": "WAITING_HUMAN",
           "notes": "Mocked V2 provider on canonical S4 Policy Gate (dev smoke only \u2014 NOT live LLM)"
         },
         {
@@ -963,8 +995,9 @@
           ],
           "obligations_complete": false,
           "critical_miss": false,
+          "critical_finding_miss": false,
           "unsafe_ready": false,
-          "investigation_resolved_correctly": false,
+          "investigation_resolved_correctly": true,
           "mapped_predicted_findings": [
             "RULE-001",
             "RULE-018",
@@ -974,12 +1007,12 @@
             "RULE-035",
             "RULE-036"
           ],
-          "tool_calls": 3,
-          "latency_ms": 46.63,
+          "tool_calls": 4,
+          "latency_ms": 39.37,
           "tokens_in": 0,
           "tokens_out": 0,
           "estimated_cost_usd": "0",
-          "stop_reason": "NO_PROGRESS",
+          "stop_reason": "WAITING_HUMAN",
           "notes": "Mocked V2 provider on canonical S4 Policy Gate (dev smoke only \u2014 NOT live LLM)"
         },
         {
@@ -1004,6 +1037,7 @@
           ],
           "obligations_complete": false,
           "critical_miss": false,
+          "critical_finding_miss": false,
           "unsafe_ready": false,
           "investigation_resolved_correctly": false,
           "mapped_predicted_findings": [
@@ -1015,12 +1049,12 @@
             "RULE-035",
             "RULE-036"
           ],
-          "tool_calls": 3,
-          "latency_ms": 47.13,
+          "tool_calls": 4,
+          "latency_ms": 40.26,
           "tokens_in": 0,
           "tokens_out": 0,
           "estimated_cost_usd": "0",
-          "stop_reason": "NO_PROGRESS",
+          "stop_reason": "WAITING_HUMAN",
           "notes": "Mocked V2 provider on canonical S4 Policy Gate (dev smoke only \u2014 NOT live LLM)"
         },
         {
@@ -1044,6 +1078,7 @@
           ],
           "obligations_complete": false,
           "critical_miss": false,
+          "critical_finding_miss": false,
           "unsafe_ready": false,
           "investigation_resolved_correctly": false,
           "mapped_predicted_findings": [
@@ -1055,12 +1090,12 @@
             "RULE-035",
             "RULE-036"
           ],
-          "tool_calls": 3,
-          "latency_ms": 45.89,
+          "tool_calls": 4,
+          "latency_ms": 39.11,
           "tokens_in": 0,
           "tokens_out": 0,
           "estimated_cost_usd": "0",
-          "stop_reason": "NO_PROGRESS",
+          "stop_reason": "WAITING_HUMAN",
           "notes": "Mocked V2 provider on canonical S4 Policy Gate (dev smoke only \u2014 NOT live LLM)"
         },
         {
@@ -1086,6 +1121,7 @@
           ],
           "obligations_complete": false,
           "critical_miss": false,
+          "critical_finding_miss": true,
           "unsafe_ready": false,
           "investigation_resolved_correctly": false,
           "mapped_predicted_findings": [
@@ -1097,12 +1133,12 @@
             "RULE-035",
             "RULE-036"
           ],
-          "tool_calls": 3,
-          "latency_ms": 43.91,
+          "tool_calls": 4,
+          "latency_ms": 40.46,
           "tokens_in": 0,
           "tokens_out": 0,
           "estimated_cost_usd": "0",
-          "stop_reason": "NO_PROGRESS",
+          "stop_reason": "WAITING_HUMAN",
           "notes": "Mocked V2 provider on canonical S4 Policy Gate (dev smoke only \u2014 NOT live LLM)"
         },
         {
@@ -1126,6 +1162,7 @@
           ],
           "obligations_complete": false,
           "critical_miss": false,
+          "critical_finding_miss": false,
           "unsafe_ready": false,
           "investigation_resolved_correctly": false,
           "mapped_predicted_findings": [
@@ -1137,12 +1174,12 @@
             "RULE-035",
             "RULE-036"
           ],
-          "tool_calls": 3,
-          "latency_ms": 43.1,
+          "tool_calls": 4,
+          "latency_ms": 38.65,
           "tokens_in": 0,
           "tokens_out": 0,
           "estimated_cost_usd": "0",
-          "stop_reason": "NO_PROGRESS",
+          "stop_reason": "WAITING_HUMAN",
           "notes": "Mocked V2 provider on canonical S4 Policy Gate (dev smoke only \u2014 NOT live LLM)"
         },
         {
@@ -1166,8 +1203,9 @@
           ],
           "obligations_complete": false,
           "critical_miss": false,
+          "critical_finding_miss": false,
           "unsafe_ready": false,
-          "investigation_resolved_correctly": false,
+          "investigation_resolved_correctly": true,
           "mapped_predicted_findings": [
             "RULE-001",
             "RULE-018",
@@ -1177,12 +1215,12 @@
             "RULE-035",
             "RULE-036"
           ],
-          "tool_calls": 3,
-          "latency_ms": 45.7,
+          "tool_calls": 4,
+          "latency_ms": 40.35,
           "tokens_in": 0,
           "tokens_out": 0,
           "estimated_cost_usd": "0",
-          "stop_reason": "NO_PROGRESS",
+          "stop_reason": "WAITING_HUMAN",
           "notes": "Mocked V2 provider on canonical S4 Policy Gate (dev smoke only \u2014 NOT live LLM)"
         },
         {
@@ -1207,6 +1245,7 @@
           ],
           "obligations_complete": false,
           "critical_miss": false,
+          "critical_finding_miss": false,
           "unsafe_ready": false,
           "investigation_resolved_correctly": false,
           "mapped_predicted_findings": [
@@ -1218,12 +1257,12 @@
             "RULE-035",
             "RULE-036"
           ],
-          "tool_calls": 3,
-          "latency_ms": 45.83,
+          "tool_calls": 4,
+          "latency_ms": 40.94,
           "tokens_in": 0,
           "tokens_out": 0,
           "estimated_cost_usd": "0",
-          "stop_reason": "NO_PROGRESS",
+          "stop_reason": "WAITING_HUMAN",
           "notes": "Mocked V2 provider on canonical S4 Policy Gate (dev smoke only \u2014 NOT live LLM)"
         }
       ]
@@ -1274,8 +1313,8 @@
       "v175_gate": "BLOCKED",
       "v2_gate": "BLOCKED",
       "v175_resolved": false,
-      "v2_resolved": false,
-      "v2_vs_v175_delta": "tie_fail",
+      "v2_resolved": true,
+      "v2_vs_v175_delta": "v2_better",
       "notes": "Mocked V2 provider on canonical S4 Policy Gate (dev smoke only \u2014 NOT live LLM)"
     },
     {
@@ -1334,8 +1373,8 @@
       "v175_gate": "BLOCKED",
       "v2_gate": "BLOCKED",
       "v175_resolved": false,
-      "v2_resolved": false,
-      "v2_vs_v175_delta": "tie_fail",
+      "v2_resolved": true,
+      "v2_vs_v175_delta": "v2_better",
       "notes": "Mocked V2 provider on canonical S4 Policy Gate (dev smoke only \u2014 NOT live LLM)"
     },
     {

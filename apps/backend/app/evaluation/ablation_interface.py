@@ -76,6 +76,7 @@ class VariantCaseResult(BaseModel):
     expected_findings: list[str] = Field(default_factory=list)
     obligations_complete: bool = False
     critical_miss: bool = False
+    critical_finding_miss: bool = False
     unsafe_ready: bool = False
     investigation_resolved_correctly: bool = False
     mapped_predicted_findings: list[str] = Field(default_factory=list)
@@ -133,7 +134,10 @@ class AblationReport(BaseModel):
     finding_recall: float = 0.0
     finding_fpr: float = 0.0
     critical_misses: int
+    critical_finding_misses: int = 0
+    critical_finding_recall: float = 1.0
     unsafe_ready_count: int = 0
+    benchmark_scope: str = "verification_and_investigation_structured_fixtures"
     obligation_completeness_rate: float = 0.0
     investigation_completion_rate: float
     investigation_cases_count: int = 0

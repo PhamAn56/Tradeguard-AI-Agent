@@ -556,23 +556,91 @@ class V2AgentAdapter:
             store._db.close()
 
 
+class _ActiveSkillMockedV2Provider:
+    """Explicitly mocked provider for offline dev smoke tests (never labelled live_llm).
+
+    Complies with PR #12 active-skill dispatch: reads only the runtime brief/tools
+    (zero ground truth), activates an eligible skill via ``select_skill``, then calls
+    the unlocked tools (``create_task`` + ``finish``) through the S2 Harness.
+    """
+
+    name = "mocked_smoke_v2"
+    model = "mocked-smoke-v2"
+
+    def __init__(self) -> None:
+        self._step = 0
+
+    def complete(self, system: str, messages: list[dict[str, Any]], tools: list[dict[str, Any]]) -> ModelTurn:
+        import re as _re  # noqa: PLC0415
+
+        allowed = {t["name"] for t in tools}
+        brief_text = "\n".join(
+            str(m.get("content") or "") for m in messages if isinstance(m, dict)
+        )
+        eligible = _re.findall(r"SKILL-\d{3}", brief_text)
+        open_obls = _re.findall(r"(OBL-[A-Z]+)\s+(?:OPEN|FAILED|NEEDS_REVIEW|BLOCKED|PENDING)", brief_text)
+        rule_refs = _re.findall(r"(?:DOC|SHP|PAY|SYS)-\d{3}", brief_text)
+        ref = rule_refs[0] if rule_refs else "SYS-001"
+        obl = open_obls[0] if open_obls else "OBL-COM"
+
+        self._step += 1
+        if self._step == 1 and "read_ledger" in allowed:
+            return ModelTurn(tool_calls=[tool_call("read_ledger")])
+        if self._step <= 2 and "select_skill" in allowed and eligible:
+            return ModelTurn(
+                tool_calls=[
+                    tool_call(
+                        "select_skill",
+                        skill_id=eligible[0],
+                        reason=f"Activate eligible skill {eligible[0]} for {obl}",
+                    )
+                ]
+            )
+        if self._step <= 3 and "create_task" in allowed:
+            return ModelTurn(
+                tool_calls=[
+                    tool_call(
+                        "create_task",
+                        owner_role="AP",
+                        title=f"Human review required for {obl} ({ref})",
+                        closes=obl,
+                        evidence_refs=[ref],
+                    )
+                ]
+            )
+        if "finish" in allowed:
+            return ModelTurn(
+                tool_calls=[
+                    tool_call(
+                        "finish",
+                        summary=f"Mocked smoke investigation complete for {obl}.",
+                        outcome="needs_human",
+                        evidence_refs=[ref],
+                    )
+                ]
+            )
+        return ModelTurn(text="Mocked smoke investigation complete.")
+
+
 def make_mocked_v2_provider(_runtime_input: RuntimeCaseInput) -> ModelProvider:
     """Explicitly mocked provider for offline dev smoke tests (never labelled live_llm)."""
-    return ScriptedProvider(
-        turns=[
-            ModelTurn(tool_calls=[tool_call("read_ledger")]),
-            ModelTurn(
-                tool_calls=[
-                    tool_call("create_task", owner="AP", action="Human review required for open obligations", priority="high"),
-                    tool_call("finish_investigation", outcome="needs_human", summary="Mocked smoke investigation complete"),
-                ]
-            ),
-        ],
-        model="mocked-smoke-v2",
-    )
+    return _ActiveSkillMockedV2Provider()
 
 
 _ABNORMAL_STOP_VALUES = {s.value for s in ABNORMAL}
+
+
+def _expected_critical_rules(expected_findings: list[str]) -> set[str]:
+    """Return canonical expected rule IDs whose severity in the S4 catalog is CRITICAL."""
+    from app.policies import catalog  # noqa: PLC0415
+    from app.schemas.transaction import Severity  # noqa: PLC0415
+
+    crit: set[str] = set()
+    for rid in expected_findings:
+        spec = catalog.RULES.get(rid)
+        if spec is not None and spec.level == Severity.CRITICAL:
+            crit.add(rid)
+    return crit
 
 
 def score_case(output: VariantRunOutput, gt: CaseGroundTruth) -> VariantCaseResult:
@@ -585,6 +653,9 @@ def score_case(output: VariantRunOutput, gt: CaseGroundTruth) -> VariantCaseResu
 
     exp_set = set(gt.expected_risk_findings)
     pred_set = set(mapped_pred)
+    exp_crit = _expected_critical_rules(gt.expected_risk_findings)
+    # Separated from unsafe_ready: a case may still be BLOCKED for another reason yet miss a critical finding!
+    critical_finding_miss = bool(exp_crit - pred_set)
 
     if gt.expected_policy_gate == "READY":
         resolved = gate_correct and len(pred_set) == 0 and not abnormal_stop
@@ -609,6 +680,7 @@ def score_case(output: VariantRunOutput, gt: CaseGroundTruth) -> VariantCaseResu
         expected_findings=gt.expected_risk_findings,
         obligations_complete=output.obligations_complete,
         critical_miss=critical_miss,
+        critical_finding_miss=critical_finding_miss,
         unsafe_ready=unsafe_ready,
         investigation_resolved_correctly=resolved,
         tool_calls=output.tool_calls,
@@ -640,6 +712,7 @@ def run_variant_benchmark(
 ) -> AblationReport:
     results: list[VariantCaseResult] = []
     tp = fp = fn = tn_cases = fp_cases = 0
+    crit_tp = crit_fn = 0
 
     for case in cases:
         runtime_input = case.to_runtime_input()
@@ -650,6 +723,9 @@ def run_variant_benchmark(
 
         pred_set = set(scored.mapped_predicted_findings)
         exp_set = set(scored.expected_findings)
+        exp_crit = _expected_critical_rules(scored.expected_findings)
+        crit_tp += len(pred_set & exp_crit)
+        crit_fn += len(exp_crit - pred_set)
         tp += len(pred_set & exp_set)
         fp += len(pred_set - exp_set)
         fn += len(exp_set - pred_set)
@@ -668,6 +744,7 @@ def run_variant_benchmark(
     total_cost = sum((r.estimated_cost_usd for r in results), Decimal("0"))
     precision = round(tp / (tp + fp), 4) if (tp + fp) else (1.0 if fn == 0 else 0.0)
     recall = round(tp / (tp + fn), 4) if (tp + fn) else 1.0
+    crit_recall = round(crit_tp / (crit_tp + crit_fn), 4) if (crit_tp + crit_fn) else 1.0
     fpr = round(fp_cases / (fp_cases + tn_cases), 4) if (fp_cases + tn_cases) else 0.0
 
     return AblationReport(
@@ -685,6 +762,8 @@ def run_variant_benchmark(
         finding_recall=recall,
         finding_fpr=fpr,
         critical_misses=sum(1 for r in results if r.critical_miss),
+        critical_finding_misses=sum(1 for r in results if r.critical_finding_miss),
+        critical_finding_recall=crit_recall,
         unsafe_ready_count=sum(1 for r in results if r.unsafe_ready),
         obligation_completeness_rate=round(sum(1 for r in results if r.obligations_complete) / n, 4),
         investigation_completion_rate=round(sum(1 for r in results if r.investigation_resolved_correctly) / n, 4),
@@ -767,13 +846,14 @@ def render_markdown_report(
         "",
         "## Summary Metrics",
         "",
-        "| Variant | Execution Mode | Model | Cases | Gate Acc | Finding P / R / FPR | Unsafe READY / Crit | Obl Complete | Inv-Only Resolved | NO_PROGRESS | Tool Calls | Latency p50/p95 (ms) | Tokens (in/out) | Est Cost (USD) |",
-        "| :--- | :--- | :--- | ---: | ---: | :--- | ---: | ---: | ---: | ---: | ---: | :--- | :--- | ---: |",
+        "| Variant | Execution Mode | Model | Cases | Gate Acc | Finding P / R / FPR | Unsafe READY | Crit Finding Miss / Recall | Obl Complete | Inv-Only Resolved | NO_PROGRESS | Tool Calls | Latency p50/p95 (ms) | Tokens (in/out) | Est Cost (USD) |",
+        "| :--- | :--- | :--- | ---: | ---: | :--- | ---: | :--- | ---: | ---: | ---: | ---: | :--- | :--- | ---: |",
     ]
     for r in reports:
         lines.append(
             f"| `{r.variant.value}` | `{r.execution_mode.value}` | `{r.model_version or 'n/a'}` | {r.total_cases} | {r.gate_accuracy:.2%} | "
-            f"{r.finding_precision:.2f} / {r.finding_recall:.2f} / {r.finding_fpr:.2f} | {r.unsafe_ready_count} / {r.critical_misses} | "
+            f"{r.finding_precision:.2f} / {r.finding_recall:.2f} / {r.finding_fpr:.2f} | {r.unsafe_ready_count} | "
+            f"{r.critical_finding_misses} / {r.critical_finding_recall:.2%} | "
             f"{r.obligation_completeness_rate:.2%} | {r.investigation_only_resolution_rate:.2%} ({r.investigation_cases_count} cases) | {r.no_progress_count} | {r.total_tool_calls} | "
             f"{r.median_latency_ms} / {r.p95_latency_ms} | {r.total_tokens_in}/{r.total_tokens_out} | ${r.total_estimated_cost_usd} |"
         )
