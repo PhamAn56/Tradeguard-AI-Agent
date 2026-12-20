@@ -20,6 +20,8 @@ from typing import Any, Optional
 from app.documents.normalization.assemble import load_master
 from app.domain.context_builder import (
     ServerContextBuilder,
+    compute_confirmed_facts_hash,
+    compute_duplicate_context_hash,
     compute_history_hash,
     compute_master_hash,
     compute_policy_hash,
@@ -122,10 +124,14 @@ class PaymentRequestService:
             master_hash = compute_master_hash(master, req.supplier_id)
             policy_hash = compute_policy_hash(master)
             history_hash = compute_history_hash(history_snap)
+            pr_id = f"PR-{uuid.uuid4().hex[:12].upper()}"
+            dup_hash = compute_duplicate_context_hash(
+                self.store, tenant_id, req.supplier_id, req.invoice_ref, exclude_pr_id=pr_id
+            )
 
             now_dt = _utc_now()
             pr = PaymentRequest(
-                id=f"PR-{uuid.uuid4().hex[:12].upper()}",
+                id=pr_id,
                 tenant_id=tenant_id,
                 supplier_id=req.supplier_id,
                 invoice_ref=req.invoice_ref,
@@ -141,6 +147,8 @@ class PaymentRequestService:
                 master_hash=master_hash,
                 policy_hash=policy_hash,
                 history_hash=history_hash,
+                duplicate_context_hash=dup_hash,
+                confirmed_facts_hash=compute_confirmed_facts_hash([]),
             )
             try:
                 self.store.save_payment_request(pr.model_dump(mode="json"))
@@ -194,6 +202,51 @@ class PaymentRequestService:
         pr.updated_at = _utc_now()
         self.store.save_payment_request(pr.model_dump(mode="json"))
         return pr
+
+    def refresh_snapshot(
+        self,
+        tenant_id: str,
+        pr_id: str,
+        *,
+        run_context: Optional[dict[str, Any]] = None,
+        confirmed_facts: Optional[list[dict[str, Any]]] = None,
+    ) -> tuple[PaymentRequest, ServerContextMetadata, bool]:
+        """Controlled snapshot refresh for upload / re-verification (TASK A).
+
+        Recomputes authoritative server-side hashes (documents, master, policy,
+        payment history + provenance, competing PRs, confirmed facts) and updates
+        the PR baseline. NEVER validates or promotes an old verdict: returned
+        ``v2_readiness_status`` is always ``NOT_ASSESSED`` until S4 Policy Gate
+        re-evaluates on the new snapshot. Returns ``(updated_pr, meta, changed)``.
+        """
+        with self.store._lock:
+            pr = self.get(tenant_id, pr_id)
+            if pr is None:
+                raise KeyError(f"payment request '{pr_id}' not found for tenant '{tenant_id}'")
+            pre_meta = self.context_builder.inspect_payment_request_context(
+                tenant_id, pr, run_context=run_context, confirmed_facts=confirmed_facts
+            )
+            changed = bool(pre_meta.stale) or (
+                pre_meta.documents_hash is not None and pre_meta.documents_hash != pr.documents_hash
+            )
+            updated = pr.model_copy(
+                update={
+                    "documents_hash": pre_meta.documents_hash,
+                    "master_hash": pre_meta.master_hash,
+                    "policy_hash": pre_meta.policy_hash,
+                    "history_hash": pre_meta.history_hash,
+                    "duplicate_context_hash": pre_meta.duplicate_context_hash,
+                    "confirmed_facts_hash": pre_meta.confirmed_facts_hash,
+                    "updated_at": _utc_now(),
+                }
+            )
+            self.store.save_payment_request(updated.model_dump(mode="json"))
+            fresh_meta = self.context_builder.inspect_payment_request_context(
+                tenant_id, updated, run_context=run_context, confirmed_facts=confirmed_facts
+            )
+            # Explicit invariant: snapshot refresh NEVER produces READY
+            assert fresh_meta.v2_readiness_status == "NOT_ASSESSED"
+            return updated, fresh_meta, changed
 
     def latest_run_context(self, tenant_id: str, pr: PaymentRequest) -> Optional[dict[str, Any]]:
         if not pr.linked_run_ids:

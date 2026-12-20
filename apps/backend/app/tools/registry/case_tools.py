@@ -270,14 +270,28 @@ def _refs_ok(ws: CaseWorkspace, refs: list[str]) -> list[str]:
     return refs
 
 
-def propose_fact(ws: CaseWorkspace, field_name: str, value: str, source_ref: str, rationale: str) -> dict:
+def propose_fact(ws: CaseWorkspace, field_name: str, value: str, source_ref: str, rationale: str,
+                 subject: str = "", doc_id: str = "", doc_revision: Optional[int] = None) -> dict:
     if field_name in BANK_FIELDS:
         raise ToolDenied("bank details can never be proposed from documents or emails; create a callback task")
     if field_name not in PROPOSABLE_FIELDS:
         raise ToolDenied(f"field '{field_name}' is not proposable; allowed: {sorted(PROPOSABLE_FIELDS)}")
     _refs_ok(ws, [source_ref])
-    fact = {"fact_id": f"F{len(ws.facts) + 1}", "skill_id": ws.active_skill_id(), "field": field_name, "value": mask(value), "source_ref": source_ref,
-            "rationale": rationale, "status": "pending_human_confirmation"}
+    fact: dict[str, Any] = {
+        "fact_id": f"F{len(ws.facts) + 1}",
+        "skill_id": ws.active_skill_id(),
+        "field": field_name,
+        "value": mask(value),
+        "source_ref": source_ref,
+        "rationale": rationale,
+        "status": "pending_human_confirmation",
+    }
+    if subject:
+        fact["subject"] = subject
+    if doc_id:
+        fact["doc_id"] = doc_id
+    if doc_revision is not None:
+        fact["doc_revision"] = doc_revision
     ws.facts.append(fact)
     return {"recorded": fact["fact_id"], "status": fact["status"],
             "note": "a person must confirm this fact; it does not change any rule result"}
@@ -368,7 +382,10 @@ def build_registry() -> ToolRegistry:
     add(ToolSpec("propose_fact", "Propose a corrected commercial fact found in evidence (e.g. a price agreed by "
                  "email). It waits for human confirmation and never changes a rule result. Bank fields are refused.",
                  S(field_name=STR("field", enum=sorted(PROPOSABLE_FIELDS)), value=STR("proposed value"),
-                   source_ref=STR("doc_id or email:<id>"), rationale=STR("why, citing the evidence")),
+                   source_ref=STR("doc_id or email:<id>"), rationale=STR("why, citing the evidence"),
+                   subject=STR("line-item SKU when proposing unit_price/qty", _opt=True),
+                   doc_id=STR("target document id in server registry", _opt=True),
+                   doc_revision={"type": "integer", "description": "target document revision", "_opt": True}),
                  "control", propose_fact))
     add(ToolSpec("create_task", "Create a resolution task for a person. For callbacks, callback_phone must be the "
                  "number from read_master.",

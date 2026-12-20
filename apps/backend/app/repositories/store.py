@@ -292,12 +292,33 @@ class RunStore:
                 with self._db:
                     yield
 
+    def _pg_invoice_lock(self, tenant_id: str, supplier_id: Optional[str], invoice_ref: Optional[str]) -> None:
+        """PostgreSQL transaction-scoped advisory lock per (tenant, supplier, normalized invoice).
+
+        Closes the READ COMMITTED cross-table window where ``SELECT ... FOR UPDATE`` on ``runs``
+        alone would not serialize concurrent writes to ``payment_history`` or competing
+        ``payment_requests`` rows. No-op on SQLite (which serializes via ``BEGIN IMMEDIATE``).
+        """
+        if not self.pg or not supplier_id or not invoice_ref:
+            return
+        from app.engines.normalize import norm_code
+
+        key = f"tg:inv:{tenant_id.strip()}:{supplier_id.strip()}:{norm_code(invoice_ref)}"
+        self._x("SELECT pg_advisory_xact_lock(hashtext(?))", (key,))
+
     @contextmanager
     def review_transaction(self, run_id: str, tenant: str):
         """Serialize short review writes across connections, including nested store calls."""
         with self._tx():
             if self.pg:
-                self._one("SELECT run_id FROM runs WHERE run_id=? AND tenant_id=? FOR UPDATE", (run_id, tenant))
+                row = self._one(
+                    "SELECT state_json FROM runs WHERE run_id=? AND tenant_id=? FOR UPDATE",
+                    (run_id, tenant),
+                )
+                if row and row.get("state_json"):
+                    st_pr = ((json.loads(row["state_json"]).get("payload") or {}).get("_payment_request") or {})
+                    if isinstance(st_pr, dict):
+                        self._pg_invoice_lock(tenant, st_pr.get("supplier_id"), st_pr.get("invoice_ref"))
             elif not self._db.in_transaction:
                 self._x("BEGIN IMMEDIATE")
             self._review_transaction = True
@@ -808,6 +829,15 @@ class RunStore:
         ts = now()
         inv_norm = pr.get("invoice_ref_norm") or norm_code(pr["invoice_ref"])
         with self._tx():
+            existing_owner = self._one(
+                "SELECT tenant_id FROM payment_requests WHERE pr_id=?",
+                (pr["id"],),
+            )
+            if existing_owner is not None and existing_owner["tenant_id"] != pr["tenant_id"]:
+                raise PermissionError(
+                    f"cross-tenant overwrite refused for payment request '{pr['id']}'"
+                )
+            self._pg_invoice_lock(pr["tenant_id"], pr.get("supplier_id"), pr.get("invoice_ref"))
             self._x(
                 """INSERT INTO payment_requests(
                        pr_id, tenant_id, idempotency_key, transaction_id, supplier_id,
@@ -818,7 +848,8 @@ class RunStore:
                        transaction_id=excluded.transaction_id,
                        invoice_ref_norm=excluded.invoice_ref_norm,
                        detail_json=excluded.detail_json,
-                       updated_at=excluded.updated_at""",
+                       updated_at=excluded.updated_at
+                   WHERE payment_requests.tenant_id = excluded.tenant_id""",
                 (
                     pr["id"],
                     pr["tenant_id"],
@@ -891,6 +922,7 @@ class RunStore:
         curr = currency.strip().upper()
         src = source.strip() if isinstance(source, str) and source.strip() else None
         with self._tx():
+            self._pg_invoice_lock(tenant_id, supplier_id, invoice_ref)
             self._x(
                 """INSERT INTO payment_history(
                        tenant_id, supplier_id, invoice_ref, currency, status,
@@ -920,11 +952,33 @@ class RunStore:
     def get_payment_history_record(
         self, tenant_id: str, supplier_id: str, invoice_ref: str, currency: str
     ) -> Optional[dict[str, Any]]:
+        from app.engines.normalize import norm_code
+
+        sup = supplier_id.strip()
+        ref = invoice_ref.strip()
+        curr = currency.strip().upper()
         r = self._one(
             """SELECT * FROM payment_history
                WHERE tenant_id=? AND supplier_id=? AND invoice_ref=? AND currency=?""",
-            (tenant_id, supplier_id.strip(), invoice_ref.strip(), currency.strip().upper()),
+            (tenant_id, sup, ref, curr),
         )
+        if r is None:
+            target_norm = norm_code(ref)
+            if target_norm:
+                candidates = self._all(
+                    """SELECT * FROM payment_history
+                       WHERE tenant_id=? AND supplier_id=? AND currency=?""",
+                    (tenant_id, sup, curr),
+                )
+                matched = [c for c in candidates if norm_code(c["invoice_ref"]) == target_norm]
+                if len(matched) == 1:
+                    r = matched[0]
+                elif len(matched) > 1:
+                    logger.warning(
+                        "Ambiguous normalized payment_history collision for tenant=%s supplier=%s norm=%s currency=%s (%d rows); failing closed to UNKNOWN",
+                        tenant_id, sup, target_norm, curr, len(matched),
+                    )
+                    return None
         if not r:
             return None
         r["entries"] = json.loads(r.pop("entries_json") or "[]")

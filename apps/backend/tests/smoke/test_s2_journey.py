@@ -24,6 +24,7 @@ def test_proposal_snapshot(client):
     rid, tenant = _v2_run(client, _incoterms_differ)
     store = client.app.state.store
     st = store.load(rid,tenant)
+    st["payload"]["_emails"] = [{"email_id": "77", "subject": "Incoterms CIF", "body": "Confirmed CIF incoterms"}]
     st["agent_v2"]["facts"] = [{"fact_id":"F1", "field":"incoterms", "value":"CIF", "source_ref":"email:77"}]
     store.save(st)
     path = "/api/runs/"+rid

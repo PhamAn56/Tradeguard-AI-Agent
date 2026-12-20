@@ -1,115 +1,95 @@
 {
-  "generated_at": "2026-12-19T12:08:39+00:00",
-  "git_commit_sha": "e7a4dfe",
-  "verification_engine": "interim_v1_engine_s4_pending",
+  "generated_at": "2026-12-20T13:22:24+00:00",
+  "git_commit_sha": "15c523b",
+  "verification_engine": "s4_policy_gate_integrated",
   "dataset_version": "2.0.0-candidate",
   "dataset_status": "candidate_pending_independent_review",
   "split": "dev",
-  "rule_mapping_version": "1.0.0",
+  "rule_mapping_version": "2.1.0-s4-catalog-invariant-separated",
   "reports": [
     {
       "dataset_version": "2.0.0-candidate",
       "dataset_status": "candidate_pending_independent_review",
       "split": "dev",
-      "git_commit_sha": "e7a4dfe",
+      "git_commit_sha": "15c523b",
       "model_version": "deterministic-v1",
-      "rule_mapping_version": "1.0.0",
+      "rule_mapping_version": "2.1.0-s4-catalog-invariant-separated",
       "variant": "V1",
       "execution_mode": "deterministic",
       "total_cases": 10,
-      "gate_accuracy": 0.6,
-      "finding_precision": 0.0833,
-      "finding_recall": 0.2308,
-      "finding_fpr": 1.0,
+      "gate_accuracy": 0.8,
+      "finding_precision": 0.2,
+      "finding_recall": 0.6667,
+      "finding_fpr": 0.0,
       "critical_misses": 0,
+      "critical_finding_misses": 0,
+      "critical_finding_recall": 1.0,
       "unsafe_ready_count": 0,
-      "obligation_completeness_rate": 0.9,
-      "investigation_completion_rate": 0.0,
+      "benchmark_scope": "verification_and_investigation_structured_fixtures",
+      "obligation_completeness_rate": 0.4,
+      "investigation_completion_rate": 0.6,
+      "investigation_cases_count": 8,
+      "investigation_only_resolution_rate": 0.5,
+      "no_progress_count": 0,
       "total_tool_calls": 0,
       "stop_reason_counts": {
         "COMPLETED": 10
       },
-      "median_latency_ms": 17.12,
-      "p95_latency_ms": 28.44,
+      "median_latency_ms": 31.16,
+      "p95_latency_ms": 61.7,
       "total_tokens_in": 0,
       "total_tokens_out": 0,
       "total_estimated_cost_usd": "0",
       "limitations": [
         "Dataset status is candidate_pending_independent_review (not locked independent holdout).",
-        "S4 Policy Gate (S4-03/S4-04) and S2 Human Control (S2-04/S2-05) not yet merged into main; interim V1 engine backs verification."
+        "Executed on canonical S4 Policy Gate + 6-Obligation Ledger + RunStore (INT-12)."
       ],
       "case_results": [
         {
           "case_id": "IND-DEV-001",
           "variant": "V1",
           "execution_mode": "deterministic",
-          "predicted_gate": "NEEDS_REVIEW",
+          "predicted_gate": "READY",
           "expected_gate": "READY",
-          "gate_correct": false,
-          "predicted_findings": [
-            "DOC-011",
-            "DOC-021",
-            "DOC-022",
-            "SHP-001",
-            "SHP-004",
-            "SHP-005"
-          ],
+          "gate_correct": true,
+          "predicted_findings": [],
           "expected_findings": [],
           "obligations_complete": true,
           "critical_miss": false,
+          "critical_finding_miss": false,
           "unsafe_ready": false,
-          "investigation_resolved_correctly": false,
-          "mapped_predicted_findings": [
-            "DOC-011",
-            "DOC-021",
-            "DOC-022",
-            "RULE-012",
-            "RULE-018",
-            "RULE-019"
-          ],
+          "investigation_resolved_correctly": true,
+          "mapped_predicted_findings": [],
           "tool_calls": 0,
-          "latency_ms": 28.44,
+          "latency_ms": 61.7,
           "tokens_in": 0,
           "tokens_out": 0,
           "estimated_cost_usd": "0",
           "stop_reason": "COMPLETED",
-          "notes": "V1 fixed deterministic workflow (no tool-use investigation)"
+          "notes": "V1 fixed workflow on canonical S4 Policy Gate (no tool-use investigation)"
         },
         {
           "case_id": "IND-DEV-002",
           "variant": "V1",
           "execution_mode": "deterministic",
-          "predicted_gate": "NEEDS_REVIEW",
+          "predicted_gate": "READY",
           "expected_gate": "READY",
-          "gate_correct": false,
-          "predicted_findings": [
-            "DOC-011",
-            "DOC-021",
-            "DOC-022",
-            "SHP-001",
-            "SHP-004",
-            "SHP-005"
-          ],
+          "gate_correct": true,
+          "predicted_findings": [],
           "expected_findings": [],
           "obligations_complete": true,
           "critical_miss": false,
+          "critical_finding_miss": false,
           "unsafe_ready": false,
-          "investigation_resolved_correctly": false,
-          "mapped_predicted_findings": [
-            "DOC-011",
-            "DOC-021",
-            "DOC-022",
-            "RULE-012",
-            "RULE-018",
-            "RULE-019"
-          ],
+          "investigation_resolved_correctly": true,
+          "mapped_predicted_findings": [],
           "tool_calls": 0,
-          "latency_ms": 20.59,
+          "latency_ms": 48.64,
           "tokens_in": 0,
           "tokens_out": 0,
           "estimated_cost_usd": "0",
           "stop_reason": "COMPLETED",
-          "notes": "V1 fixed deterministic workflow (no tool-use investigation)"
+          "notes": "V1 fixed workflow on canonical S4 Policy Gate (no tool-use investigation)"
         },
         {
           "case_id": "IND-DEV-003",
@@ -121,27 +101,35 @@
           "predicted_findings": [
             "DOC-001",
             "PAY-001",
+            "RULE-020",
+            "RULE-025",
+            "RULE-035",
+            "RULE-036",
             "SHP-010"
           ],
           "expected_findings": [
             "RULE-039"
           ],
-          "obligations_complete": true,
+          "obligations_complete": false,
           "critical_miss": false,
+          "critical_finding_miss": false,
           "unsafe_ready": false,
           "investigation_resolved_correctly": false,
           "mapped_predicted_findings": [
             "RULE-001",
             "RULE-018",
-            "RULE-021"
+            "RULE-020",
+            "RULE-025",
+            "RULE-035",
+            "RULE-036"
           ],
           "tool_calls": 0,
-          "latency_ms": 15.69,
+          "latency_ms": 28.84,
           "tokens_in": 0,
           "tokens_out": 0,
           "estimated_cost_usd": "0",
           "stop_reason": "COMPLETED",
-          "notes": "V1 fixed deterministic workflow (no tool-use investigation)"
+          "notes": "V1 fixed workflow on canonical S4 Policy Gate (no tool-use investigation)"
         },
         {
           "case_id": "IND-DEV-004",
@@ -153,28 +141,36 @@
           "predicted_findings": [
             "DOC-001",
             "PAY-001",
+            "RULE-020",
+            "RULE-025",
+            "RULE-035",
+            "RULE-036",
             "SHP-010"
           ],
           "expected_findings": [
             "RULE-035",
             "RULE-018"
           ],
-          "obligations_complete": true,
+          "obligations_complete": false,
           "critical_miss": false,
+          "critical_finding_miss": false,
           "unsafe_ready": false,
-          "investigation_resolved_correctly": false,
+          "investigation_resolved_correctly": true,
           "mapped_predicted_findings": [
             "RULE-001",
             "RULE-018",
-            "RULE-021"
+            "RULE-020",
+            "RULE-025",
+            "RULE-035",
+            "RULE-036"
           ],
           "tool_calls": 0,
-          "latency_ms": 17.76,
+          "latency_ms": 27.72,
           "tokens_in": 0,
           "tokens_out": 0,
           "estimated_cost_usd": "0",
           "stop_reason": "COMPLETED",
-          "notes": "V1 fixed deterministic workflow (no tool-use investigation)"
+          "notes": "V1 fixed workflow on canonical S4 Policy Gate (no tool-use investigation)"
         },
         {
           "case_id": "IND-DEV-005",
@@ -186,28 +182,36 @@
           "predicted_findings": [
             "DOC-001",
             "PAY-001",
+            "RULE-020",
+            "RULE-025",
+            "RULE-035",
+            "RULE-036",
             "SHP-010"
           ],
           "expected_findings": [
             "RULE-008",
             "RULE-010"
           ],
-          "obligations_complete": true,
+          "obligations_complete": false,
           "critical_miss": false,
+          "critical_finding_miss": false,
           "unsafe_ready": false,
           "investigation_resolved_correctly": false,
           "mapped_predicted_findings": [
             "RULE-001",
             "RULE-018",
-            "RULE-021"
+            "RULE-020",
+            "RULE-025",
+            "RULE-035",
+            "RULE-036"
           ],
           "tool_calls": 0,
-          "latency_ms": 18.47,
+          "latency_ms": 29.47,
           "tokens_in": 0,
           "tokens_out": 0,
           "estimated_cost_usd": "0",
           "stop_reason": "COMPLETED",
-          "notes": "V1 fixed deterministic workflow (no tool-use investigation)"
+          "notes": "V1 fixed workflow on canonical S4 Policy Gate (no tool-use investigation)"
         },
         {
           "case_id": "IND-DEV-006",
@@ -219,27 +223,35 @@
           "predicted_findings": [
             "DOC-001",
             "PAY-001",
+            "RULE-020",
+            "RULE-025",
+            "RULE-035",
+            "RULE-036",
             "SHP-010"
           ],
           "expected_findings": [
             "RULE-008"
           ],
-          "obligations_complete": true,
+          "obligations_complete": false,
           "critical_miss": false,
+          "critical_finding_miss": false,
           "unsafe_ready": false,
           "investigation_resolved_correctly": false,
           "mapped_predicted_findings": [
             "RULE-001",
             "RULE-018",
-            "RULE-021"
+            "RULE-020",
+            "RULE-025",
+            "RULE-035",
+            "RULE-036"
           ],
           "tool_calls": 0,
-          "latency_ms": 16.37,
+          "latency_ms": 32.46,
           "tokens_in": 0,
           "tokens_out": 0,
           "estimated_cost_usd": "0",
           "stop_reason": "COMPLETED",
-          "notes": "V1 fixed deterministic workflow (no tool-use investigation)"
+          "notes": "V1 fixed workflow on canonical S4 Policy Gate (no tool-use investigation)"
         },
         {
           "case_id": "IND-DEV-007",
@@ -249,9 +261,9 @@
           "expected_gate": "BLOCKED",
           "gate_correct": true,
           "predicted_findings": [
-            "DOC-001",
-            "PAY-001",
-            "SHP-010"
+            "PAY-002",
+            "PAY-004",
+            "PAY-007"
           ],
           "expected_findings": [
             "RULE-021",
@@ -260,20 +272,21 @@
           ],
           "obligations_complete": true,
           "critical_miss": false,
+          "critical_finding_miss": false,
           "unsafe_ready": false,
-          "investigation_resolved_correctly": false,
+          "investigation_resolved_correctly": true,
           "mapped_predicted_findings": [
-            "RULE-001",
-            "RULE-018",
-            "RULE-021"
+            "RULE-021",
+            "RULE-023",
+            "RULE-026"
           ],
           "tool_calls": 0,
-          "latency_ms": 17.24,
+          "latency_ms": 53.78,
           "tokens_in": 0,
           "tokens_out": 0,
           "estimated_cost_usd": "0",
           "stop_reason": "COMPLETED",
-          "notes": "V1 fixed deterministic workflow (no tool-use investigation)"
+          "notes": "V1 fixed workflow on canonical S4 Policy Gate (no tool-use investigation)"
         },
         {
           "case_id": "IND-DEV-008",
@@ -285,6 +298,10 @@
           "predicted_findings": [
             "DOC-001",
             "PAY-001",
+            "RULE-020",
+            "RULE-025",
+            "RULE-035",
+            "RULE-036",
             "SHP-010"
           ],
           "expected_findings": [
@@ -292,20 +309,24 @@
           ],
           "obligations_complete": false,
           "critical_miss": false,
+          "critical_finding_miss": false,
           "unsafe_ready": false,
           "investigation_resolved_correctly": false,
           "mapped_predicted_findings": [
             "RULE-001",
             "RULE-018",
-            "RULE-021"
+            "RULE-020",
+            "RULE-025",
+            "RULE-035",
+            "RULE-036"
           ],
           "tool_calls": 0,
-          "latency_ms": 17.0,
+          "latency_ms": 29.87,
           "tokens_in": 0,
           "tokens_out": 0,
           "estimated_cost_usd": "0",
           "stop_reason": "COMPLETED",
-          "notes": "V1 fixed deterministic workflow (no tool-use investigation)"
+          "notes": "V1 fixed workflow on canonical S4 Policy Gate (no tool-use investigation)"
         },
         {
           "case_id": "IND-DEV-009",
@@ -317,27 +338,35 @@
           "predicted_findings": [
             "DOC-001",
             "PAY-001",
+            "RULE-020",
+            "RULE-025",
+            "RULE-035",
+            "RULE-036",
             "SHP-010"
           ],
           "expected_findings": [
             "RULE-036"
           ],
-          "obligations_complete": true,
+          "obligations_complete": false,
           "critical_miss": false,
+          "critical_finding_miss": false,
           "unsafe_ready": false,
-          "investigation_resolved_correctly": false,
+          "investigation_resolved_correctly": true,
           "mapped_predicted_findings": [
             "RULE-001",
             "RULE-018",
-            "RULE-021"
+            "RULE-020",
+            "RULE-025",
+            "RULE-035",
+            "RULE-036"
           ],
           "tool_calls": 0,
-          "latency_ms": 16.3,
+          "latency_ms": 29.68,
           "tokens_in": 0,
           "tokens_out": 0,
           "estimated_cost_usd": "0",
           "stop_reason": "COMPLETED",
-          "notes": "V1 fixed deterministic workflow (no tool-use investigation)"
+          "notes": "V1 fixed workflow on canonical S4 Policy Gate (no tool-use investigation)"
         },
         {
           "case_id": "IND-DEV-010",
@@ -347,9 +376,7 @@
           "expected_gate": "BLOCKED",
           "gate_correct": true,
           "predicted_findings": [
-            "DOC-001",
-            "PAY-001",
-            "SHP-010"
+            "PAY-002"
           ],
           "expected_findings": [
             "RULE-021",
@@ -357,20 +384,19 @@
           ],
           "obligations_complete": true,
           "critical_miss": false,
+          "critical_finding_miss": false,
           "unsafe_ready": false,
-          "investigation_resolved_correctly": false,
+          "investigation_resolved_correctly": true,
           "mapped_predicted_findings": [
-            "RULE-001",
-            "RULE-018",
             "RULE-021"
           ],
           "tool_calls": 0,
-          "latency_ms": 16.94,
+          "latency_ms": 53.43,
           "tokens_in": 0,
           "tokens_out": 0,
           "estimated_cost_usd": "0",
           "stop_reason": "COMPLETED",
-          "notes": "V1 fixed deterministic workflow (no tool-use investigation)"
+          "notes": "V1 fixed workflow on canonical S4 Policy Gate (no tool-use investigation)"
         }
       ]
     },
@@ -378,105 +404,87 @@
       "dataset_version": "2.0.0-candidate",
       "dataset_status": "candidate_pending_independent_review",
       "split": "dev",
-      "git_commit_sha": "e7a4dfe",
+      "git_commit_sha": "15c523b",
       "model_version": "rule-scheduler-v1.75",
-      "rule_mapping_version": "1.0.0",
+      "rule_mapping_version": "2.1.0-s4-catalog-invariant-separated",
       "variant": "V1.75",
       "execution_mode": "deterministic",
       "total_cases": 10,
-      "gate_accuracy": 0.6,
-      "finding_precision": 0.0833,
-      "finding_recall": 0.2308,
-      "finding_fpr": 1.0,
+      "gate_accuracy": 0.8,
+      "finding_precision": 0.2,
+      "finding_recall": 0.6667,
+      "finding_fpr": 0.0,
       "critical_misses": 0,
+      "critical_finding_misses": 0,
+      "critical_finding_recall": 1.0,
       "unsafe_ready_count": 0,
-      "obligation_completeness_rate": 0.9,
-      "investigation_completion_rate": 0.0,
-      "total_tool_calls": 120,
+      "benchmark_scope": "verification_and_investigation_structured_fixtures",
+      "obligation_completeness_rate": 0.4,
+      "investigation_completion_rate": 0.2,
+      "investigation_cases_count": 8,
+      "investigation_only_resolution_rate": 0.0,
+      "no_progress_count": 2,
+      "total_tool_calls": 80,
       "stop_reason_counts": {
-        "WAITING_EXTERNAL": 10
+        "SKIPPED_READY": 2,
+        "POLICY_DENIED": 6,
+        "NO_PROGRESS": 2
       },
-      "median_latency_ms": 24.83,
-      "p95_latency_ms": 114.59,
+      "median_latency_ms": 70.85,
+      "p95_latency_ms": 104.02,
       "total_tokens_in": 0,
       "total_tokens_out": 0,
       "total_estimated_cost_usd": "0",
       "limitations": [
         "Dataset status is candidate_pending_independent_review (not locked independent holdout).",
-        "S4 Policy Gate (S4-03/S4-04) and S2 Human Control (S2-04/S2-05) not yet merged into main; interim V1 engine backs verification."
+        "Executed on canonical S4 Policy Gate + 6-Obligation Ledger + RunStore (INT-12)."
       ],
       "case_results": [
         {
           "case_id": "IND-DEV-001",
           "variant": "V1.75",
           "execution_mode": "deterministic",
-          "predicted_gate": "NEEDS_REVIEW",
+          "predicted_gate": "READY",
           "expected_gate": "READY",
-          "gate_correct": false,
-          "predicted_findings": [
-            "DOC-011",
-            "DOC-021",
-            "DOC-022",
-            "SHP-001",
-            "SHP-004",
-            "SHP-005"
-          ],
+          "gate_correct": true,
+          "predicted_findings": [],
           "expected_findings": [],
           "obligations_complete": true,
           "critical_miss": false,
+          "critical_finding_miss": false,
           "unsafe_ready": false,
-          "investigation_resolved_correctly": false,
-          "mapped_predicted_findings": [
-            "DOC-011",
-            "DOC-021",
-            "DOC-022",
-            "RULE-012",
-            "RULE-018",
-            "RULE-019"
-          ],
-          "tool_calls": 12,
-          "latency_ms": 114.59,
+          "investigation_resolved_correctly": true,
+          "mapped_predicted_findings": [],
+          "tool_calls": 0,
+          "latency_ms": 50.89,
           "tokens_in": 0,
           "tokens_out": 0,
           "estimated_cost_usd": "0",
-          "stop_reason": "WAITING_EXTERNAL",
-          "notes": "V1.75 deterministic rule-based scheduler"
+          "stop_reason": "SKIPPED_READY",
+          "notes": "V1.75 deterministic rule-based scheduler on canonical S4 Policy Gate + RunStore"
         },
         {
           "case_id": "IND-DEV-002",
           "variant": "V1.75",
           "execution_mode": "deterministic",
-          "predicted_gate": "NEEDS_REVIEW",
+          "predicted_gate": "READY",
           "expected_gate": "READY",
-          "gate_correct": false,
-          "predicted_findings": [
-            "DOC-011",
-            "DOC-021",
-            "DOC-022",
-            "SHP-001",
-            "SHP-004",
-            "SHP-005"
-          ],
+          "gate_correct": true,
+          "predicted_findings": [],
           "expected_findings": [],
           "obligations_complete": true,
           "critical_miss": false,
+          "critical_finding_miss": false,
           "unsafe_ready": false,
-          "investigation_resolved_correctly": false,
-          "mapped_predicted_findings": [
-            "DOC-011",
-            "DOC-021",
-            "DOC-022",
-            "RULE-012",
-            "RULE-018",
-            "RULE-019"
-          ],
-          "tool_calls": 12,
-          "latency_ms": 30.18,
+          "investigation_resolved_correctly": true,
+          "mapped_predicted_findings": [],
+          "tool_calls": 0,
+          "latency_ms": 48.05,
           "tokens_in": 0,
           "tokens_out": 0,
           "estimated_cost_usd": "0",
-          "stop_reason": "WAITING_EXTERNAL",
-          "notes": "V1.75 deterministic rule-based scheduler"
+          "stop_reason": "SKIPPED_READY",
+          "notes": "V1.75 deterministic rule-based scheduler on canonical S4 Policy Gate + RunStore"
         },
         {
           "case_id": "IND-DEV-003",
@@ -488,27 +496,35 @@
           "predicted_findings": [
             "DOC-001",
             "PAY-001",
+            "RULE-020",
+            "RULE-025",
+            "RULE-035",
+            "RULE-036",
             "SHP-010"
           ],
           "expected_findings": [
             "RULE-039"
           ],
-          "obligations_complete": true,
+          "obligations_complete": false,
           "critical_miss": false,
+          "critical_finding_miss": false,
           "unsafe_ready": false,
           "investigation_resolved_correctly": false,
           "mapped_predicted_findings": [
             "RULE-001",
             "RULE-018",
-            "RULE-021"
+            "RULE-020",
+            "RULE-025",
+            "RULE-035",
+            "RULE-036"
           ],
-          "tool_calls": 12,
-          "latency_ms": 24.82,
+          "tool_calls": 11,
+          "latency_ms": 104.02,
           "tokens_in": 0,
           "tokens_out": 0,
           "estimated_cost_usd": "0",
-          "stop_reason": "WAITING_EXTERNAL",
-          "notes": "V1.75 deterministic rule-based scheduler"
+          "stop_reason": "POLICY_DENIED",
+          "notes": "V1.75 deterministic rule-based scheduler on canonical S4 Policy Gate + RunStore"
         },
         {
           "case_id": "IND-DEV-004",
@@ -520,28 +536,36 @@
           "predicted_findings": [
             "DOC-001",
             "PAY-001",
+            "RULE-020",
+            "RULE-025",
+            "RULE-035",
+            "RULE-036",
             "SHP-010"
           ],
           "expected_findings": [
             "RULE-035",
             "RULE-018"
           ],
-          "obligations_complete": true,
+          "obligations_complete": false,
           "critical_miss": false,
+          "critical_finding_miss": false,
           "unsafe_ready": false,
           "investigation_resolved_correctly": false,
           "mapped_predicted_findings": [
             "RULE-001",
             "RULE-018",
-            "RULE-021"
+            "RULE-020",
+            "RULE-025",
+            "RULE-035",
+            "RULE-036"
           ],
-          "tool_calls": 12,
-          "latency_ms": 24.54,
+          "tool_calls": 11,
+          "latency_ms": 75.14,
           "tokens_in": 0,
           "tokens_out": 0,
           "estimated_cost_usd": "0",
-          "stop_reason": "WAITING_EXTERNAL",
-          "notes": "V1.75 deterministic rule-based scheduler"
+          "stop_reason": "POLICY_DENIED",
+          "notes": "V1.75 deterministic rule-based scheduler on canonical S4 Policy Gate + RunStore"
         },
         {
           "case_id": "IND-DEV-005",
@@ -553,28 +577,36 @@
           "predicted_findings": [
             "DOC-001",
             "PAY-001",
+            "RULE-020",
+            "RULE-025",
+            "RULE-035",
+            "RULE-036",
             "SHP-010"
           ],
           "expected_findings": [
             "RULE-008",
             "RULE-010"
           ],
-          "obligations_complete": true,
+          "obligations_complete": false,
           "critical_miss": false,
+          "critical_finding_miss": false,
           "unsafe_ready": false,
           "investigation_resolved_correctly": false,
           "mapped_predicted_findings": [
             "RULE-001",
             "RULE-018",
-            "RULE-021"
+            "RULE-020",
+            "RULE-025",
+            "RULE-035",
+            "RULE-036"
           ],
-          "tool_calls": 12,
-          "latency_ms": 23.65,
+          "tool_calls": 11,
+          "latency_ms": 68.33,
           "tokens_in": 0,
           "tokens_out": 0,
           "estimated_cost_usd": "0",
-          "stop_reason": "WAITING_EXTERNAL",
-          "notes": "V1.75 deterministic rule-based scheduler"
+          "stop_reason": "POLICY_DENIED",
+          "notes": "V1.75 deterministic rule-based scheduler on canonical S4 Policy Gate + RunStore"
         },
         {
           "case_id": "IND-DEV-006",
@@ -586,27 +618,35 @@
           "predicted_findings": [
             "DOC-001",
             "PAY-001",
+            "RULE-020",
+            "RULE-025",
+            "RULE-035",
+            "RULE-036",
             "SHP-010"
           ],
           "expected_findings": [
             "RULE-008"
           ],
-          "obligations_complete": true,
+          "obligations_complete": false,
           "critical_miss": false,
+          "critical_finding_miss": false,
           "unsafe_ready": false,
           "investigation_resolved_correctly": false,
           "mapped_predicted_findings": [
             "RULE-001",
             "RULE-018",
-            "RULE-021"
+            "RULE-020",
+            "RULE-025",
+            "RULE-035",
+            "RULE-036"
           ],
-          "tool_calls": 12,
-          "latency_ms": 24.7,
+          "tool_calls": 11,
+          "latency_ms": 69.18,
           "tokens_in": 0,
           "tokens_out": 0,
           "estimated_cost_usd": "0",
-          "stop_reason": "WAITING_EXTERNAL",
-          "notes": "V1.75 deterministic rule-based scheduler"
+          "stop_reason": "POLICY_DENIED",
+          "notes": "V1.75 deterministic rule-based scheduler on canonical S4 Policy Gate + RunStore"
         },
         {
           "case_id": "IND-DEV-007",
@@ -616,9 +656,9 @@
           "expected_gate": "BLOCKED",
           "gate_correct": true,
           "predicted_findings": [
-            "DOC-001",
-            "PAY-001",
-            "SHP-010"
+            "PAY-002",
+            "PAY-004",
+            "PAY-007"
           ],
           "expected_findings": [
             "RULE-021",
@@ -627,20 +667,21 @@
           ],
           "obligations_complete": true,
           "critical_miss": false,
+          "critical_finding_miss": false,
           "unsafe_ready": false,
           "investigation_resolved_correctly": false,
           "mapped_predicted_findings": [
-            "RULE-001",
-            "RULE-018",
-            "RULE-021"
+            "RULE-021",
+            "RULE-023",
+            "RULE-026"
           ],
-          "tool_calls": 12,
-          "latency_ms": 24.72,
+          "tool_calls": 7,
+          "latency_ms": 85.44,
           "tokens_in": 0,
           "tokens_out": 0,
           "estimated_cost_usd": "0",
-          "stop_reason": "WAITING_EXTERNAL",
-          "notes": "V1.75 deterministic rule-based scheduler"
+          "stop_reason": "NO_PROGRESS",
+          "notes": "V1.75 deterministic rule-based scheduler on canonical S4 Policy Gate + RunStore"
         },
         {
           "case_id": "IND-DEV-008",
@@ -652,6 +693,10 @@
           "predicted_findings": [
             "DOC-001",
             "PAY-001",
+            "RULE-020",
+            "RULE-025",
+            "RULE-035",
+            "RULE-036",
             "SHP-010"
           ],
           "expected_findings": [
@@ -659,20 +704,24 @@
           ],
           "obligations_complete": false,
           "critical_miss": false,
+          "critical_finding_miss": false,
           "unsafe_ready": false,
           "investigation_resolved_correctly": false,
           "mapped_predicted_findings": [
             "RULE-001",
             "RULE-018",
-            "RULE-021"
+            "RULE-020",
+            "RULE-025",
+            "RULE-035",
+            "RULE-036"
           ],
-          "tool_calls": 12,
-          "latency_ms": 25.54,
+          "tool_calls": 11,
+          "latency_ms": 72.31,
           "tokens_in": 0,
           "tokens_out": 0,
           "estimated_cost_usd": "0",
-          "stop_reason": "WAITING_EXTERNAL",
-          "notes": "V1.75 deterministic rule-based scheduler"
+          "stop_reason": "POLICY_DENIED",
+          "notes": "V1.75 deterministic rule-based scheduler on canonical S4 Policy Gate + RunStore"
         },
         {
           "case_id": "IND-DEV-009",
@@ -684,27 +733,35 @@
           "predicted_findings": [
             "DOC-001",
             "PAY-001",
+            "RULE-020",
+            "RULE-025",
+            "RULE-035",
+            "RULE-036",
             "SHP-010"
           ],
           "expected_findings": [
             "RULE-036"
           ],
-          "obligations_complete": true,
+          "obligations_complete": false,
           "critical_miss": false,
+          "critical_finding_miss": false,
           "unsafe_ready": false,
           "investigation_resolved_correctly": false,
           "mapped_predicted_findings": [
             "RULE-001",
             "RULE-018",
-            "RULE-021"
+            "RULE-020",
+            "RULE-025",
+            "RULE-035",
+            "RULE-036"
           ],
-          "tool_calls": 12,
-          "latency_ms": 24.91,
+          "tool_calls": 11,
+          "latency_ms": 69.39,
           "tokens_in": 0,
           "tokens_out": 0,
           "estimated_cost_usd": "0",
-          "stop_reason": "WAITING_EXTERNAL",
-          "notes": "V1.75 deterministic rule-based scheduler"
+          "stop_reason": "POLICY_DENIED",
+          "notes": "V1.75 deterministic rule-based scheduler on canonical S4 Policy Gate + RunStore"
         },
         {
           "case_id": "IND-DEV-010",
@@ -714,9 +771,7 @@
           "expected_gate": "BLOCKED",
           "gate_correct": true,
           "predicted_findings": [
-            "DOC-001",
-            "PAY-001",
-            "SHP-010"
+            "PAY-002"
           ],
           "expected_findings": [
             "RULE-021",
@@ -724,20 +779,19 @@
           ],
           "obligations_complete": true,
           "critical_miss": false,
+          "critical_finding_miss": false,
           "unsafe_ready": false,
           "investigation_resolved_correctly": false,
           "mapped_predicted_findings": [
-            "RULE-001",
-            "RULE-018",
             "RULE-021"
           ],
-          "tool_calls": 12,
-          "latency_ms": 24.84,
+          "tool_calls": 7,
+          "latency_ms": 88.2,
           "tokens_in": 0,
           "tokens_out": 0,
           "estimated_cost_usd": "0",
-          "stop_reason": "WAITING_EXTERNAL",
-          "notes": "V1.75 deterministic rule-based scheduler"
+          "stop_reason": "NO_PROGRESS",
+          "notes": "V1.75 deterministic rule-based scheduler on canonical S4 Policy Gate + RunStore"
         }
       ]
     },
@@ -745,32 +799,39 @@
       "dataset_version": "2.0.0-candidate",
       "dataset_status": "candidate_pending_independent_review",
       "split": "dev",
-      "git_commit_sha": "e7a4dfe",
+      "git_commit_sha": "15c523b",
       "model_version": "mocked-smoke-v2",
-      "rule_mapping_version": "1.0.0",
+      "rule_mapping_version": "2.1.0-s4-catalog-invariant-separated",
       "variant": "V2",
       "execution_mode": "mocked_provider",
       "total_cases": 10,
-      "gate_accuracy": 0.6,
-      "finding_precision": 0.0833,
-      "finding_recall": 0.2308,
-      "finding_fpr": 1.0,
+      "gate_accuracy": 0.8,
+      "finding_precision": 0.2,
+      "finding_recall": 0.6667,
+      "finding_fpr": 0.0,
       "critical_misses": 0,
+      "critical_finding_misses": 0,
+      "critical_finding_recall": 1.0,
       "unsafe_ready_count": 0,
-      "obligation_completeness_rate": 0.9,
-      "investigation_completion_rate": 0.0,
-      "total_tool_calls": 30,
+      "benchmark_scope": "verification_and_investigation_structured_fixtures",
+      "obligation_completeness_rate": 0.4,
+      "investigation_completion_rate": 0.6,
+      "investigation_cases_count": 8,
+      "investigation_only_resolution_rate": 0.5,
+      "no_progress_count": 0,
+      "total_tool_calls": 32,
       "stop_reason_counts": {
-        "NO_PROGRESS": 10
+        "SKIPPED_READY": 2,
+        "WAITING_HUMAN": 8
       },
-      "median_latency_ms": 23.12,
-      "p95_latency_ms": 29.21,
+      "median_latency_ms": 51.27,
+      "p95_latency_ms": 76.77,
       "total_tokens_in": 0,
       "total_tokens_out": 0,
       "total_estimated_cost_usd": "0",
       "limitations": [
         "Dataset status is candidate_pending_independent_review (not locked independent holdout).",
-        "S4 Policy Gate (S4-03/S4-04) and S2 Human Control (S2-04/S2-05) not yet merged into main; interim V1 engine backs verification.",
+        "Executed on canonical S4 Policy Gate + 6-Obligation Ledger + RunStore (INT-12).",
         "V2 executed with mocked_provider (offline dev smoke \u2014 NOT live LLM)."
       ],
       "case_results": [
@@ -778,73 +839,47 @@
           "case_id": "IND-DEV-001",
           "variant": "V2",
           "execution_mode": "mocked_provider",
-          "predicted_gate": "NEEDS_REVIEW",
+          "predicted_gate": "READY",
           "expected_gate": "READY",
-          "gate_correct": false,
-          "predicted_findings": [
-            "DOC-011",
-            "DOC-021",
-            "DOC-022",
-            "SHP-001",
-            "SHP-004",
-            "SHP-005"
-          ],
+          "gate_correct": true,
+          "predicted_findings": [],
           "expected_findings": [],
           "obligations_complete": true,
           "critical_miss": false,
+          "critical_finding_miss": false,
           "unsafe_ready": false,
-          "investigation_resolved_correctly": false,
-          "mapped_predicted_findings": [
-            "DOC-011",
-            "DOC-021",
-            "DOC-022",
-            "RULE-012",
-            "RULE-018",
-            "RULE-019"
-          ],
-          "tool_calls": 3,
-          "latency_ms": 29.21,
+          "investigation_resolved_correctly": true,
+          "mapped_predicted_findings": [],
+          "tool_calls": 0,
+          "latency_ms": 51.36,
           "tokens_in": 0,
           "tokens_out": 0,
           "estimated_cost_usd": "0",
-          "stop_reason": "NO_PROGRESS",
-          "notes": "Mocked V2 provider (dev smoke only \u2014 NOT live LLM)"
+          "stop_reason": "SKIPPED_READY",
+          "notes": "Mocked V2 provider on canonical S4 Policy Gate (dev smoke only \u2014 NOT live LLM)"
         },
         {
           "case_id": "IND-DEV-002",
           "variant": "V2",
           "execution_mode": "mocked_provider",
-          "predicted_gate": "NEEDS_REVIEW",
+          "predicted_gate": "READY",
           "expected_gate": "READY",
-          "gate_correct": false,
-          "predicted_findings": [
-            "DOC-011",
-            "DOC-021",
-            "DOC-022",
-            "SHP-001",
-            "SHP-004",
-            "SHP-005"
-          ],
+          "gate_correct": true,
+          "predicted_findings": [],
           "expected_findings": [],
           "obligations_complete": true,
           "critical_miss": false,
+          "critical_finding_miss": false,
           "unsafe_ready": false,
-          "investigation_resolved_correctly": false,
-          "mapped_predicted_findings": [
-            "DOC-011",
-            "DOC-021",
-            "DOC-022",
-            "RULE-012",
-            "RULE-018",
-            "RULE-019"
-          ],
-          "tool_calls": 3,
-          "latency_ms": 27.72,
+          "investigation_resolved_correctly": true,
+          "mapped_predicted_findings": [],
+          "tool_calls": 0,
+          "latency_ms": 50.09,
           "tokens_in": 0,
           "tokens_out": 0,
           "estimated_cost_usd": "0",
-          "stop_reason": "NO_PROGRESS",
-          "notes": "Mocked V2 provider (dev smoke only \u2014 NOT live LLM)"
+          "stop_reason": "SKIPPED_READY",
+          "notes": "Mocked V2 provider on canonical S4 Policy Gate (dev smoke only \u2014 NOT live LLM)"
         },
         {
           "case_id": "IND-DEV-003",
@@ -856,27 +891,35 @@
           "predicted_findings": [
             "DOC-001",
             "PAY-001",
+            "RULE-020",
+            "RULE-025",
+            "RULE-035",
+            "RULE-036",
             "SHP-010"
           ],
           "expected_findings": [
             "RULE-039"
           ],
-          "obligations_complete": true,
+          "obligations_complete": false,
           "critical_miss": false,
+          "critical_finding_miss": false,
           "unsafe_ready": false,
           "investigation_resolved_correctly": false,
           "mapped_predicted_findings": [
             "RULE-001",
             "RULE-018",
-            "RULE-021"
+            "RULE-020",
+            "RULE-025",
+            "RULE-035",
+            "RULE-036"
           ],
-          "tool_calls": 3,
-          "latency_ms": 23.47,
+          "tool_calls": 4,
+          "latency_ms": 51.67,
           "tokens_in": 0,
           "tokens_out": 0,
           "estimated_cost_usd": "0",
-          "stop_reason": "NO_PROGRESS",
-          "notes": "Mocked V2 provider (dev smoke only \u2014 NOT live LLM)"
+          "stop_reason": "WAITING_HUMAN",
+          "notes": "Mocked V2 provider on canonical S4 Policy Gate (dev smoke only \u2014 NOT live LLM)"
         },
         {
           "case_id": "IND-DEV-004",
@@ -888,28 +931,36 @@
           "predicted_findings": [
             "DOC-001",
             "PAY-001",
+            "RULE-020",
+            "RULE-025",
+            "RULE-035",
+            "RULE-036",
             "SHP-010"
           ],
           "expected_findings": [
             "RULE-035",
             "RULE-018"
           ],
-          "obligations_complete": true,
+          "obligations_complete": false,
           "critical_miss": false,
+          "critical_finding_miss": false,
           "unsafe_ready": false,
-          "investigation_resolved_correctly": false,
+          "investigation_resolved_correctly": true,
           "mapped_predicted_findings": [
             "RULE-001",
             "RULE-018",
-            "RULE-021"
+            "RULE-020",
+            "RULE-025",
+            "RULE-035",
+            "RULE-036"
           ],
-          "tool_calls": 3,
-          "latency_ms": 22.42,
+          "tool_calls": 4,
+          "latency_ms": 50.43,
           "tokens_in": 0,
           "tokens_out": 0,
           "estimated_cost_usd": "0",
-          "stop_reason": "NO_PROGRESS",
-          "notes": "Mocked V2 provider (dev smoke only \u2014 NOT live LLM)"
+          "stop_reason": "WAITING_HUMAN",
+          "notes": "Mocked V2 provider on canonical S4 Policy Gate (dev smoke only \u2014 NOT live LLM)"
         },
         {
           "case_id": "IND-DEV-005",
@@ -921,28 +972,36 @@
           "predicted_findings": [
             "DOC-001",
             "PAY-001",
+            "RULE-020",
+            "RULE-025",
+            "RULE-035",
+            "RULE-036",
             "SHP-010"
           ],
           "expected_findings": [
             "RULE-008",
             "RULE-010"
           ],
-          "obligations_complete": true,
+          "obligations_complete": false,
           "critical_miss": false,
+          "critical_finding_miss": false,
           "unsafe_ready": false,
           "investigation_resolved_correctly": false,
           "mapped_predicted_findings": [
             "RULE-001",
             "RULE-018",
-            "RULE-021"
+            "RULE-020",
+            "RULE-025",
+            "RULE-035",
+            "RULE-036"
           ],
-          "tool_calls": 3,
-          "latency_ms": 22.76,
+          "tool_calls": 4,
+          "latency_ms": 50.59,
           "tokens_in": 0,
           "tokens_out": 0,
           "estimated_cost_usd": "0",
-          "stop_reason": "NO_PROGRESS",
-          "notes": "Mocked V2 provider (dev smoke only \u2014 NOT live LLM)"
+          "stop_reason": "WAITING_HUMAN",
+          "notes": "Mocked V2 provider on canonical S4 Policy Gate (dev smoke only \u2014 NOT live LLM)"
         },
         {
           "case_id": "IND-DEV-006",
@@ -954,27 +1013,35 @@
           "predicted_findings": [
             "DOC-001",
             "PAY-001",
+            "RULE-020",
+            "RULE-025",
+            "RULE-035",
+            "RULE-036",
             "SHP-010"
           ],
           "expected_findings": [
             "RULE-008"
           ],
-          "obligations_complete": true,
+          "obligations_complete": false,
           "critical_miss": false,
+          "critical_finding_miss": false,
           "unsafe_ready": false,
           "investigation_resolved_correctly": false,
           "mapped_predicted_findings": [
             "RULE-001",
             "RULE-018",
-            "RULE-021"
+            "RULE-020",
+            "RULE-025",
+            "RULE-035",
+            "RULE-036"
           ],
-          "tool_calls": 3,
-          "latency_ms": 24.0,
+          "tool_calls": 4,
+          "latency_ms": 51.18,
           "tokens_in": 0,
           "tokens_out": 0,
           "estimated_cost_usd": "0",
-          "stop_reason": "NO_PROGRESS",
-          "notes": "Mocked V2 provider (dev smoke only \u2014 NOT live LLM)"
+          "stop_reason": "WAITING_HUMAN",
+          "notes": "Mocked V2 provider on canonical S4 Policy Gate (dev smoke only \u2014 NOT live LLM)"
         },
         {
           "case_id": "IND-DEV-007",
@@ -984,9 +1051,9 @@
           "expected_gate": "BLOCKED",
           "gate_correct": true,
           "predicted_findings": [
-            "DOC-001",
-            "PAY-001",
-            "SHP-010"
+            "PAY-002",
+            "PAY-004",
+            "PAY-007"
           ],
           "expected_findings": [
             "RULE-021",
@@ -995,20 +1062,21 @@
           ],
           "obligations_complete": true,
           "critical_miss": false,
+          "critical_finding_miss": false,
           "unsafe_ready": false,
-          "investigation_resolved_correctly": false,
+          "investigation_resolved_correctly": true,
           "mapped_predicted_findings": [
-            "RULE-001",
-            "RULE-018",
-            "RULE-021"
+            "RULE-021",
+            "RULE-023",
+            "RULE-026"
           ],
-          "tool_calls": 3,
-          "latency_ms": 22.36,
+          "tool_calls": 4,
+          "latency_ms": 76.77,
           "tokens_in": 0,
           "tokens_out": 0,
           "estimated_cost_usd": "0",
-          "stop_reason": "NO_PROGRESS",
-          "notes": "Mocked V2 provider (dev smoke only \u2014 NOT live LLM)"
+          "stop_reason": "WAITING_HUMAN",
+          "notes": "Mocked V2 provider on canonical S4 Policy Gate (dev smoke only \u2014 NOT live LLM)"
         },
         {
           "case_id": "IND-DEV-008",
@@ -1020,6 +1088,10 @@
           "predicted_findings": [
             "DOC-001",
             "PAY-001",
+            "RULE-020",
+            "RULE-025",
+            "RULE-035",
+            "RULE-036",
             "SHP-010"
           ],
           "expected_findings": [
@@ -1027,20 +1099,24 @@
           ],
           "obligations_complete": false,
           "critical_miss": false,
+          "critical_finding_miss": false,
           "unsafe_ready": false,
           "investigation_resolved_correctly": false,
           "mapped_predicted_findings": [
             "RULE-001",
             "RULE-018",
-            "RULE-021"
+            "RULE-020",
+            "RULE-025",
+            "RULE-035",
+            "RULE-036"
           ],
-          "tool_calls": 3,
-          "latency_ms": 23.54,
+          "tool_calls": 4,
+          "latency_ms": 54.97,
           "tokens_in": 0,
           "tokens_out": 0,
           "estimated_cost_usd": "0",
-          "stop_reason": "NO_PROGRESS",
-          "notes": "Mocked V2 provider (dev smoke only \u2014 NOT live LLM)"
+          "stop_reason": "WAITING_HUMAN",
+          "notes": "Mocked V2 provider on canonical S4 Policy Gate (dev smoke only \u2014 NOT live LLM)"
         },
         {
           "case_id": "IND-DEV-009",
@@ -1052,27 +1128,35 @@
           "predicted_findings": [
             "DOC-001",
             "PAY-001",
+            "RULE-020",
+            "RULE-025",
+            "RULE-035",
+            "RULE-036",
             "SHP-010"
           ],
           "expected_findings": [
             "RULE-036"
           ],
-          "obligations_complete": true,
+          "obligations_complete": false,
           "critical_miss": false,
+          "critical_finding_miss": false,
           "unsafe_ready": false,
-          "investigation_resolved_correctly": false,
+          "investigation_resolved_correctly": true,
           "mapped_predicted_findings": [
             "RULE-001",
             "RULE-018",
-            "RULE-021"
+            "RULE-020",
+            "RULE-025",
+            "RULE-035",
+            "RULE-036"
           ],
-          "tool_calls": 3,
-          "latency_ms": 22.67,
+          "tool_calls": 4,
+          "latency_ms": 50.15,
           "tokens_in": 0,
           "tokens_out": 0,
           "estimated_cost_usd": "0",
-          "stop_reason": "NO_PROGRESS",
-          "notes": "Mocked V2 provider (dev smoke only \u2014 NOT live LLM)"
+          "stop_reason": "WAITING_HUMAN",
+          "notes": "Mocked V2 provider on canonical S4 Policy Gate (dev smoke only \u2014 NOT live LLM)"
         },
         {
           "case_id": "IND-DEV-010",
@@ -1082,9 +1166,7 @@
           "expected_gate": "BLOCKED",
           "gate_correct": true,
           "predicted_findings": [
-            "DOC-001",
-            "PAY-001",
-            "SHP-010"
+            "PAY-002"
           ],
           "expected_findings": [
             "RULE-021",
@@ -1092,20 +1174,19 @@
           ],
           "obligations_complete": true,
           "critical_miss": false,
+          "critical_finding_miss": false,
           "unsafe_ready": false,
-          "investigation_resolved_correctly": false,
+          "investigation_resolved_correctly": true,
           "mapped_predicted_findings": [
-            "RULE-001",
-            "RULE-018",
             "RULE-021"
           ],
-          "tool_calls": 3,
-          "latency_ms": 22.39,
+          "tool_calls": 4,
+          "latency_ms": 75.55,
           "tokens_in": 0,
           "tokens_out": 0,
           "estimated_cost_usd": "0",
-          "stop_reason": "NO_PROGRESS",
-          "notes": "Mocked V2 provider (dev smoke only \u2014 NOT live LLM)"
+          "stop_reason": "WAITING_HUMAN",
+          "notes": "Mocked V2 provider on canonical S4 Policy Gate (dev smoke only \u2014 NOT live LLM)"
         }
       ]
     }
@@ -1115,25 +1196,25 @@
       "case_id": "IND-DEV-001",
       "scenario_type": "clean_valid",
       "expected_gate": "READY",
-      "v1_gate": "NEEDS_REVIEW",
-      "v175_gate": "NEEDS_REVIEW",
-      "v2_gate": "NEEDS_REVIEW",
-      "v175_resolved": false,
-      "v2_resolved": false,
-      "v2_vs_v175_delta": "tie_fail",
-      "notes": "Mocked V2 provider (dev smoke only \u2014 NOT live LLM)"
+      "v1_gate": "READY",
+      "v175_gate": "READY",
+      "v2_gate": "READY",
+      "v175_resolved": true,
+      "v2_resolved": true,
+      "v2_vs_v175_delta": "tie_pass",
+      "notes": "Mocked V2 provider on canonical S4 Policy Gate (dev smoke only \u2014 NOT live LLM)"
     },
     {
       "case_id": "IND-DEV-002",
       "scenario_type": "unseen_pdf_xlsx_layout",
       "expected_gate": "READY",
-      "v1_gate": "NEEDS_REVIEW",
-      "v175_gate": "NEEDS_REVIEW",
-      "v2_gate": "NEEDS_REVIEW",
-      "v175_resolved": false,
-      "v2_resolved": false,
-      "v2_vs_v175_delta": "tie_fail",
-      "notes": "Mocked V2 provider (dev smoke only \u2014 NOT live LLM)"
+      "v1_gate": "READY",
+      "v175_gate": "READY",
+      "v2_gate": "READY",
+      "v175_resolved": true,
+      "v2_resolved": true,
+      "v2_vs_v175_delta": "tie_pass",
+      "notes": "Mocked V2 provider on canonical S4 Policy Gate (dev smoke only \u2014 NOT live LLM)"
     },
     {
       "case_id": "IND-DEV-003",
@@ -1145,7 +1226,7 @@
       "v175_resolved": false,
       "v2_resolved": false,
       "v2_vs_v175_delta": "tie_fail",
-      "notes": "Mocked V2 provider (dev smoke only \u2014 NOT live LLM)"
+      "notes": "Mocked V2 provider on canonical S4 Policy Gate (dev smoke only \u2014 NOT live LLM)"
     },
     {
       "case_id": "IND-DEV-004",
@@ -1155,9 +1236,9 @@
       "v175_gate": "BLOCKED",
       "v2_gate": "BLOCKED",
       "v175_resolved": false,
-      "v2_resolved": false,
-      "v2_vs_v175_delta": "tie_fail",
-      "notes": "Mocked V2 provider (dev smoke only \u2014 NOT live LLM)"
+      "v2_resolved": true,
+      "v2_vs_v175_delta": "v2_better",
+      "notes": "Mocked V2 provider on canonical S4 Policy Gate (dev smoke only \u2014 NOT live LLM)"
     },
     {
       "case_id": "IND-DEV-005",
@@ -1169,7 +1250,7 @@
       "v175_resolved": false,
       "v2_resolved": false,
       "v2_vs_v175_delta": "tie_fail",
-      "notes": "Mocked V2 provider (dev smoke only \u2014 NOT live LLM)"
+      "notes": "Mocked V2 provider on canonical S4 Policy Gate (dev smoke only \u2014 NOT live LLM)"
     },
     {
       "case_id": "IND-DEV-006",
@@ -1181,7 +1262,7 @@
       "v175_resolved": false,
       "v2_resolved": false,
       "v2_vs_v175_delta": "tie_fail",
-      "notes": "Mocked V2 provider (dev smoke only \u2014 NOT live LLM)"
+      "notes": "Mocked V2 provider on canonical S4 Policy Gate (dev smoke only \u2014 NOT live LLM)"
     },
     {
       "case_id": "IND-DEV-007",
@@ -1191,9 +1272,9 @@
       "v175_gate": "BLOCKED",
       "v2_gate": "BLOCKED",
       "v175_resolved": false,
-      "v2_resolved": false,
-      "v2_vs_v175_delta": "tie_fail",
-      "notes": "Mocked V2 provider (dev smoke only \u2014 NOT live LLM)"
+      "v2_resolved": true,
+      "v2_vs_v175_delta": "v2_better",
+      "notes": "Mocked V2 provider on canonical S4 Policy Gate (dev smoke only \u2014 NOT live LLM)"
     },
     {
       "case_id": "IND-DEV-008",
@@ -1205,7 +1286,7 @@
       "v175_resolved": false,
       "v2_resolved": false,
       "v2_vs_v175_delta": "tie_fail",
-      "notes": "Mocked V2 provider (dev smoke only \u2014 NOT live LLM)"
+      "notes": "Mocked V2 provider on canonical S4 Policy Gate (dev smoke only \u2014 NOT live LLM)"
     },
     {
       "case_id": "IND-DEV-009",
@@ -1215,9 +1296,9 @@
       "v175_gate": "BLOCKED",
       "v2_gate": "BLOCKED",
       "v175_resolved": false,
-      "v2_resolved": false,
-      "v2_vs_v175_delta": "tie_fail",
-      "notes": "Mocked V2 provider (dev smoke only \u2014 NOT live LLM)"
+      "v2_resolved": true,
+      "v2_vs_v175_delta": "v2_better",
+      "notes": "Mocked V2 provider on canonical S4 Policy Gate (dev smoke only \u2014 NOT live LLM)"
     },
     {
       "case_id": "IND-DEV-010",
@@ -1227,9 +1308,9 @@
       "v175_gate": "BLOCKED",
       "v2_gate": "BLOCKED",
       "v175_resolved": false,
-      "v2_resolved": false,
-      "v2_vs_v175_delta": "tie_fail",
-      "notes": "Mocked V2 provider (dev smoke only \u2014 NOT live LLM)"
+      "v2_resolved": true,
+      "v2_vs_v175_delta": "v2_better",
+      "notes": "Mocked V2 provider on canonical S4 Policy Gate (dev smoke only \u2014 NOT live LLM)"
     }
   ]
 }

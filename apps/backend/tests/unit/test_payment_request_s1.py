@@ -717,6 +717,108 @@ def test_concurrent_idempotency_two_independent_connections_sqlite(tmp_path):
         store2._db.close()
 
 
+def test_d03_save_payment_request_rejects_cross_tenant_same_id_overwrite(tmp_path):
+    """D-03: Tenant B attempting to upsert with Tenant A's pr_id is refused without modifying Tenant A."""
+    store = RunStore(str(tmp_path / "d03_tenant.sqlite"))
+    try:
+        pr_a = {
+            "id": "PR-SHARED-ID-1",
+            "tenant_id": "tenant-A",
+            "supplier_id": "SUP-1",
+            "invoice_ref": "INV-100",
+            "amount": "5000.00",
+            "currency": "USD",
+            "due_basis": "deposit",
+            "created_by": "ap.a",
+            "created_at": "2026-12-20T00:00:00+00:00",
+        }
+        store.save_payment_request(pr_a)
+
+        pr_b = {**pr_a, "tenant_id": "tenant-B", "amount": "1.00"}
+        with pytest.raises(PermissionError, match="cross-tenant overwrite refused"):
+            store.save_payment_request(pr_b)
+
+        # Tenant A's record remains completely intact
+        loaded_a = store.get_payment_request("tenant-A", "PR-SHARED-ID-1")
+        assert loaded_a is not None and loaded_a["amount"] == "5000.00"
+        assert store.get_payment_request("tenant-B", "PR-SHARED-ID-1") is None
+    finally:
+        store._db.close()
+
+
+def test_d04_payment_history_normalized_lookup_and_collision_fail_closed(tmp_path):
+    """D-04: Normalized history lookup matches separator variants, isolates tenant/currency, and fails closed on collision."""
+    store = RunStore(str(tmp_path / "d04_hist.sqlite"))
+    try:
+        store.save_payment_history(
+            "t-harbourline", "SUP-VN-ANPHU", "INV-APG/26/11", "USD",
+            "CONFIRMED_NONE", [], source="erp_ap_ledger_export",
+            confirmed_by="controller@harbourline.hk", confirmed_at="2026-12-20T00:00:00+00:00",
+        )
+        # Normalized variants match unambiguously
+        rec = store.get_payment_history_record("t-harbourline", "SUP-VN-ANPHU", "INVAPG2611", "USD")
+        assert rec is not None and rec["status"] == "CONFIRMED_NONE" and rec["source"] == "erp_ap_ledger_export"
+        rec2 = store.get_payment_history_record("t-harbourline", "SUP-VN-ANPHU", "inv apg 2611", "USD")
+        assert rec2 is not None and rec2["status"] == "CONFIRMED_NONE"
+
+        # Different tenant / currency / supplier stay isolated (None -> UNKNOWN)
+        assert store.get_payment_history_record("t-other", "SUP-VN-ANPHU", "INVAPG2611", "USD") is None
+        assert store.get_payment_history_record("t-harbourline", "SUP-VN-ANPHU", "INVAPG2611", "EUR") is None
+        assert store.get_payment_history_record("t-harbourline", "SUP-OTHER", "INVAPG2611", "USD") is None
+
+        # Conflicting normalized rows -> fail closed (None -> UNKNOWN, never silently merged)
+        store.save_payment_history(
+            "t-harbourline", "SUP-VN-ANPHU", "INV APG 26 11", "USD",
+            "RECORDED", [{"entry_id": "e1", "supplier_id": "SUP-VN-ANPHU", "invoice_ref": "INV APG 26 11",
+                          "amount": "100.00", "currency": "USD", "kind": "deposit",
+                          "source": "bank", "confirmed_by": "ctrl", "confirmed_at": "2026-12-20T00:00:00+00:00"}],
+            source="bank", confirmed_by="ctrl", confirmed_at="2026-12-20T00:00:00+00:00",
+        )
+        assert store.get_payment_history_record("t-harbourline", "SUP-VN-ANPHU", "INVAPG2611", "USD") is None
+    finally:
+        store._db.close()
+
+
+def test_d02_competing_payment_request_marks_prior_snapshot_stale(tmp_path):
+    """D-02: Creating a competing PR on the same normalized invoice triggers duplicate_context_changed stale reason."""
+    store = RunStore(str(tmp_path / "d02_dup_stale.sqlite"))
+    try:
+        svc = PaymentRequestService(store)
+        pr1, meta1, _ = svc.create(
+            "t-harbourline",
+            PaymentRequestCreate(
+                supplier_id="SUP-VN-ANPHU",
+                invoice_ref="INV-APG/26/99",
+                amount=Decimal("5000.00"),
+                currency="USD",
+                due_basis="deposit",
+                transaction_id="TX-1",
+            ),
+            created_by="ap.1",
+        )
+        assert meta1.stale is False
+
+        # Second competing PR for same normalized invoice on another transaction
+        svc.create(
+            "t-harbourline",
+            PaymentRequestCreate(
+                supplier_id="SUP-VN-ANPHU",
+                invoice_ref="INVAPG2699",
+                amount=Decimal("5000.00"),
+                currency="USD",
+                due_basis="deposit",
+                transaction_id="TX-2",
+            ),
+            created_by="ap.2",
+        )
+        meta1_after = svc.context_builder.inspect_payment_request_context("t-harbourline", pr1)
+        assert meta1_after.stale is True
+        assert "duplicate_context_changed" in meta1_after.stale_reasons
+        assert meta1_after.snapshot_hash != meta1.snapshot_hash
+    finally:
+        store._db.close()
+
+
 # --------------------------------------------------------------------------- #
 # PostgreSQL integration tests (aligned with backend-ci.yml TG_PG_URL)
 # --------------------------------------------------------------------------- #
