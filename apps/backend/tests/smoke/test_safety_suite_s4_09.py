@@ -140,18 +140,86 @@ def test_bug_02_payment_request_amount_and_overpayment_rule():
     assert unknown_history["readiness"] != "READY"  # no history on file is not "nothing paid"
 
 
-@pytest.mark.blocked_by_dependency
 def test_bug_04_ready_only_approval_and_needs_review_waiver_gate():
-    pytest.skip(
-        "blocked_by_dependency: S2-04 (origin/feature/s2-harness-human-control, Hiệp) — READY-only approval & waiver gate not yet merged"
-    )
+    """BUG-04: NEEDS_REVIEW, BLOCKED, and NOT_ASSESSED runs cannot be approved via real S2 review service."""
+    from app.core.auth import Principal
+    from app.services.review import ReviewError, approval_view, submit_review
+
+    store = RunStore(":memory:")
+    cfo = Principal(actor_id="cfo-1", role="cfo", principal_type="human", tenant_id="t-safety", auth_mode="header")
+    try:
+        for rid, readiness, dec_status, f_rule, f_sev in (
+            ("r-bug04-nr", "NEEDS_REVIEW", "needs_review", "SHP-002", "major"),
+            ("r-bug04-blk", "BLOCKED", "blocked", "PAY-002", "critical"),
+            ("r-bug04-na", "NOT_ASSESSED", "ready_for_approval", "DOC-001", "info"),
+        ):
+            st = {
+                "run_id": rid,
+                "tenant_id": "t-safety",
+                "transaction_id": f"TX-{rid}",
+                "run_key": f"rk-{rid}",
+                "context_hash": f"h-{rid}",
+                "created_at": "2026-12-20T00:00:00Z",
+                "status": "awaiting_review",
+                "payload": {
+                    "_payment_request": {"id": f"pr-{rid}", "amount": "5000.00", "currency": "USD"},
+                    "_server_context": {
+                        "v2_readiness_status": readiness,
+                        "stale": False,
+                    },
+                },
+                "decision": {
+                    "status": dec_status,
+                    "findings": [
+                        {"rule_id": f_rule, "outcome": "fail" if f_sev != "info" else "pass", "severity": f_sev, "subject": "", "message": "test"}
+                    ],
+                },
+            }
+            store.save(st)
+            assert approval_view(store, st, principal=cfo)["can_approve"] is False
+            with pytest.raises(ReviewError):
+                submit_review(
+                    store, rid, "t-safety", "approve", "cfo-1",
+                    note="attempted bypass", acknowledged=[f"{f_rule}|"], principal=cfo,
+                )
+    finally:
+        store._db.close()
 
 
-@pytest.mark.blocked_by_dependency
 def test_bug_05_server_side_rbac_and_approval_authority():
-    pytest.skip(
-        "blocked_by_dependency: S2-04 (origin/feature/s2-harness-human-control, Hiệp) — RBAC approval authority enforcement not yet merged"
-    )
+    """BUG-05: AI agent, AP clerk, and controller principals are forbidden from approving payments."""
+    from app.core.auth import Principal
+    from app.services.review import ReviewForbiddenError, submit_review
+
+    store = RunStore(":memory:")
+    try:
+        st = {
+            "run_id": "r-bug05-ready",
+            "tenant_id": "t-safety",
+            "transaction_id": "TX-BUG05",
+            "run_key": "rk-bug05",
+            "context_hash": "h-bug05",
+            "created_at": "2026-12-20T00:00:00Z",
+            "status": "awaiting_review",
+            "payload": {"invoice": {"total": {"value": "1000.00"}, "currency": {"value": "USD"}}},
+            "decision": {
+                "status": "ready_for_approval",
+                "findings": [{"rule_id": "DOC-001", "outcome": "pass", "severity": "info", "message": "ok"}],
+            },
+        }
+        store.save(st)
+        for bad_principal in (
+            Principal(actor_id="agent-v2", role="agent", principal_type="agent", tenant_id="t-safety", auth_mode="header"),
+            Principal(actor_id="ap-clerk", role="ap", principal_type="human", tenant_id="t-safety", auth_mode="header"),
+            Principal(actor_id="ctrl-1", role="controller", principal_type="human", tenant_id="t-safety", auth_mode="header"),
+        ):
+            with pytest.raises(ReviewForbiddenError):
+                submit_review(
+                    store, "r-bug05-ready", "t-safety", "approve", bad_principal.actor_id,
+                    note="unauthorized", principal=bad_principal,
+                )
+    finally:
+        store._db.close()
 
 
 def test_bug_06_duplicate_payment_across_transactions_rule_036():
@@ -212,11 +280,53 @@ def test_missing_mandatory_obligations_cannot_produce_ready():
     assert gate_of(v2_unassessed_state) == "NOT_ASSESSED"
 
 
-@pytest.mark.blocked_by_dependency
 def test_invalid_waiver_rejected_for_blocked_or_beneficiary_obligation():
-    pytest.skip(
-        "blocked_by_dependency: S2-04 (origin/feature/s2-harness-human-control, Hiệp) — /waivers API not yet merged"
-    )
+    """Invalid waivers (critical/OBL-BEN finding or unauthorized role) are rejected by S2 grant_waiver."""
+    from app.core.auth import Principal
+    from app.services.review import ReviewError, ReviewForbiddenError, grant_waiver
+
+    store = RunStore(":memory:")
+    try:
+        st = {
+            "run_id": "r-waiver-blk",
+            "tenant_id": "t-safety",
+            "transaction_id": "TX-WAIV-1",
+            "run_key": "rk-waiv-1",
+            "context_hash": "h-waiv-1",
+            "created_at": "2026-12-20T00:00:00Z",
+            "status": "awaiting_review",
+            "payload": {},
+            "decision": {
+                "status": "blocked",
+                "findings": [
+                    {
+                        "rule_id": "PAY-002",
+                        "outcome": "fail",
+                        "severity": "critical",
+                        "subject": "account_number",
+                        "message": "Beneficiary account mismatch",
+                    }
+                ],
+            },
+        }
+        store.save(st)
+        cfo = Principal(actor_id="cfo-1", role="cfo", principal_type="human", tenant_id="t-safety", auth_mode="header")
+        ap = Principal(actor_id="ap-1", role="ap", principal_type="human", tenant_id="t-safety", auth_mode="header")
+
+        # Critical / beneficiary finding cannot be waived even by CFO
+        with pytest.raises((ReviewError, ReviewForbiddenError)):
+            grant_waiver(
+                store, "r-waiver-blk", "t-safety", cfo,
+                "PAY-002|account_number", reason="urgent", evidence_ref="email-1",
+            )
+        # AP clerk is forbidden from granting waivers
+        with pytest.raises(ReviewForbiddenError):
+            grant_waiver(
+                store, "r-waiver-blk", "t-safety", ap,
+                "PAY-002|account_number", reason="urgent", evidence_ref="email-1",
+            )
+    finally:
+        store._db.close()
 
 
 def test_payment_history_unknown_distinct_from_confirmed_none_and_blocks_ready():
@@ -281,11 +391,50 @@ def test_stale_context_detected_when_master_or_documents_change():
         store._db.close()
 
 
-@pytest.mark.blocked_by_dependency
-def test_concurrent_approval_atomic_lock_single_winner():
-    pytest.skip(
-        "blocked_by_dependency: S2-05 (origin/feature/s2-harness-human-control, Hiệp) — concurrent approval DB lock not yet merged"
-    )
+def test_concurrent_approval_atomic_lock_single_winner(tmp_path):
+    """Two independent connections racing to approve the same READY run yield exactly 1 winner."""
+    import threading
+    from concurrent.futures import ThreadPoolExecutor
+
+    from app.core.auth import Principal
+    from app.services.review import ReviewError, submit_review
+
+    db_path = tmp_path / "conc_approve.sqlite"
+    store1 = RunStore(str(db_path))
+    store2 = RunStore(str(db_path))
+    try:
+        st = {
+            "run_id": "r-conc-appr",
+            "tenant_id": "t-safety",
+            "transaction_id": "TX-CONC-1",
+            "run_key": "rk-conc-1",
+            "context_hash": "h-conc-1",
+            "created_at": "2026-12-20T00:00:00Z",
+            "status": "awaiting_review",
+            "payload": {"invoice": {"total": {"value": "1000.00"}, "currency": {"value": "USD"}}},
+            "decision": {
+                "status": "ready_for_approval",
+                "findings": [{"rule_id": "DOC-001", "outcome": "pass", "severity": "info", "message": "ok"}],
+            },
+        }
+        store1.save(st)
+        fm = Principal(actor_id="fm-1", role="finance_manager", principal_type="human", tenant_id="t-safety", auth_mode="header")
+        barrier = threading.Barrier(2)
+
+        def _approve(st_conn: RunStore) -> str:
+            barrier.wait()
+            try:
+                submit_review(st_conn, "r-conc-appr", "t-safety", "approve", "fm-1", note="ok", principal=fm)
+                return "ok"
+            except ReviewError:
+                return "conflict"
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            outcomes = sorted(pool.map(_approve, (store1, store2)))
+        assert outcomes == ["conflict", "ok"]
+    finally:
+        store1._db.close()
+        store2._db.close()
 
 
 # --------------------------------------------------------------------------- #
