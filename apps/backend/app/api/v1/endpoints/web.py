@@ -205,7 +205,7 @@ def create_app(
         )
 
     def _live_stale_reasons(st: dict, tenant: str) -> list[str]:
-        """Re-check master/policy/history/documents now, not as stored at run time (S2-05)."""
+        """Re-check master/policy/history/documents/duplicates/confirmed_facts now (S1-03 / S2-05)."""
         pr_doc = (st.get("payload") or {}).get("_payment_request")
         pr_id = pr_doc.get("id") if isinstance(pr_doc, dict) else None
         if not pr_id:
@@ -214,7 +214,10 @@ def create_app(
         if pr is None:
             return ["payment_request_missing"]
         meta = ctx_builder.inspect_payment_request_context(
-            tenant, pr, run_context=st.get("context") or st.get("payload")
+            tenant,
+            pr,
+            run_context=st.get("context") or st.get("payload"),
+            confirmed_facts=st.get("confirmed_proposals"),
         )
         return list(meta.stale_reasons or [])
 
@@ -721,7 +724,16 @@ def create_app(
             transaction_id=job.get("transaction_id"),
             documents_hash=docs_hash,
         )
-        meta = ctx_builder.inspect_payment_request_context(tenant, updated_pr, run_context=run_ctx)
+        updated_pr, meta, _ = pr_service.refresh_snapshot(
+            tenant,
+            pr_id,
+            run_context=run_ctx,
+            confirmed_facts=(st.get("confirmed_proposals") if st else None),
+        )
+        if st is not None and isinstance(st.get("payload"), dict):
+            st["payload"]["_payment_request"] = updated_pr.model_dump(mode="json")
+            st["payload"]["_server_context"] = meta.model_dump(mode="json")
+            store.save(st)
         return {
             "payment_request": updated_pr.model_dump(mode="json"),
             "server_context": redact_obj(meta.model_dump(mode="json")),
@@ -854,12 +866,38 @@ def create_app(
                 raise HTTPException(409, "Run closed")
             try:
                 seen = waiver_snapshot(st)
+                pr_doc = (st.get("payload") or {}).get("_payment_request")
+                pr_id = pr_doc.get("id") if isinstance(pr_doc, dict) else None
+                snap_changed = False
+                if pr_id:
+                    import hashlib as _hashlib  # noqa: PLC0415
+
+                    updated_pr, fresh_meta, snap_changed = pr_service.refresh_snapshot(
+                        tenant,
+                        pr_id,
+                        run_context=st.get("context") or st.get("payload"),
+                        confirmed_facts=st.get("confirmed_proposals"),
+                    )
+                    st["payload"]["_payment_request"] = updated_pr.model_dump(mode="json")
+                    st["payload"]["_server_context"] = fresh_meta.model_dump(mode="json")
+                    if snap_changed:
+                        st.pop("policy_gate", None)
+                        st.pop("agent_v2", None)
+                        st["context_hash"] = _hashlib.sha256(
+                            f"{st.get('context_hash') or ''}|{fresh_meta.verification_snapshot_id or fresh_meta.snapshot_hash}".encode("utf-8")
+                        ).hexdigest()
+                        store.invalidate_approval_steps(run_id, tenant)
+                        if st["status"] == "pending_second_approval":
+                            st["status"] = "awaiting_review"
+                    store.save(st)
                 st = reverify(store, st, a_policy, persist=True)
-                if seen and seen != waiver_snapshot(st):
+                if snap_changed or (seen and seen != waiver_snapshot(st)):
                     store.invalidate_approval_steps(run_id, tenant)
                     if st["status"] == "pending_second_approval":
                         st["status"] = "awaiting_review"
                         store.save(st)
+            except KeyError as exc:
+                raise HTTPException(409, f"payment_request_missing: {exc}") from exc
             except ReviewError as exc:
                 raise HTTPException(409, str(exc)) from exc
         result = evaluate(st, store, variant=variant, save=False)
@@ -875,7 +913,7 @@ def create_app(
     def ledger_view(st, principal):
         pg = stored_gate(st) or {}
         agent = st.get("agent_v2") or {}
-        stale = [x for x in _live_stale_reasons(st, st["tenant_id"]) if x != "payment_history_changed"]
+        stale = _live_stale_reasons(st, st["tenant_id"])
         obligations = {}
         for oid in OBLIGATIONS:
             o = pg.get("obligations", {}).get(oid, {"status": "PENDING", "open": []})
@@ -1061,10 +1099,7 @@ def create_app(
             with store.review_transaction(run_id, tenant):
                 st = store.load(run_id, tenant)
                 if body.get("action") == "approve" and st is not None:
-                    # Payment History is not compared with the hash frozen on the PR record at creation (it never
-                    # refreshes, so history imported later would block forever): submit_review re-runs the S4 Gate on
-                    # the live history and approves only on that READY. Master/policy/documents still stop here.
-                    stale = [s for s in _live_stale_reasons(st, tenant) if s != "payment_history_changed"]
+                    stale = _live_stale_reasons(st, tenant)
                     if stale:
                         return JSONResponse(
                             {"detail": f"stale_context: trusted context changed ({', '.join(stale)}); "

@@ -226,3 +226,104 @@ def test_snapshot_lifecycle_postgres():
     finally:
         with psycopg.connect(pg_base, autocommit=True) as conn:
             conn.execute(f"DROP DATABASE IF EXISTS {db_name} WITH (FORCE)")
+
+
+def test_api_canonical_snapshot_refresh_and_history_staleness_e2e(tmp_path):
+    """TASK A E2E: PR created before ERP history -> BLOCKED -> ERP import -> stale -> evaluate refreshes -> READY ->
+    post-evaluate history mutation blocks approval with 409 stale_context (no payment_history_changed bypass)."""
+    from datetime import datetime, timezone
+    from fastapi.testclient import TestClient
+
+    import make_fixtures
+    from app.api.v1.endpoints.web import create_app
+    from tests.unit.test_payment_request_s1 import render_pdf
+
+    client = TestClient(create_app(str(tmp_path / "task_a_e2e.sqlite")))
+    store = client.app.state.store
+    hdr_fm = {"X-Principal-Type": "human", "X-Role": "finance_manager", "X-Actor-Id": "fm.e2e"}
+
+    # 1. Create PR BEFORE ERP payment history exists (UNKNOWN)
+    pr = client.post(
+        "/api/payment-requests",
+        json={
+            "supplier_id": "SUP-VN-ANPHU",
+            "invoice_ref": "INV-APG-2611",
+            "amount": "13195.00",
+            "currency": "USD",
+            "due_basis": "against_copy_bl",
+        },
+        headers=hdr_fm,
+    ).json()["payment_request"]
+    tenant = pr["tenant_id"]
+
+    # 2. Upload clean documents -> evaluate -> BLOCKED (OBL-AMT unknown payment history)
+    ctx = make_fixtures._fix_versions(make_fixtures.clean_case())
+    files = [("files", (f"{k}.pdf", render_pdf(k, ctx[k], ctx), "application/pdf")) for k in ("po", "invoice", "packing_list", "bill_of_lading", "payment_instruction")]
+    up = client.post(f"/api/payment-requests/{pr['id']}/documents", files=files, headers=hdr_fm)
+    assert up.status_code == 200, up.text
+    run_id = up.json()["run"]["run_id"]
+    assert up.json()["v2_readiness_status"] == "NOT_ASSESSED"
+
+    ev1 = client.post(f"/api/runs/{run_id}/evaluate", json={}, headers=hdr_fm)
+    assert ev1.status_code == 200, ev1.text
+    assert client.get(f"/api/runs/{run_id}/ledger", headers=hdr_fm).json()["readiness"] == "BLOCKED"
+    snap1 = store.load(run_id, tenant)["context_hash"]
+
+    # 3. ERP imports CONFIRMED_NONE payment history -> ledger immediately flags payment_history_changed
+    now = datetime.now(timezone.utc).isoformat()
+    store.save_payment_history(
+        tenant, "SUP-VN-ANPHU", "INV-APG-2611", "USD", "CONFIRMED_NONE", [],
+        source="erp_ap_ledger_export", confirmed_by="controller@harbourline.hk", confirmed_at=now,
+    )
+    ledger_stale = client.get(f"/api/runs/{run_id}/ledger", headers=hdr_fm).json()
+    assert "payment_history_changed" in ledger_stale["stale"]
+    assert ledger_stale["approval"]["can_approve"] is False
+
+    # 4. Re-evaluate refreshes canonical PR snapshot, rotates context_hash, and S4 Policy Gate returns READY
+    ev2 = client.post(f"/api/runs/{run_id}/evaluate", json={}, headers=hdr_fm)
+    assert ev2.status_code == 200, ev2.text
+    snap2 = store.load(run_id, tenant)["context_hash"]
+    assert snap2 != snap1
+    ledger_ready = client.get(f"/api/runs/{run_id}/ledger", headers=hdr_fm).json()
+    assert ledger_ready["stale"] == []
+    assert ledger_ready["readiness"] == "READY"
+
+    # 5. Mid-review history mutation AFTER READY -> approval MUST fail closed with 409 stale_context
+    store.save_payment_history(
+        tenant, "SUP-VN-ANPHU", "INV-APG-2611", "USD", "RECORDED",
+        [{
+            "entry_id": "PAY-MID-1",
+            "supplier_id": "SUP-VN-ANPHU",
+            "invoice_ref": "INV-APG-2611",
+            "amount": "5000.00",
+            "currency": "USD",
+            "source": "erp_ap_ledger_export",
+            "confirmed_by": "controller@harbourline.hk",
+            "confirmed_at": now,
+        }],
+        source="erp_ap_ledger_export", confirmed_by="controller@harbourline.hk", confirmed_at=now,
+    )
+    bad_approve = client.post(
+        f"/api/runs/{run_id}/review",
+        json={"action": "approve", "reviewer": "fm.e2e"},
+        headers=hdr_fm,
+    )
+    assert bad_approve.status_code == 409
+    assert bad_approve.json()["code"] == "stale_context"
+    assert "payment_history_changed" in bad_approve.json()["detail"]
+    assert store.load(run_id, tenant)["status"] != "approved"
+
+    # 6. Restore CONFIRMED_NONE, re-evaluate -> READY -> approve succeeds cleanly
+    store.save_payment_history(
+        tenant, "SUP-VN-ANPHU", "INV-APG-2611", "USD", "CONFIRMED_NONE", [],
+        source="erp_ap_ledger_export", confirmed_by="controller@harbourline.hk", confirmed_at=now,
+    )
+    ev3 = client.post(f"/api/runs/{run_id}/evaluate", json={}, headers=hdr_fm)
+    assert ev3.status_code == 200, ev3.text
+    ok_approve = client.post(
+        f"/api/runs/{run_id}/review",
+        json={"action": "approve", "reviewer": "fm.e2e"},
+        headers=hdr_fm,
+    )
+    assert ok_approve.status_code == 200, ok_approve.text
+    assert store.load(run_id, tenant)["status"] == "approved"

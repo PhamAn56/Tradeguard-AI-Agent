@@ -76,9 +76,7 @@ def _v2_approval_blocker(state: dict) -> tuple[str, str] | None:
     if not isinstance(sc, dict):
         return ("not_assessed: missing trusted _server_context for V2 Payment Request", "not_assessed")
     if sc.get("stale") is True:
-        # payment_history_changed is measured against the hash frozen on the PR record at creation; the approval
-        # path re-runs S4 on the live history (reverify), so it is settled there. Every other reason still stops.
-        reasons = [r for r in (sc.get("stale_reasons") or ["context_changed"]) if r != "payment_history_changed"]
+        reasons = list(sc.get("stale_reasons") or ["context_changed"])
         if reasons:
             return (f"stale_context: trusted context changed ({', '.join(reasons)}); re-verify before approval",
                     "stale_context")
