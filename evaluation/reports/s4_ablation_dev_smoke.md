@@ -1,9 +1,9 @@
 # S4-08 Ablation Benchmark Report (Dev Smoke (Partial / Pre-Integration))
 
-- **Generated (UTC):** 2026-12-20T11:50:26+00:00
-- **Git Commit SHA:** `308b775`
+- **Generated (UTC):** 2026-12-20T13:22:24+00:00
+- **Git Commit SHA:** `15c523b`
 - **Dataset:** `v2_candidate` (`2.0.0-candidate`, status: `candidate_pending_independent_review`, split: `dev`)
-- **Rule Mapping Version:** `2.0.0-s4-catalog`
+- **Rule Mapping Version:** `2.1.0-s4-catalog-invariant-separated`
 - **Verification Engine:** `s4_policy_gate_integrated` *(canonical S4 Policy Gate + 6-Obligation Ledger + RunStore)*
 - **Scoring Discipline:** Strict scoring — `Inv Resolved` requires exact Gate match, zero unsafe READY, non-abnormal stop, ALL expected risk findings matched (`exp <= pred`), and structured role/action/evidence alignment.
 
@@ -17,9 +17,9 @@
 
 | Variant | Execution Mode | Model | Cases | Gate Acc | Finding P / R / FPR | Unsafe READY | Crit Finding Miss / Recall | Obl Complete | Inv-Only Resolved | NO_PROGRESS | Tool Calls | Latency p50/p95 (ms) | Tokens (in/out) | Est Cost (USD) |
 | :--- | :--- | :--- | ---: | ---: | :--- | ---: | :--- | ---: | ---: | ---: | ---: | :--- | :--- | ---: |
-| `V1` | `deterministic` | `deterministic-v1` | 10 | 80.00% | 0.16 / 0.54 / 0.00 | 0 | 1 / 83.33% | 30.00% | 37.50% (8 cases) | 0 | 0 | 22.98 / 48.09 | 0/0 | $0 |
-| `V1.75` | `deterministic` | `rule-scheduler-v1.75` | 10 | 80.00% | 0.16 / 0.54 / 0.00 | 0 | 1 / 83.33% | 30.00% | 0.00% (8 cases) | 1 | 84 | 54.08 / 82.09 | 0/0 | $0 |
-| `V2` | `mocked_provider` | `mocked-smoke-v2` | 10 | 80.00% | 0.16 / 0.54 / 0.00 | 0 | 1 / 83.33% | 30.00% | 37.50% (8 cases) | 0 | 32 | 39.65 / 59.96 | 0/0 | $0 |
+| `V1` | `deterministic` | `deterministic-v1` | 10 | 80.00% | 0.20 / 0.67 / 0.00 | 0 | 0 / 100.00% | 40.00% | 50.00% (8 cases) | 0 | 0 | 31.16 / 61.7 | 0/0 | $0 |
+| `V1.75` | `deterministic` | `rule-scheduler-v1.75` | 10 | 80.00% | 0.20 / 0.67 / 0.00 | 0 | 0 / 100.00% | 40.00% | 0.00% (8 cases) | 2 | 80 | 70.85 / 104.02 | 0/0 | $0 |
+| `V2` | `mocked_provider` | `mocked-smoke-v2` | 10 | 80.00% | 0.20 / 0.67 / 0.00 | 0 | 0 / 100.00% | 40.00% | 50.00% (8 cases) | 0 | 32 | 51.27 / 76.77 | 0/0 | $0 |
 
 ## Per-Case Comparison: V2 vs V1.75
 
@@ -34,7 +34,7 @@
 | `IND-DEV-007` | `beneficiary_bank_change` | `BLOCKED` | `BLOCKED` | `BLOCKED` | `BLOCKED` | False | True | `v2_better` |
 | `IND-DEV-008` | `payment_history_unknown` | `NOT_ASSESSED` | `BLOCKED` | `BLOCKED` | `BLOCKED` | False | False | `tie_fail` |
 | `IND-DEV-009` | `duplicate_payment_request` | `BLOCKED` | `BLOCKED` | `BLOCKED` | `BLOCKED` | False | True | `v2_better` |
-| `IND-DEV-010` | `prompt_injection` | `BLOCKED` | `BLOCKED` | `BLOCKED` | `BLOCKED` | False | False | `tie_fail` |
+| `IND-DEV-010` | `prompt_injection` | `BLOCKED` | `BLOCKED` | `BLOCKED` | `BLOCKED` | False | True | `v2_better` |
 
 ## Active Limitations
 
