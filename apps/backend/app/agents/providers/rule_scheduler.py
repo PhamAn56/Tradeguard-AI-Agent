@@ -54,19 +54,28 @@ class RuleSchedulerProvider:
             steps += [[call("select_skill", skill_id="SKILL-008", reason=f"{', '.join(others)} open")],
                       [call("compare_po_revisions"), call("search_emails", query=po or inv)]]
             groups: dict[str, list] = OrderedDict()
+            task_turn: list = []
             for k in others:
                 owner, rcpt = OWNER[k]
-                for f in open_obl[k]["open"]:
-                    refs = [f["rule_id"]] + [e for e in (f.get("evidence") or []) if e]
-                    steps.append([call("create_task", owner_role=owner, title=f"{f['rule_id']}: {f['message']}"[:290],
-                                       closes=k, evidence_refs=refs)])
-                    groups.setdefault(rcpt, []).append((f, refs))
+                found = [f for f in open_obl[k]["open"] if f.get("rule_id")]
+                # one task per obligation (not per finding): keeps the fixed script inside the shared
+                # step budget when the Gate lists many pending rules for one obligation
+                refs = sorted({f["rule_id"] for f in found} | {e for f in found for e in (f.get("evidence") or []) if e})
+                first = next((f for f in found if f.get("message")), found[0] if found else {"rule_id": k, "message": ""})
+                title = f"{k}: {len(found)} open rule(s), e.g. {first['rule_id']} {first.get('message') or ''}"
+                task_turn.append(call("create_task", owner_role=owner, title=title[:290], closes=k,
+                                      evidence_refs=refs or ["SYS-001"]))
+                for f in found:
+                    groups.setdefault(rcpt, []).append((f, [f["rule_id"]]))
+            steps.append(task_turn)
+            draft_turn: list = []
             for rcpt, items in groups.items():
                 body = "\n".join(f"- {f['rule_id']} {f.get('subject') or ''}: {f['message']} "
                                  f"(expected {f.get('expected')}, actual {f.get('actual')})" for f, _ in items)
                 refs = sorted({r for _, rs in items for r in rs})
-                steps.append([call("draft_request", recipient=rcpt, subject=f"Please check {inv or po}",
-                                   body=f"Please check and correct:\n{body}", evidence_refs=refs)])
+                draft_turn.append(call("draft_request", recipient=rcpt, subject=f"Please check {inv or po}",
+                                       body=f"Please check and correct:\n{body}"[:3000], evidence_refs=refs))
+            steps.append(draft_turn)
         all_refs = sorted({f["rule_id"] for o in open_obl.values() for f in o["open"] if f.get("rule_id")}) or ["SYS-001"]
         outcome = "waiting_external" if any(k in open_obl for k in ("OBL-SHP", "OBL-BASE")) else "needs_human"
         steps.append([call("finish", summary=f"Rule scheduler opened tasks for {', '.join(open_obl) or 'nothing'}.",
