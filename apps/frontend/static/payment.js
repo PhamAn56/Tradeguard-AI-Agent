@@ -43,11 +43,13 @@ window.renderPayment = async function (root, id) {
   try {
     const d = await request(base+"/ledger");
     const a = d.approval, agent=d.agent;
+    const confirmedFacts = Array.isArray(d.confirmed_facts) ? d.confirmed_facts : [];
     page.innerHTML=`<a href="#/run/${encodeURIComponent(id)}">Chứng từ và phê duyệt →</a>
       <h1>Kiểm tra thanh toán</h1>
       <article><div class="pay-grid"><div>Kết quả kiểm tra<h2>${esc(d.readiness)}</h2></div>
       <div>Phê duyệt<h2>${esc(d.status)}</h2></div>
-      <div>Phiên bản<h2>${esc(d.snapshot.slice(0,12))}</h2></div></div>
+      <div>Phiên bản<h2>${esc(d.snapshot.slice(0,12))}</h2></div>
+      ${d.verification_snapshot_id ? `<div>Snapshot xác minh<h2 title="${esc(String(d.verification_snapshot_id))}">${esc(String(d.verification_snapshot_id).slice(0,19))}</h2></div>` : ""}</div>
       ${esc(d.stale.join(", "))} ${esc(a.block_detail)}
       <p>${button("Kiểm tra lại · V2","v2")} ${button("Kiểm tra · V1.75","v1_75")}</p></article>
       <details><summary>Bổ sung chứng từ và kiểm tra lại</summary>
@@ -64,6 +66,8 @@ window.renderPayment = async function (root, id) {
       <article><h2>Xử lý ngoại lệ</h2>
       ${d.can_confirm || d.can_waive ? '<label>Lý do<input id="pay-reason"></label><label>Tham chiếu bằng chứng<input id="pay-ref"></label>' : "Chỉ người có quyền mới được xác nhận hoặc cấp miễn trừ."}
       ${d.facts.map((f,i)=>`<p>${esc(f.field)} · ${esc(f.value)} · ${esc(f.source_ref)} ${d.can_confirm ? button("Xác nhận","fact-"+i) : ""}</p>`).join("")}
+      ${confirmedFacts.length ? `<h3>Dữ liệu đã xác nhận (${confirmedFacts.length})</h3>
+        <ul class="confirmed-facts">${confirmedFacts.map(cf=>`<li><b>${esc(cf.field)}</b>${cf.subject ? ` (${esc(cf.subject)})` : ""}: ${esc(cf.proposed_value ?? cf.value ?? "")} · ${esc(cf.source_ref || "")}${cf.confirmed_by ? ` · ${esc(cf.confirmed_by)}${cf.confirmed_role ? ` (${esc(cf.confirmed_role)})` : ""}` : ""}</li>`).join("")}</ul>` : ""}
       ${d.can_waive ? a.waivable_findings.map((k,i)=>button("Cấp miễn trừ "+k,"grant-"+i)).join("") : ""}
       ${d.waivers.map((w,i)=>d.can_waive ? button("Thu hồi "+w.finding_key,"revoke-"+i) : esc(w.finding_key)).join("")}</article>`;
     page.onclick=async event=>{

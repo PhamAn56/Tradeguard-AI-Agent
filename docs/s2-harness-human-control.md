@@ -13,13 +13,13 @@ Scope S2 quản lý ba khối chính:
 3. Giao diện **Review UI V2 (TradeGuard AI)** (`apps/frontend/static/`): nâng cấp trực tiếp HTML/CSS/JS thuần chạy qua FastAPI (không thêm bước build Node), gắn thương hiệu và logo `logo.png`, tách riêng ba trạng thái Readiness, Thực thi và Phê duyệt, hỗ trợ xem dạng Lưới thư mục / Danh sách, màn hình chi tiết Split View (Tab 1 và Tab 2), song ngữ VI/EN (mặc định `vi`) và hai chế độ Sáng/Tối (`light`/`dark`, tự nhận `prefers-color-scheme`).
 4. Đóng gói **Docker & PostgreSQL 16** (`infrastructure/docker/Dockerfile`, `infrastructure/docker/docker-compose.yml`, `.env.example`): chạy trọn bộ ứng dụng FastAPI kèm cơ sở dữ liệu PostgreSQL 16 qua một lệnh `docker compose`, có bài kiểm thử cấu hình `tests/unit/test_docker_config.py`.
 
-### Điểm ghép với các scope khác
+### Điểm ghép với các scope khác (sau PR #12, #13, #14)
 
-| Scope | Phụ trách | Điểm ghép với S2 | Quy ước tích hợp |
-| :--- | :--- | :--- | :--- |
-| S1 | An | `apps/backend/app/repositories/store.py`, `apps/backend/app/schemas/transaction.py` | S2 không đổi schema hoặc chữ ký hàm V1. Năm bảng mới (`harness_audit`, `approval_steps`, `trusted_confirmations`, `review_feedback`, `waivers`) tạo bằng `CREATE TABLE IF NOT EXISTS` với placeholder `?` (tự dịch sang `%s` trên PostgreSQL) và luôn kiểm tra `tenant_id` qua `store.load(run_id, tenant_id)`. |
-| S3 | Thành | `apps/backend/app/harness/dispatch.py`, `apps/backend/app/harness/orchestrator.py` | **Chưa nối:** S3 thay `_dispatcher` trong `agents/runtime/service.py` bằng `harnessed_dispatch(harness, session, TOOLS, allowlist, ws, budget, skill_ids)`. S3 Agent Runtime và Tool Registry cắm công cụ vào `AgentHarness.execute_tool()` bằng `ToolSpec(name, action_category, side_effect, fn, timeout_sec)`. Mọi dữ liệu lấy từ `app/memory/` phải gắn nhãn `source_type="experience_memory"` để Harness cô lập prompt injection và chặn dùng thay bằng chứng giao dịch. |
-| S4-01..06 | Hợp | `apps/backend/app/harness/protocols.py`, `apps/backend/app/services/review.py::approval_gate` | Khi S4 merge, `approval_gate()` đọc Gate S4 (thay `compute_readiness_status` + `_v2_approval_blocker`) và `waivable_rule_ids` lấy từ `WAIVABLE_RULES`. S4 Policy Gate chỉ cần cài đặt Protocol `VerificationRunner` trả về `VerificationResult(readiness, decision, findings, engine_used, complete)` rồi truyền vào `AgentHarness`. Mặc định S2 dùng `V1VerificationAdapter` bọc V1 engines chạy không cần LLM. |
+| Scope | Phụ trách | Trạng thái | Điểm ghép với S2 | Quy ước tích hợp đã chạy |
+| :--- | :--- | :--- | :--- | :--- |
+| S1 | An | **ĐÃ TÍCH HỢP** (PR #13, #14) | `apps/backend/app/repositories/store.py`, `apps/backend/app/domain/confirmed_facts.py`, `apps/backend/app/services/payment_request.py` | S2 giữ nguyên chữ ký V1 và bổ sung các bảng (`harness_audit`, `approval_steps`, `trusted_confirmations`, `review_feedback`, `waivers`, `waiver_revocations`) kèm kiểm tra `tenant_id`. `PaymentRequestService.refresh_snapshot()` đã nối vào upload/evaluate và `confirm_proposal()` lưu `HumanConfirmedFact`. |
+| S3 | Thành | **ĐÃ TÍCH HỢP** (PR #12, #13) | `apps/backend/app/harness/dispatch.py`, `apps/backend/app/agents/runtime/service.py` | Vòng runtime S3 gọi `harnessed_dispatch(...)` qua `AgentHarness.execute_tool()`, tuân thủ active-skill dispatch (`select_skill`), allowlist công cụ và ngân sách chung trong `configs/harness.json`. Dữ liệu từ `app/memory/` gắn `source_type="experience_memory"` để cô lập prompt injection. |
+| S4-01..06 | Hợp | **ĐÃ TÍCH HỢP** (PR #13, #14) | `apps/backend/app/policies/evaluate.py`, `apps/backend/app/services/review.py::approval_gate` | `approval_gate()` và `reverify()` chạy trực tiếp S4 Policy Gate (`evaluate_run`, `regate`, 6 nghĩa vụ trên Ledger). `waivable_rule_ids` khớp catalog S4 và `record_gate_result` lưu lý do `waivers_rejected`. `V1VerificationAdapter` vẫn giữ cho đường V1 baseline. |
 
 S2 không chạm vào `app/documents/`, `app/domain/`, `app/engines/`, `app/policies/`, `app/agents/{orchestrator,tools,runtime,providers,prompts}/`, `app/skills/`, `app/memory/`, `.github/workflows/` và `datasets/evaluation/v1/`.
 
@@ -30,7 +30,7 @@ S2 không chạm vào `app/documents/`, `app/domain/`, `app/engines/`, `app/poli
 - **Re-verify lúc approve:** run gắn Payment Request được tính lại hash master/policy/history/documents; lệch → 409 `stale_context`.
 - **Concurrent approval:** bước duyệt trùng snapshot → 409 `concurrent_approval`.
 - **Harness trên dispatch thật:** `app/harness/dispatch.py` (xem bảng điểm ghép S3). `budget.py` giữ `ExecutionBudget` (tool call/lặp/chi phí) và `BudgetCounter` (lượt model/token/thời gian) — cùng đọc `configs/harness.json` (`Limits.from_config`), một trong hai chạm trần đều dừng bất thường.
-- Giới hạn còn lại: đường legacy demo (không header role) vẫn duyệt được run **V1** theo baseline cũ; chưa test PostgreSQL thật cho `waivers`/race; Gate S4 chưa merge nên mọi PR V2 hiện luôn `NOT_ASSESSED` (fail-closed, đúng ý đồ).
+- Giới hạn còn lại: đường legacy demo (không header role) chỉ áp dụng cho run **V1** theo baseline cũ; test PostgreSQL thật chạy qua CI khi có `TG_PG_URL`; S1/S3/S4 đã tích hợp xong trên `main` (`f9c7797`).
 
 ## 2. Kiến trúc và danh mục module
 
@@ -123,8 +123,11 @@ Toàn bộ API V1 giữ nguyên đường dẫn và hành vi; `/api/transactions
 | Method & Endpoint | Chức năng | Quyền truy cập |
 | :--- | :--- | :--- |
 | `GET /api/config/ui` | Trả `auth_mode`, danh sách vai trò demo kèm hạn mức và ngưỡng duyệt 2 cấp cho topbar UI. Không bao giờ trả token hoặc secret. | Công khai trên UI |
+| `GET /api/runs/{run_id}/ledger` | Trả projection V2 gồm 6 nghĩa vụ (`obligations`), kết quả từng rule, `readiness`, `complete`, `verification_snapshot_id`, `confirmed_facts`, `waivers`, trạng thái phê duyệt, stale, `stop_reason` và trace skill/tool. | Theo `tenant_id` (yêu cầu token ở `strict`) |
 | `GET /api/runs/{run_id}/harness` | Trả thống kê ngân sách Harness, số lần bị chặn/cảnh báo guardrail và danh sách `harness_audit` đã redact theo `tenant_id`. | Theo `tenant_id` (yêu cầu token ở `strict`) |
-| `POST /api/runs/{run_id}/confirm-trusted-data` | Xác nhận thay đổi dữ liệu tin cậy nhà cung cấp kèm `reason` và `evidence`; lưu vào `trusted_confirmations` và ghi `harness_audit`. | Chỉ `role=controller` (`agent`, `ap`, `finance_manager`, `cfo` bị `403`) |
+| `POST /api/runs/{run_id}/waivers` | Cấp miễn trừ (waiver) gắn `context_hash` cho rule được phép trong allowlist và chạy lại S4 `regate`. | Chỉ `role=controller` (`can_waive`) |
+| `POST /api/runs/{run_id}/waivers/{seq}/revoke` | Thu hồi waiver đang mở, lưu lịch sử `waiver_revocations`, vô hiệu bước duyệt cũ và chạy lại S4. | Chỉ `role=controller` (`can_waive`) |
+| `POST /api/runs/{run_id}/confirm-trusted-data` | Xác nhận dữ liệu tin cậy nhà cung cấp hoặc đề xuất `HumanConfirmedFact` kèm `reason` và `evidence`; làm mới snapshot (`refresh_snapshot`), vô hiệu bước duyệt/waiver cũ và chạy lại S4 Policy Gate. | Chỉ `role=controller` (`agent`, `ap`, `finance_manager`, `cfo` bị `403`) |
 | `POST /api/runs/{run_id}/feedback` | Ghi nhận phản hồi (`true_positive`, `false_positive`, `layout_correction`) gắn `run_id`, `finding_id`, `context_hash` vào `review_feedback`. | Bốn vai trò human (`agent` bị `403`) |
 
 Các header hỗ trợ trên API: `X-Tenant-Id`, `X-Principal-Type` (`human` hoặc `agent`), `X-Role` (`ap`, `finance_manager`, `cfo`, `controller`), `X-Auth-Token` hoặc `Authorization: Bearer <token>`.
@@ -199,26 +202,26 @@ Các tồn đọng đã biết trên máy phát triển hiện tại (đã ghi n
 - Hai test PostgreSQL trong `tests/smoke/test_postgres.py` bị skip do chưa truyền `TG_TEST_POSTGRES_URL` (chưa bật container Postgres cục bộ).
 - Một test trình duyệt V1 trong `tests/smoke/test_safety.py` (`test_ui_does_not_execute_injected_markup`) bị skip do môi trường Python chưa cài gói `playwright`.
 
-Các hạng mục cần làm tiếp ở giai đoạn tích hợp và trước khi chạy pilot với doanh nghiệp:
+Các hạng mục cần làm tiếp trước khi chạy pilot với doanh nghiệp (ngoài phần tích hợp S1–S4 đã hoàn tất trên `main` `f9c7797`):
 
-1. Tích hợp thực tế S3 Agent Runtime vào `AgentHarness.execute_tool()` và thay `V1VerificationAdapter` bằng S4 Policy Gate qua Protocol `VerificationRunner`.
+1. Cấp `ANTHROPIC_API_KEY` để chạy đánh giá LLM live và khóa bộ holdout `datasets/evaluation/v2_candidate/` sau khi người rà soát độc lập duyệt.
 2. Bật `TG_AUTH_MODE=strict` trong môi trường triển khai và nâng cấp cơ chế xác thực sang đăng nhập tài khoản doanh nghiệp (JWT/SSO/IdP) thay cho bảng token tĩnh trong biến môi trường.
-3. Chạy lại `tests/smoke/test_postgres.py` trên PostgreSQL thật trong CI và cài `tesseract` + `playwright` trên runner để phủ đủ các bài kiểm tra V1 đang bị skip/fail do môi trường.
+3. Chạy đủ `tests/smoke/test_postgres.py` và `tests/unit/test_snapshot_lifecycle.py` với PostgreSQL thật (`TG_PG_URL`) trên CI, đồng thời cài `tesseract` + `playwright` trên runner để chạy đủ các test phụ thuộc môi trường.
 4. Bổ sung mã hóa cấp cột cho dữ liệu nhạy cảm lưu tại DB khi chuyển sang hạ tầng pilot.
+
 ## Hành trình Payment Request V2
 
 Mở `#/payment` để tạo yêu cầu và tải bộ PDF. Upload đầu tiên giữ `NOT_ASSESSED` cho đến khi
-người dùng bấm kiểm tra. `POST /api/runs/{run_id}/evaluate` chạy S4 trước khi điều tra. Agent
+người dùng bấm kiểm tra. `POST /api/runs/{run_id}/evaluate` làm mới snapshot (`refresh_snapshot`) và chạy S4 trước khi điều tra. Agent
 không được gọi endpoint này. Khi bổ sung chứng từ trên giao diện, tải lại bộ đầy đủ cho cùng
 Payment Request. Giao diện gọi evaluate V1.75 cho run trả về. Người dùng có thể chọn V2 sau đó.
 
-`GET /api/runs/{run_id}/ledger` cung cấp sáu nghĩa vụ, kết quả rule, tham chiếu chứng từ, snapshot,
-trạng thái review, trace và lý do dừng. Khi kết quả live thay đổi, kiểm tra lại trước khi duyệt.
+`GET /api/runs/{run_id}/ledger` cung cấp sáu nghĩa vụ, kết quả rule, tham chiếu chứng từ, `verification_snapshot_id`, `confirmed_facts`,
+trạng thái review, trace và lý do dừng. Khi kết quả live thay đổi, hệ thống trả `409 stale_context` và yêu cầu kiểm tra lại trước khi duyệt.
 Liên kết chứng từ mở trang review hiện có. Chỉ người có quyền phê duyệt mới được ghi quyết định.
 
 Controller cung cấp lý do và tham chiếu khi cấp miễn trừ. Thu hồi qua
 `POST /api/runs/{run_id}/waivers/{seq}/revoke` với `reviewer` và `reason` trên hồ sơ đang mở.
 Server ghi lịch sử thu hồi, vô hiệu bước duyệt cũ và chấm lại. Với V2, endpoint
-`confirm-trusted-data` nhận `fact_id`, `key` do ledger cấp, `reviewer` và `reason`.
-Chứng cứ xác nhận chỉ có hiệu lực trong phiên bản hồ sơ này. S4 vẫn đối chiếu chứng từ gốc.
-Thay đổi dữ liệu tài chính cần chứng từ sửa hoặc hợp đồng dữ liệu được S1 hỗ trợ.
+`confirm-trusted-data` nhận `fact_id`, `key` do ledger cấp, `reviewer` và `reason`, lưu `HumanConfirmedFact` ở lớp `human_confirmed_supporting`, làm mới snapshot và chạy lại S4.
+Chứng cứ xác nhận chỉ có hiệu lực trong phiên bản hồ sơ này và không thay đổi dữ liệu PO gốc (`RULE-008` vẫn giữ fail-closed cho tới khi S4 chốt chính sách).

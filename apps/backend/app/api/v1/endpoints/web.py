@@ -913,6 +913,7 @@ def create_app(
     def ledger_view(st, principal):
         pg = stored_gate(st) or {}
         agent = st.get("agent_v2") or {}
+        payload = st.get("payload") or {}
         stale = _live_stale_reasons(st, st["tenant_id"])
         obligations = {}
         for oid in OBLIGATIONS:
@@ -929,15 +930,40 @@ def create_app(
         human = principal.principal_type == "human" and approval["can_review"]
         if stale:
             approval["can_approve"] = False
+        confirmed_facts: list[dict[str, Any]] = []
+        raw_proposals = st.get("confirmed_proposals")
+        if isinstance(raw_proposals, list) and raw_proposals:
+            for item in raw_proposals:
+                if not isinstance(item, dict):
+                    continue
+                cf = item.get("confirmed_fact")
+                if isinstance(cf, dict):
+                    confirmed_facts.append(dict(cf))
+                elif isinstance(item.get("fact"), dict):
+                    confirmed_facts.append(dict(item["fact"]))
+                else:
+                    confirmed_facts.append(dict(item))
+        else:
+            raw_supporting = st.get("_confirmed_supporting_facts") or payload.get("_confirmed_supporting_facts")
+            if isinstance(raw_supporting, list):
+                confirmed_facts = [dict(item) for item in raw_supporting if isinstance(item, dict)]
+        verification_snapshot_id = (
+            (st.get("_server_context") or {}).get("verification_snapshot_id")
+            or (payload.get("_server_context") or {}).get("verification_snapshot_id")
+            or st.get("verification_snapshot_id")
+            or None
+        )
         return redact_obj(dict(run_id=st["run_id"], snapshot=st["context_hash"],
-            payment_request_id=(st["payload"].get("_payment_request") or {}).get("id"),
-            missing_documents=[k for k in DOC_KEYS if not st["payload"].get(k)],
+            verification_snapshot_id=verification_snapshot_id,
+            payment_request_id=(payload.get("_payment_request") or {}).get("id"),
+            missing_documents=[k for k in DOC_KEYS if not payload.get(k)],
             can_waive=bool(human and role and role.can_waive),
             can_confirm=bool(human and role and role.can_confirm_trusted_data),
             ledger_snapshot=pg.get("ledger_context_hash"), readiness=readiness_of(st).status,
             complete=pg.get("complete", False), obligations=obligations, stale=stale,
             stop_reason=pg.get("stop_reason"), status=st["status"], approval=approval,
             facts=[{**f, "key": proposal_key(st, f)} for f in agent.get("facts", [])],
+            confirmed_facts=confirmed_facts,
             agent={k: agent.get(k) for k in ("actual_variant","provider_mode","stop_reason","trace","tasks","skills","budget")},
             waivers=list(active_waivers(store, st, a_policy).values())))
 

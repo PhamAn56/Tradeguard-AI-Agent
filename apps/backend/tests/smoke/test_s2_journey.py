@@ -37,3 +37,56 @@ def test_proposal_snapshot(client):
     assert res.status_code == 200, res.text
     assert res.json()["snapshot"] != st["context_hash"] and res.json()["readiness"] == "NEEDS_REVIEW"
     assert client.post(url, headers=_hdr("controller"), json=body).status_code == 400
+
+
+def test_ledger_syncs_confirmed_facts_and_verification_snapshot_id(client):
+    """After confirming a proposal, GET /ledger exposes redacted confirmed_facts and updated verification_snapshot_id."""
+    rid, tenant = _v2_run(client, _incoterms_differ)
+    store = client.app.state.store
+    path = "/api/runs/" + rid
+
+    before_ledger = client.get(path + "/ledger", headers=_hdr("controller")).json()
+    assert before_ledger["confirmed_facts"] == []
+    before_vsnap = before_ledger["verification_snapshot_id"]
+    assert before_vsnap and isinstance(before_vsnap, str)
+
+    st = store.load(rid, tenant)
+    st["payload"]["_emails"] = [{"email_id": "77", "subject": "Incoterms CIF", "body": "Confirmed CIF incoterms"}]
+    st["agent_v2"]["facts"] = [{
+        "fact_id": "F1",
+        "field": "incoterms",
+        "value": "CIF",
+        "previous_value": "FOB acct 0071001234567",
+        "source_ref": "email:77",
+    }]
+    store.save(st)
+
+    fact = client.get(path + "/ledger", headers=_hdr("controller")).json()["facts"][0]
+    confirm_res = client.post(
+        path + "/confirm-trusted-data",
+        headers=_hdr("controller"),
+        json={"reviewer": "ctl", "reason": "reviewed source", "key": fact["key"], "fact_id": "F1"},
+    )
+    assert confirm_res.status_code == 200, confirm_res.text
+    confirm_body = confirm_res.json()
+
+    after_ledger = client.get(path + "/ledger", headers=_hdr("controller")).json()
+    st_after = store.load(rid, tenant)
+    expected_vsnap = (st_after["payload"].get("_server_context") or {}).get("verification_snapshot_id")
+
+    assert confirm_body["verification_snapshot_id"] == expected_vsnap
+    assert confirm_body["confirmed_facts"] == after_ledger["confirmed_facts"]
+    assert after_ledger["facts"] == []
+    assert after_ledger["verification_snapshot_id"] == expected_vsnap
+    assert after_ledger["verification_snapshot_id"] != before_vsnap
+    assert len(after_ledger["confirmed_facts"]) == 1
+    cf = after_ledger["confirmed_facts"][0]
+    assert cf["fact_id"] == "F1"
+    assert cf["field"] == "incoterms"
+    assert cf["proposed_value"] == "CIF"
+    assert cf["source_ref"] == "email:77"
+    assert cf["confirmed_by"] == "ctl"
+    assert cf["confirmed_role"] == "controller"
+    assert "0071001234567" not in str(after_ledger["confirmed_facts"])
+    assert "****4567" in str(cf.get("previous_value") or "")
+

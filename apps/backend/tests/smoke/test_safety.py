@@ -125,10 +125,20 @@ def test_ui_does_not_execute_injected_markup(tmp_path):
             dialogs = []
             page.on("dialog", lambda d: (dialogs.append(d.message), d.dismiss()))
             page.goto(f"http://127.0.0.1:{port}/")
-            page.wait_for_selector("table.tx")
-            page.click("text=TX-XSS-UI")
+            # UI V2 opens Dashboard in grid mode (.tx-folder) by default; list mode renders table.tx
+            page.wait_for_selector(".tx-folder, table.tx tbody tr")
+            assert page.evaluate("window.__pwned") is None
+            assert page.query_selector("img[src='x']") is None
+            list_toggle = page.locator(".view-switch-btn[data-view='list']")
+            assert list_toggle.count() > 0
+            list_toggle.first.click()
+            page.wait_for_selector("table.tx tbody tr")
+            assert page.evaluate("window.__pwned") is None
+            assert page.query_selector("img[src='x']") is None
+            page.locator(".tx-folder, table.tx tbody tr").filter(has_text="TX-XSS-UI").first.click()
             page.wait_for_selector("#viewer .paper")
             tabs = page.locator(".doc-tabs button")
+            assert tabs.count() > 0
             for i in range(tabs.count()):
                 tabs.nth(i).click()
                 assert page.evaluate("window.__pwned") is None

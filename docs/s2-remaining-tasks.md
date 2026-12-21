@@ -1,74 +1,36 @@
-# S2 — cập nhật sau bàn giao ngày 20/12/2026
+# S2: trạng thái hoàn thiện sau PR #13, PR #14 và nhánh `fix/s2-post-pr14-sync`
 
-Trạng thái sau commit 474b2a1 được cập nhật trong [hướng dẫn S2](s2-harness-human-control.md).
-Các mục bên dưới là bản bàn giao ban đầu để đối chiếu.
+Cập nhật: 2026-12-21. Baseline trên `main`: `f9c7797` (đã gộp S3 PR #12, S2 PR #13 `addbf5c`, S1+S2+S4 PR #14 `f9c7797`). Chi tiết thiết kế và API xem tại [hướng dẫn S2](s2-harness-human-control.md), kết quả smoke xem tại [s2-smoke.md](s2-smoke.md).
 
-- Đã có giao diện `#/payment`, API ledger, kiểm quyền evaluate, kiểm tra lại khi upload bản sửa trên UI,
-  thu hồi waiver và giao dịch review. S4 lưu thêm kết quả từng rule và lý do từ chối waiver.
-- Harness ghi từng lần retry vào ngân sách phiên. Provider hiện chỉ báo số token, chưa có giá USD thực.
-- Xác nhận làm đổi snapshot, lưu chứng cứ và chạy lại S4. S1 cần quy định cách sử dụng từng loại
-  fact đã xác nhận trong TransactionContext. Hiện xác nhận không thay số liệu chứng từ.
-- Chờ S1 xử lý hash history lưu trên Payment Request. Khi duyệt S2 so snapshot ledger đã xem với
-  snapshot vừa chấm trên history live và yêu cầu evaluate lại nếu khác.
-- Cần kiểm tra riêng với LLM live khi được cấp quyền. Xem [kết quả smoke](s2-smoke.md).
+## Đã đóng (không còn việc code mở ở S2)
 
-## Bản bàn giao gốc
+### Đã gộp ở PR #13 (`addbf5c`, nhánh `feature/s2-harness-human-control`)
+- **H-01**: `harness/dispatch.py::harnessed_dispatch` đã nối vào đường dispatch thật của S3 (cùng PR #12).
+- **H-02 / INT-03**: hợp nhất giới hạn ngân sách từ một nguồn `configs/harness.json`; Harness ghi từng lần retry vào ngân sách phiên (provider hiện báo số token, chưa gắn đơn giá USD thực).
+- **H-03**: `submit_review` chạy `reverify()` trên dữ liệu live và ghi trạng thái qua `RunStore.set_status(..., expected_context_hash=...)` (CAS) trong `review_transaction()`.
+- **H-04**: kiểm `rule_waivable()` theo allowlist Rule ID canonical, gắn waiver với `policy_gate.ledger_context_hash`, thêm bảng `waiver_revocations`, endpoint `POST /api/runs/{run_id}/waivers/{seq}/revoke` và trả `waivers_rejected` từ S4.
+- **INT-02**: giữ `NOT_ASSESSED` sau upload đầu tiên tới khi gọi `POST /api/runs/{run_id}/evaluate` (chặn `agent` principal), bổ sung `GET /api/runs/{run_id}/ledger` trả đủ 6 nghĩa vụ từ `state["policy_gate"]`.
+- **H-06 / INT-08**: giao diện `#/payment` (UI V2 tĩnh) hỗ trợ tạo PR, upload, evaluate, bảng 6 nghĩa vụ, bằng chứng, trace skill/tool, confirm fact, waiver, thu hồi waiver và phê duyệt.
+- **H-07**: mở toàn bộ các test S4-09 từng bị skip và bổ sung test PostgreSQL `test_concurrent_approval_and_status_cas_on_postgres`.
+- **H-08 / INT-14**: cấu hình Docker Compose (FastAPI + PostgreSQL 16 + Tesseract) kèm kiểm thử cấu hình `tests/unit/test_docker_config.py`.
 
-Nhánh: `feature/s2-harness-human-control` (trên `main @ 3d43aed`). Phạm vi: CHỈ S2 (Hiệp).
-Đọc trước: `AGENTS.md`, `docs/s2-harness-human-control.md`, `docs/architecture/module-ownership.md`.
-Chạy test: `cd apps/backend && ../../.venv/Scripts/python.exe -m pytest -q` (baseline: 1124 pass, 8 skip môi trường).
-Quy tắc: không xóa/skip test để CI xanh; không nới allowlist waiver; READY ≠ approved; LLM không bao giờ ra READY.
+### Đã gộp ở PR #14 (`f9c7797`, tích hợp S1 + S2 + S4)
+- **Snapshot lifecycle (`S1-03`, `INT-01`, `INT-05`, `D-02`)**: nối `PaymentRequestService.refresh_snapshot()` vào `POST /api/payment-requests/{pr_id}/documents` và `POST /api/runs/{run_id}/evaluate`.
+- **Xóa 3 bypass `payment_history_changed`**: gỡ toàn bộ 3 đoạn tạm bỏ qua `payment_history_changed` trong `app/services/review.py` và `app/api/v1/endpoints/web.py`; lịch sử thanh toán thay đổi sau `/evaluate` bị chặn với `409 stale_context`.
+- **H-05 (`HumanConfirmedFact`)**: `app/services/s2_actions.py::confirm_proposal()` kiểm tra và lưu `HumanConfirmedFact` (`fact_layer="human_confirmed_supporting"`), gọi `refresh_snapshot()`, thu hồi waiver/bước duyệt cũ và chạy lại S4 Policy Gate; không sửa dữ liệu PO gốc.
+- **PG advisory lock & concurrency**: bổ sung PostgreSQL per-invoice advisory lock và test đồng thời 2 kết nối cho race lịch sử thanh toán, PR cạnh tranh và sửa đổi chứng từ.
+- **Safety suite S4-09**: `tests/smoke/test_safety_suite_s4_09.py` đạt **25/25 PASS, 0 skipped**.
 
-## Đã xong (commit này)
-- **H-03** `submit_review` approve: kiểm verdict đã lưu → `reverify()` chạy lại S4 trên dữ liệu live (chỉ chặt hơn,
-  không ghi state) → kiểm lại; ghi status qua `_commit_status` = `RunStore.set_status(..., expected_context_hash=)` (CAS).
-- **H-04** `rule_waivable()` so allowlist theo Rule ID canonical; `waiver_snapshot()` = `policy_gate.ledger_context_hash`
-  cho V2; `grant_waiver` xong thì `reverify(persist=True)` → S4 `regate`.
-- **H-07** 4 test S4-09 hết skip + test Case 1 READY, waiver hết hạn/sai snapshot, race check-to-write,
-  `test_postgres.py::test_concurrent_approval_and_status_cas_on_postgres` (chỉ CI chạy, cần `TG_PG_URL`).
-- **H-01** đã đóng bởi PR #12 (`harness/dispatch.py::harnessed_dispatch`).
+### Đã hoàn thiện trên nhánh `fix/s2-post-pr14-sync`
+- **Selector UI V2 trong `test_safety.py`**: cập nhật `test_ui_does_not_execute_injected_markup` khớp với DOM của Review UI V2 (`dashboard.js`).
+- **Đồng bộ `ledger_view` và `payment.js`**: `GET /api/runs/{run_id}/ledger` trả thêm `confirmed_facts` và `verification_snapshot_id`, đồng thời hiển thị đồng bộ trên màn hình `#/payment` (`apps/frontend/static/payment.js`, kiểm chứng trong `tests/smoke/test_s2_journey.py`).
+- **Đồng bộ tài liệu**: cập nhật `docs/s2-remaining-tasks.md`, `docs/s2-harness-human-control.md` và `docs/PROJECT_HANDOVER_STATUS.md`.
 
-## Chưa làm — theo thứ tự hạn
+## Hạng mục còn lại (ngoài code)
 
-### 1. INT-02 (hạn 21/12) — public API → S4 → readiness
-- Chốt semantics `POST /api/payment-requests/{pr_id}/documents`: hoặc gọi `policies.evaluate.evaluate_run` ngay
-  sau upload, hoặc giữ `NOT_ASSESSED` tới `/evaluate`. Hiện: giữ NOT_ASSESSED, `/evaluate` mới verify.
-  Ghi quyết định vào `docs/s2-harness-human-control.md`.
-- `GET /api/runs/{run_id}` (hoặc mới `GET .../ledger`): trả projection đủ 6 OBL (status, applicability, rule_results,
-  subject, evidence refs, expected/actual, severity), readiness, complete, snapshot id, stop_reason tách riêng,
-  approval status + stale. Nguồn: `state["policy_gate"]` (`policies/readiness.py::record_gate_result`). Không để UI
-  tự dựng obligations từ findings V1.
-- `POST /api/runs/{run_id}/evaluate` hiện **không kiểm quyền** principal (chỉ `principal_dep`) — chặn agent principal.
-- AC: test route thật Case 1 → READY; thiếu chứng từ / critical → không READY.
+Các đầu việc code thuộc Scope S2 đã đóng. Phần còn lại là các điều kiện vận hành, chính sách và kiểm định ngoài code:
 
-### 2. H-02 / INT-03 (hạn 22/12, cùng Thành) — một budget canonical
-- `harness/budget.py` có `ExecutionBudget`/CircuitBreaker (harness session) và `Limits`/`BudgetCounter` (loop S3,
-  `agents/runtime/service.py`). Chọn một bên làm nguồn, bên kia thành adapter; một ledger cost/step cho một
-  execution, retry không đếm hai lần, không bypass.
-- Rà/viết test: unauthorized tool, cross-tenant args, retry trong budget, no-progress, timeout, token/elapsed,
-  denied có audit, live/mock parity (xem `tests/unit/test_agent_v2_integration.py`).
-
-### 3. H-04 phần còn lại + H-05 (hạn 23/12)
-- **Thu hồi waiver**: store chưa có cột `revoked_at`/`revoked_by`. Thêm migration cộng thêm (không phá),
-  endpoint `POST /api/runs/{run_id}/waivers/{seq}/revoke` (human, role `can_waive`, lý do), `active_waivers` bỏ waiver
-  đã thu hồi, rồi `reverify(persist=True)`. Test: thu hồi → hết READY, approve 409.
-- `record_gate_result` (S4, Hợp) không lưu `waivers_rejected` — nhờ Hợp thêm để `grant_waiver` trả lý do bị từ chối.
-- **H-05** `/confirm-trusted-data`: xác nhận gắn fact ID, source, role, validity, snapshot → tạo snapshot/run mới
-  (context builder của An đọc trusted confirmations) → vô hiệu verdict/approval cũ → `evaluate_run` → trả ledger mới.
-  Client không được tự khai trusted. Không tự ghi master.
-
-### 4. H-06 / INT-08 (hạn 24/12) — UI V2
-- Giữ UI tĩnh `apps/frontend/static/` (`api.js`, `detail.js`). Thêm: tạo PR, upload, evaluate, bảng 6 OBL,
-  evidence, actual variant + trace skill/tool, confirm fact, waiver (+ thu hồi), re-evaluate, approve.
-- Mọi trạng thái lấy từ server; UI không tự tính READY; READY khác approval status. Case 1–4 đi hết từ giao diện.
-
-### 5. H-08 / INT-14 (hạn 26/12) — Docker
-- `docker compose -f infrastructure/docker/docker-compose.yml up --build`: PG + Tesseract, chạy no-key và live
-  (nếu được cấp key). 3 lượt sạch Case 1–4, lưu smoke report (health, UI, latency, cost). Không commit secret.
-
-## Cần báo người khác
-- **An**: hash snapshot trên bản ghi PR (`pr.history_hash`…) tạo lúc create và không bao giờ làm mới → history ERP
-  nhập sau khi tạo PR khiến run bị `payment_history_changed` mãi mãi. S2 tạm bỏ đúng lý do này ở
-  `services/review.py::_v2_approval_blocker` và route review (`web.py`) vì approve đã chạy lại S4 trên history live.
-  Sửa gốc: làm mới snapshot PR khi upload/evaluate. Khi sửa xong thì gỡ hai chỗ bỏ qua đó.
-- **S2-06**: chưa rà test trace/masking/injection hiện có có đủ AC không.
+1. **Khóa bộ holdout độc lập (`blocked_by_independent_review`, S4-07)**: `datasets/evaluation/v2_candidate/` (20 hồ sơ ứng viên) chờ người rà soát độc lập xác nhận và khóa trước khi chấm điểm chính thức.
+2. **Thông tin xác thực LLM live (`blocked_by_credentials`, S1-07 / S4-08)**: môi trường hiện chưa cấp `ANTHROPIC_API_KEY`; khi có key sẽ chạy các lệnh đánh giá live trong `evaluation/reports/live_evaluation_readiness.md` và kiểm tra trực tiếp luồng live trên Docker.
+3. **Quyết định chính sách `RULE-008` (`blocked_by_policy_review`, S4 / Hợp)**: hiện giữ fail-closed khi `HumanConfirmedFact` xác nhận `unit_price`/`qty` mà chưa có PO sửa đổi được duyệt.
+4. **Chuẩn bị pilot doanh nghiệp**: bật `TG_AUTH_MODE=strict`, tích hợp xác thực doanh nghiệp (JWT/SSO/IdP), chạy đủ suite PostgreSQL với `TG_PG_URL` trong CI và bổ sung mã hóa cấp cột cho dữ liệu nhạy cảm.
