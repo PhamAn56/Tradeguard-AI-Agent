@@ -460,6 +460,7 @@ def create_app(
             s["approval_status"] = av["approval_status"]
             s["snapshot_changed"] = av["snapshot_changed"]
             s["requires_two_level"] = av["requires_two_level"]
+            s["is_v2"] = bool(is_v2_run(st))
             out.append(s)
         return redact_obj(sorted(out, key=lambda r: r["created_at"], reverse=True))
 
@@ -953,6 +954,32 @@ def create_app(
             or st.get("verification_snapshot_id")
             or None
         )
+        provider_mode = agent.get("provider_mode")
+        actual_variant = agent.get("actual_variant")
+        requested_variant = agent.get("requested_variant")
+        template_fallback_tasks = agent.get("template_fallback_tasks")
+        fallback_used = bool(
+            provider_mode in ("deterministic_fallback", "injected")
+            or actual_variant == "v1_75_rule_scheduler"
+            or (requested_variant == "v2" and actual_variant and actual_variant != "v2")
+            or (isinstance(template_fallback_tasks, list) and len(template_fallback_tasks) > 0)
+        )
+        agent_view = {
+            k: agent.get(k)
+            for k in (
+                "actual_variant",
+                "requested_variant",
+                "provider_mode",
+                "stop_reason",
+                "note",
+                "trace",
+                "tasks",
+                "template_fallback_tasks",
+                "skills",
+                "budget",
+            )
+        }
+        agent_view["fallback_used"] = fallback_used
         return redact_obj(dict(run_id=st["run_id"], snapshot=st["context_hash"],
             verification_snapshot_id=verification_snapshot_id,
             payment_request_id=(payload.get("_payment_request") or {}).get("id"),
@@ -964,7 +991,7 @@ def create_app(
             stop_reason=pg.get("stop_reason"), status=st["status"], approval=approval,
             facts=[{**f, "key": proposal_key(st, f)} for f in agent.get("facts", [])],
             confirmed_facts=confirmed_facts,
-            agent={k: agent.get(k) for k in ("actual_variant","provider_mode","stop_reason","trace","tasks","skills","budget")},
+            agent=agent_view,
             waivers=list(active_waivers(store, st, a_policy).values())))
 
     @app.get("/api/runs/{run_id}/ledger")

@@ -7,6 +7,9 @@ def test_ledger_and_revoke(client):
     assert client.post(path+"/evaluate", headers=_hdr("controller", "agent"), json={}).status_code == 403
     view = client.get(path+"/ledger").json()
     assert len(view["obligations"]) == 6 and view["obligations"]["OBL-COM"]["rule_results"]
+    assert isinstance(view["agent"]["fallback_used"], bool)
+    for k in ("actual_variant", "requested_variant", "provider_mode", "stop_reason", "tasks", "template_fallback_tasks"):
+        assert k in view["agent"]
     body = {"reviewer":"ctl", "reason":"document revised"}
     res = client.post(path+"/waivers", headers=_hdr("controller"),
                       json={**body, "finding_key":"DOC-011|", "evidence_ref":"email:77"})
