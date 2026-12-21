@@ -155,22 +155,22 @@ def test_v2_run_without_gate_result_is_never_passed(env):
 # ------------------------------------------------------------- Case 4 and resume (INT-07)
 def test_case4_missing_bill_of_lading_goes_to_the_forwarder(env):
     st = run(env, "case1_clean", lambda p: p.pop("bill_of_lading"))
-    assert open_obligations(st) == ["OBL-BASE"]
+    assert open_obligations(st) == ["OBL-SHP"]  # SHP-010 / RULE-018 belongs to OBL-SHP in the catalog (S4-A)
 
     def model(system, messages, tools):
         names = [b["name"] for m in messages if m["role"] == "assistant" for b in m["content"] if b.get("type") == "tool_use"]
         if "select_skill" not in names:
-            return ModelTurn(tool_calls=[call("select_skill", skill_id="SKILL-008", reason="OBL-BASE open")])
+            return ModelTurn(tool_calls=[call("select_skill", skill_id="SKILL-008", reason="OBL-SHP open")])
         if "read_ledger" not in names:
             return ModelTurn(tool_calls=[call("read_ledger")])
         ids = [b["id"] for m in messages if m["role"] == "assistant" for b in m["content"]
                if b.get("type") == "tool_use" and b["name"] == "read_ledger"]
         ledger = next(json.loads(b["content"]) for m in messages if m["role"] == "user" and isinstance(m["content"], list)
                       for b in m["content"] if b.get("tool_use_id") == ids[0])
-        rule = ledger["obligations"]["OBL-BASE"]["open"][0]["rule_id"]
+        rule = ledger["obligations"]["OBL-SHP"]["open"][0]["rule_id"]
         if "create_task" not in names:
             return ModelTurn(tool_calls=[
-                call("create_task", owner_role="forwarder", closes="OBL-BASE", title="Send the bill of lading",
+                call("create_task", owner_role="forwarder", closes="OBL-SHP", title="Send the bill of lading",
                      evidence_refs=[rule]),
                 call("draft_request", recipient="forwarder", subject="B/L missing",
                      body="Please send the bill of lading for this shipment.", evidence_refs=[rule])])
