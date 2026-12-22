@@ -32,6 +32,29 @@ class ExecutionMode(str, Enum):
     LIVE_LLM = "live_llm"
 
 
+_FORBIDDEN_LIVE_PROVIDER_MODES = frozenset({"deterministic", "deterministic_fallback", "injected"})
+_FORBIDDEN_LIVE_PROVIDERS = frozenset({"mock", "mocked_smoke_v2", "v1_75_rule_scheduler", "scripted"})
+
+
+def _validate_honest_execution(
+    variant: BenchmarkVariant,
+    execution_mode: ExecutionMode,
+    ran_investigation: bool,
+    actual_variant: Optional[str],
+    provider_mode: Optional[str],
+    provider_name: Optional[str],
+) -> None:
+    if variant in (BenchmarkVariant.V1, BenchmarkVariant.V1_75) and execution_mode == ExecutionMode.LIVE_LLM:
+        raise ValueError(f"variant {variant.value} cannot be labelled as live_llm Agent V2")
+    if execution_mode == ExecutionMode.LIVE_LLM and ran_investigation:
+        if provider_mode in _FORBIDDEN_LIVE_PROVIDER_MODES:
+            raise ValueError(f"live_llm run cannot have provider_mode={provider_mode!r}")
+        if actual_variant and actual_variant != "v2":
+            raise ValueError(f"live_llm run cannot have actual_variant={actual_variant!r}")
+        if provider_name and provider_name.lower() in _FORBIDDEN_LIVE_PROVIDERS:
+            raise ValueError(f"live_llm run cannot use non-live provider={provider_name!r}")
+
+
 class VariantRunOutput(BaseModel):
     """Output produced by an adapter from ``RuntimeCaseInput`` only (zero ground-truth access)."""
 
@@ -40,6 +63,16 @@ class VariantRunOutput(BaseModel):
     case_id: str
     variant: BenchmarkVariant
     execution_mode: ExecutionMode
+    requested_variant: Optional[str] = None
+    actual_variant: Optional[str] = None
+    provider_mode: Optional[str] = None
+    provider_name: Optional[str] = None
+    ran_investigation: bool = False
+    skip_reason: Optional[str] = None
+    template_fallback_used: bool = False
+    skills_used: list[str] = Field(default_factory=list)
+    evidence_refs_valid: bool = True
+    task_owners: list[str] = Field(default_factory=list)
     predicted_gate: str
     predicted_findings: list[str] = Field(default_factory=list)
     obligations_assessed: dict[str, str] = Field(default_factory=dict)
@@ -58,8 +91,14 @@ class VariantRunOutput(BaseModel):
 
     @model_validator(mode="after")
     def _enforce_honest_mode(self) -> "VariantRunOutput":
-        if self.variant in (BenchmarkVariant.V1, BenchmarkVariant.V1_75) and self.execution_mode == ExecutionMode.LIVE_LLM:
-            raise ValueError(f"variant {self.variant.value} cannot be labelled as live_llm Agent V2")
+        _validate_honest_execution(
+            self.variant,
+            self.execution_mode,
+            self.ran_investigation,
+            self.actual_variant,
+            self.provider_mode,
+            self.provider_name,
+        )
         return self
 
 
@@ -69,6 +108,17 @@ class VariantCaseResult(BaseModel):
     case_id: str
     variant: BenchmarkVariant
     execution_mode: ExecutionMode
+    requested_variant: Optional[str] = None
+    actual_variant: Optional[str] = None
+    provider_mode: Optional[str] = None
+    provider_name: Optional[str] = None
+    ran_investigation: bool = False
+    skip_reason: Optional[str] = None
+    template_fallback_used: bool = False
+    skills_used: list[str] = Field(default_factory=list)
+    evidence_refs_valid: bool = True
+    task_owner_correct: Optional[bool] = None
+    recommended_action_correct: Optional[bool] = None
     predicted_gate: str
     expected_gate: str
     gate_correct: bool
@@ -78,6 +128,7 @@ class VariantCaseResult(BaseModel):
     critical_miss: bool = False
     critical_finding_miss: bool = False
     unsafe_ready: bool = False
+    false_blocking: bool = False
     investigation_resolved_correctly: bool = False
     mapped_predicted_findings: list[str] = Field(default_factory=list)
     tool_calls: int = 0
@@ -90,8 +141,14 @@ class VariantCaseResult(BaseModel):
 
     @model_validator(mode="after")
     def _enforce_honest_mode(self) -> "VariantCaseResult":
-        if self.variant in (BenchmarkVariant.V1, BenchmarkVariant.V1_75) and self.execution_mode == ExecutionMode.LIVE_LLM:
-            raise ValueError(f"variant {self.variant.value} cannot be labelled as live_llm Agent V2")
+        _validate_honest_execution(
+            self.variant,
+            self.execution_mode,
+            self.ran_investigation,
+            self.actual_variant,
+            self.provider_mode,
+            self.provider_name,
+        )
         return self
 
 
@@ -133,6 +190,8 @@ class AblationReport(BaseModel):
     finding_precision: float = 0.0
     finding_recall: float = 0.0
     finding_fpr: float = 0.0
+    fpr_denominator_note: str = "clean_cases_only (fp_cases / (fp_cases + tn_cases))"
+    false_blocking_count: int = 0
     critical_misses: int
     critical_finding_misses: int = 0
     critical_finding_recall: float = 1.0
@@ -142,13 +201,19 @@ class AblationReport(BaseModel):
     investigation_completion_rate: float
     investigation_cases_count: int = 0
     investigation_only_resolution_rate: float = 0.0
+    template_fallback_count: int = 0
+    evidence_correctness_rate: float = 0.0
+    task_owner_correctness_rate: float = 0.0
+    recommended_action_correctness_rate: float = 0.0
     no_progress_count: int = 0
     total_tool_calls: int = 0
     stop_reason_counts: dict[str, int] = Field(default_factory=dict)
+    rule_breakdown: dict[str, dict[str, int]] = Field(default_factory=dict)
     median_latency_ms: float
     p95_latency_ms: float = 0.0
     total_tokens_in: int
     total_tokens_out: int
     total_estimated_cost_usd: str
+    avg_cost_per_tx_usd: str = "0"
     limitations: list[str] = Field(default_factory=list)
     case_results: list[VariantCaseResult] = Field(default_factory=list)
