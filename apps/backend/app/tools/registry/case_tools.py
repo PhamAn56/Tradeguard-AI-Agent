@@ -111,7 +111,8 @@ class CaseWorkspace:
 
 
 def build_workspace(state: dict, store: Any = None, master_dir: Path = MASTER_DIR,
-                    email_dir: Path = EMAIL_DIR, extra_emails: list[dict] | None = None) -> CaseWorkspace:
+                    email_dir: Path = EMAIL_DIR, extra_emails: list[dict] | None = None,
+                    memory_enabled: bool = True) -> CaseWorkspace:
     tenant = state.get("tenant_id")
     master: dict = {}
     p = Path(master_dir) / f"{tenant}.json"
@@ -133,7 +134,7 @@ def build_workspace(state: dict, store: Any = None, master_dir: Path = MASTER_DI
         except Exception:  # noqa: BLE001
             register = {}
     memory: dict = {"l1": [], "l2": []}
-    if store is not None and tenant:
+    if memory_enabled and store is not None and tenant:
         try:
             from app.memory.experience import recall_for_state
             memory = recall_for_state(store, state)
