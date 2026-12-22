@@ -57,6 +57,7 @@ _SKIP_TEXT_REDACT_KEYS = frozenset(
         "sha256",
         "file_sha256",
         "run_id",
+        "mem_id",
         "session_id",
         "transaction_id",
         "tenant_id",

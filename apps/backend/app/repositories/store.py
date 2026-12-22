@@ -121,6 +121,14 @@ CREATE TABLE IF NOT EXISTS review_feedback (
     created_at TEXT NOT NULL,
     PRIMARY KEY (run_id, seq)
 );
+CREATE TABLE IF NOT EXISTS experience_memory (
+    mem_id TEXT PRIMARY KEY,
+    tenant_id TEXT NOT NULL,
+    supplier_id TEXT NOT NULL,
+    status TEXT NOT NULL,
+    body TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS waiver_revocations (
     run_id TEXT NOT NULL, seq INTEGER NOT NULL, revoked_at TEXT NOT NULL,
     revoked_by TEXT NOT NULL, reason TEXT NOT NULL, PRIMARY KEY(run_id, seq)

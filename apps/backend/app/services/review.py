@@ -25,6 +25,7 @@ from typing import Any, NoReturn, Optional
 
 from app.core.auth import Principal
 from app.core.config import ApprovalPolicyConfig, load_approval_policy
+from app.memory.experience import MemoryRefused, remember_from_feedback
 from app.policies.readiness import effective_decision_status, is_v2_run, readiness_of, stored_gate  # noqa: F401 (re-exported: BUG-07 guard)
 from app.repositories.store import RunStore
 
@@ -972,6 +973,24 @@ def confirm_trusted_data(
     return rec
 
 
+def _remember_feedback(store: RunStore, state: dict, rec: dict[str, Any], lesson: Optional[str]) -> dict[str, Any]:
+    """REL-H2: turn a recorded feedback into an L1 lesson when its provenance is complete.
+
+    Best effort: the feedback record stands either way, and the caller is told why nothing was remembered."""
+    rule_id = rec["finding_id"].split("|", 1)[0]
+    if not lesson:
+        return {"saved": False, "reason": "a note is required to remember a lesson"}
+    if rule_id not in {f.get("rule_id") for f in (state.get("decision") or {}).get("findings") or []}:
+        return {"saved": False, "reason": "finding_id is not a finding of this run"}
+    try:
+        mem = remember_from_feedback(store, tenant_id=state["tenant_id"], run_id=rec["run_id"],
+                                     feedback_seq=rec["seq"], lesson=lesson, actor_id=rec["actor_id"],
+                                     role=rec["role"], rule_id=rule_id)
+    except MemoryRefused as exc:
+        return {"saved": False, "reason": str(exc)}
+    return {"saved": True, "mem_id": mem["mem_id"]}
+
+
 def submit_feedback(
     store: RunStore,
     run_id: str,
@@ -1057,6 +1076,7 @@ def submit_feedback(
         note=clean_note,
         reviewer=display_reviewer,
     )
+    rec["memory"] = _remember_feedback(store, state, rec, clean_note)
     _audit(
         store,
         run_id,
@@ -1065,7 +1085,8 @@ def submit_feedback(
         event_type="submit_feedback",
         allowed=True,
         reason_code="feedback_recorded",
-        detail={"finding_id": clean_finding, "verdict": clean_verdict, "context_hash": current_hash},
+        detail={"finding_id": clean_finding, "verdict": clean_verdict, "context_hash": current_hash,
+                "mem_id": rec["memory"].get("mem_id")},
     )
     return rec
 
