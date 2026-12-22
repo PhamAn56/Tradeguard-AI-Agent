@@ -953,7 +953,10 @@ def run_variant_benchmark(
 
     n = len(results) or 1
     inv_only = [r for r in results if r.expected_gate != "READY"]
-    inv_only_rate = round(sum(1 for r in inv_only if r.investigation_resolved_correctly) / len(inv_only), 4) if inv_only else 0.0
+    inv_attempted = [r for r in inv_only if r.ran_investigation]
+    inv_resolved_count = sum(1 for r in inv_only if r.investigation_resolved_correctly)
+    tmpl_fb_count = sum(1 for r in results if r.template_fallback_used)
+    inv_only_rate = round(inv_resolved_count / len(inv_only), 4) if inv_only else 0.0
     ev_rate = round(sum(1 for r in inv_only if r.evidence_refs_valid and not r.template_fallback_used) / len(inv_only), 4) if inv_only else 0.0
     owner_rate = round(sum(1 for r in inv_only if r.task_owner_correct is True) / len(inv_only), 4) if inv_only else 0.0
     action_rate = round(sum(1 for r in inv_only if r.recommended_action_correct is True) / len(inv_only), 4) if inv_only else 0.0
@@ -988,9 +991,14 @@ def run_variant_benchmark(
         unsafe_ready_count=sum(1 for r in results if r.unsafe_ready),
         obligation_completeness_rate=round(sum(1 for r in results if r.obligations_complete) / n, 4),
         investigation_completion_rate=round(sum(1 for r in results if r.investigation_resolved_correctly) / n, 4),
+        all_cases=len(results),
         investigation_cases_count=len(inv_only),
+        investigation_required_cases=len(inv_only),
+        investigation_attempted_cases=len(inv_attempted),
+        resolved_investigation_cases=inv_resolved_count,
         investigation_only_resolution_rate=inv_only_rate,
-        template_fallback_count=sum(1 for r in results if r.template_fallback_used),
+        template_fallback_count=tmpl_fb_count,
+        template_fallback_cases=tmpl_fb_count,
         evidence_correctness_rate=ev_rate,
         task_owner_correctness_rate=owner_rate,
         recommended_action_correctness_rate=action_rate,
