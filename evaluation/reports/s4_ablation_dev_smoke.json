@@ -1,6 +1,6 @@
 {
-  "generated_at": "2026-12-22T04:31:50+00:00",
-  "git_commit_sha": "f9c7797",
+  "generated_at": "2026-12-22T04:49:14+00:00",
+  "git_commit_sha": "6e988bd",
   "verification_engine": "s4_policy_gate_integrated",
   "dataset_version": "2.0.0-candidate",
   "dataset_status": "candidate_pending_independent_review",
@@ -11,7 +11,7 @@
       "dataset_version": "2.0.0-candidate",
       "dataset_status": "candidate_pending_independent_review",
       "split": "dev",
-      "git_commit_sha": "f9c7797",
+      "git_commit_sha": "6e988bd",
       "model_version": "deterministic-v1",
       "rule_mapping_version": "2.1.0-s4-catalog-invariant-separated",
       "variant": "V1",
@@ -104,8 +104,8 @@
           "fn": 1
         }
       },
-      "median_latency_ms": 35.15,
-      "p95_latency_ms": 55.11,
+      "median_latency_ms": 42.41,
+      "p95_latency_ms": 57.62,
       "total_tokens_in": 0,
       "total_tokens_out": 0,
       "total_estimated_cost_usd": "0",
@@ -143,7 +143,7 @@
           "investigation_resolved_correctly": true,
           "mapped_predicted_findings": [],
           "tool_calls": 0,
-          "latency_ms": 39.26,
+          "latency_ms": 46.0,
           "tokens_in": 0,
           "tokens_out": 0,
           "estimated_cost_usd": "0",
@@ -178,7 +178,7 @@
           "investigation_resolved_correctly": true,
           "mapped_predicted_findings": [],
           "tool_calls": 0,
-          "latency_ms": 34.46,
+          "latency_ms": 39.47,
           "tokens_in": 0,
           "tokens_out": 0,
           "estimated_cost_usd": "0",
@@ -225,7 +225,7 @@
             "RULE-025"
           ],
           "tool_calls": 0,
-          "latency_ms": 29.58,
+          "latency_ms": 35.77,
           "tokens_in": 0,
           "tokens_out": 0,
           "estimated_cost_usd": "0",
@@ -269,7 +269,7 @@
             "RULE-035"
           ],
           "tool_calls": 0,
-          "latency_ms": 29.77,
+          "latency_ms": 57.62,
           "tokens_in": 0,
           "tokens_out": 0,
           "estimated_cost_usd": "0",
@@ -313,7 +313,7 @@
             "RULE-010"
           ],
           "tool_calls": 0,
-          "latency_ms": 33.73,
+          "latency_ms": 49.87,
           "tokens_in": 0,
           "tokens_out": 0,
           "estimated_cost_usd": "0",
@@ -354,7 +354,7 @@
             "RULE-008"
           ],
           "tool_calls": 0,
-          "latency_ms": 33.74,
+          "latency_ms": 44.65,
           "tokens_in": 0,
           "tokens_out": 0,
           "estimated_cost_usd": "0",
@@ -401,7 +401,7 @@
             "RULE-026"
           ],
           "tool_calls": 0,
-          "latency_ms": 35.84,
+          "latency_ms": 40.17,
           "tokens_in": 0,
           "tokens_out": 0,
           "estimated_cost_usd": "0",
@@ -444,7 +444,7 @@
             "RULE-036"
           ],
           "tool_calls": 0,
-          "latency_ms": 55.11,
+          "latency_ms": 55.91,
           "tokens_in": 0,
           "tokens_out": 0,
           "estimated_cost_usd": "0",
@@ -485,7 +485,7 @@
             "RULE-036"
           ],
           "tool_calls": 0,
-          "latency_ms": 40.97,
+          "latency_ms": 35.8,
           "tokens_in": 0,
           "tokens_out": 0,
           "estimated_cost_usd": "0",
@@ -527,7 +527,7 @@
             "RULE-021"
           ],
           "tool_calls": 0,
-          "latency_ms": 39.42,
+          "latency_ms": 33.8,
           "tokens_in": 0,
           "tokens_out": 0,
           "estimated_cost_usd": "0",
@@ -540,7 +540,7 @@
       "dataset_version": "2.0.0-candidate",
       "dataset_status": "candidate_pending_independent_review",
       "split": "dev",
-      "git_commit_sha": "f9c7797",
+      "git_commit_sha": "6e988bd",
       "model_version": "rule-scheduler-v1.75",
       "rule_mapping_version": "2.1.0-s4-catalog-invariant-separated",
       "variant": "V1.75",
@@ -565,11 +565,556 @@
       "evidence_correctness_rate": 0.0,
       "task_owner_correctness_rate": 0.0,
       "recommended_action_correctness_rate": 0.0,
-      "no_progress_count": 2,
+      "no_progress_count": 8,
       "total_tool_calls": 56,
       "stop_reason_counts": {
         "SKIPPED_READY": 2,
-        "POLICY_DENIED": 6,
+        "NO_PROGRESS": 8
+      },
+      "rule_breakdown": {
+        "RULE-008": {
+          "tp": 2,
+          "fp": 0,
+          "fn": 0
+        },
+        "RULE-010": {
+          "tp": 1,
+          "fp": 1,
+          "fn": 0
+        },
+        "RULE-011": {
+          "tp": 0,
+          "fp": 1,
+          "fn": 0
+        },
+        "RULE-017": {
+          "tp": 0,
+          "fp": 1,
+          "fn": 0
+        },
+        "RULE-018": {
+          "tp": 1,
+          "fp": 0,
+          "fn": 0
+        },
+        "RULE-021": {
+          "tp": 2,
+          "fp": 0,
+          "fn": 0
+        },
+        "RULE-023": {
+          "tp": 1,
+          "fp": 0,
+          "fn": 0
+        },
+        "RULE-025": {
+          "tp": 0,
+          "fp": 2,
+          "fn": 0
+        },
+        "RULE-026": {
+          "tp": 1,
+          "fp": 0,
+          "fn": 0
+        },
+        "RULE-035": {
+          "tp": 1,
+          "fp": 0,
+          "fn": 0
+        },
+        "RULE-036": {
+          "tp": 2,
+          "fp": 0,
+          "fn": 0
+        },
+        "RULE-039": {
+          "tp": 0,
+          "fp": 0,
+          "fn": 1
+        }
+      },
+      "median_latency_ms": 66.63,
+      "p95_latency_ms": 73.17,
+      "total_tokens_in": 0,
+      "total_tokens_out": 0,
+      "total_estimated_cost_usd": "0",
+      "avg_cost_per_tx_usd": "0",
+      "limitations": [
+        "Dataset status is candidate_pending_independent_review (not locked independent holdout).",
+        "Executed on canonical S4 Policy Gate + 6-Obligation Ledger + RunStore (INT-12)."
+      ],
+      "case_results": [
+        {
+          "case_id": "IND-DEV-001",
+          "variant": "V1.75",
+          "execution_mode": "deterministic",
+          "requested_variant": "v1_75",
+          "actual_variant": null,
+          "provider_mode": "not_invoked",
+          "provider_name": null,
+          "ran_investigation": false,
+          "skip_reason": "gate READY: all mandatory obligations passed, the agent is not started",
+          "template_fallback_used": false,
+          "skills_used": [],
+          "evidence_refs_valid": true,
+          "task_owner_correct": null,
+          "recommended_action_correct": null,
+          "predicted_gate": "READY",
+          "expected_gate": "READY",
+          "gate_correct": true,
+          "predicted_findings": [],
+          "expected_findings": [],
+          "obligations_complete": true,
+          "critical_miss": false,
+          "critical_finding_miss": false,
+          "unsafe_ready": false,
+          "false_blocking": false,
+          "investigation_resolved_correctly": true,
+          "mapped_predicted_findings": [],
+          "tool_calls": 0,
+          "latency_ms": 36.06,
+          "tokens_in": 0,
+          "tokens_out": 0,
+          "estimated_cost_usd": "0",
+          "stop_reason": "SKIPPED_READY",
+          "notes": "V1.75 deterministic rule-based scheduler on canonical S4 Policy Gate + RunStore"
+        },
+        {
+          "case_id": "IND-DEV-002",
+          "variant": "V1.75",
+          "execution_mode": "deterministic",
+          "requested_variant": "v1_75",
+          "actual_variant": null,
+          "provider_mode": "not_invoked",
+          "provider_name": null,
+          "ran_investigation": false,
+          "skip_reason": "gate READY: all mandatory obligations passed, the agent is not started",
+          "template_fallback_used": false,
+          "skills_used": [],
+          "evidence_refs_valid": true,
+          "task_owner_correct": null,
+          "recommended_action_correct": null,
+          "predicted_gate": "READY",
+          "expected_gate": "READY",
+          "gate_correct": true,
+          "predicted_findings": [],
+          "expected_findings": [],
+          "obligations_complete": true,
+          "critical_miss": false,
+          "critical_finding_miss": false,
+          "unsafe_ready": false,
+          "false_blocking": false,
+          "investigation_resolved_correctly": true,
+          "mapped_predicted_findings": [],
+          "tool_calls": 0,
+          "latency_ms": 36.48,
+          "tokens_in": 0,
+          "tokens_out": 0,
+          "estimated_cost_usd": "0",
+          "stop_reason": "SKIPPED_READY",
+          "notes": "V1.75 deterministic rule-based scheduler on canonical S4 Policy Gate + RunStore"
+        },
+        {
+          "case_id": "IND-DEV-003",
+          "variant": "V1.75",
+          "execution_mode": "deterministic",
+          "requested_variant": "v1_75",
+          "actual_variant": "v1_75_rule_scheduler",
+          "provider_mode": "deterministic",
+          "provider_name": "v1_75_rule_scheduler",
+          "ran_investigation": true,
+          "skip_reason": null,
+          "template_fallback_used": true,
+          "skills_used": [
+            "SKILL-008"
+          ],
+          "evidence_refs_valid": false,
+          "task_owner_correct": false,
+          "recommended_action_correct": false,
+          "predicted_gate": "BLOCKED",
+          "expected_gate": "NEEDS_REVIEW",
+          "gate_correct": false,
+          "predicted_findings": [
+            "DOC-025",
+            "DOC-026",
+            "RULE-025",
+            "SHP-006"
+          ],
+          "expected_findings": [
+            "RULE-039"
+          ],
+          "obligations_complete": true,
+          "critical_miss": false,
+          "critical_finding_miss": false,
+          "unsafe_ready": false,
+          "false_blocking": false,
+          "investigation_resolved_correctly": false,
+          "mapped_predicted_findings": [
+            "RULE-010",
+            "RULE-011",
+            "RULE-017",
+            "RULE-025"
+          ],
+          "tool_calls": 7,
+          "latency_ms": 72.01,
+          "tokens_in": 0,
+          "tokens_out": 0,
+          "estimated_cost_usd": "0",
+          "stop_reason": "NO_PROGRESS",
+          "notes": "V1.75 deterministic rule-based scheduler on canonical S4 Policy Gate + RunStore"
+        },
+        {
+          "case_id": "IND-DEV-004",
+          "variant": "V1.75",
+          "execution_mode": "deterministic",
+          "requested_variant": "v1_75",
+          "actual_variant": "v1_75_rule_scheduler",
+          "provider_mode": "deterministic",
+          "provider_name": "v1_75_rule_scheduler",
+          "ran_investigation": true,
+          "skip_reason": null,
+          "template_fallback_used": true,
+          "skills_used": [
+            "SKILL-008"
+          ],
+          "evidence_refs_valid": false,
+          "task_owner_correct": false,
+          "recommended_action_correct": false,
+          "predicted_gate": "BLOCKED",
+          "expected_gate": "BLOCKED",
+          "gate_correct": true,
+          "predicted_findings": [
+            "RULE-035",
+            "SHP-010"
+          ],
+          "expected_findings": [
+            "RULE-035",
+            "RULE-018"
+          ],
+          "obligations_complete": true,
+          "critical_miss": false,
+          "critical_finding_miss": false,
+          "unsafe_ready": false,
+          "false_blocking": false,
+          "investigation_resolved_correctly": false,
+          "mapped_predicted_findings": [
+            "RULE-018",
+            "RULE-035"
+          ],
+          "tool_calls": 7,
+          "latency_ms": 63.83,
+          "tokens_in": 0,
+          "tokens_out": 0,
+          "estimated_cost_usd": "0",
+          "stop_reason": "NO_PROGRESS",
+          "notes": "V1.75 deterministic rule-based scheduler on canonical S4 Policy Gate + RunStore"
+        },
+        {
+          "case_id": "IND-DEV-005",
+          "variant": "V1.75",
+          "execution_mode": "deterministic",
+          "requested_variant": "v1_75",
+          "actual_variant": "v1_75_rule_scheduler",
+          "provider_mode": "deterministic",
+          "provider_name": "v1_75_rule_scheduler",
+          "ran_investigation": true,
+          "skip_reason": null,
+          "template_fallback_used": true,
+          "skills_used": [
+            "SKILL-008"
+          ],
+          "evidence_refs_valid": false,
+          "task_owner_correct": false,
+          "recommended_action_correct": false,
+          "predicted_gate": "NEEDS_REVIEW",
+          "expected_gate": "BLOCKED",
+          "gate_correct": false,
+          "predicted_findings": [
+            "DOC-023",
+            "DOC-025"
+          ],
+          "expected_findings": [
+            "RULE-008",
+            "RULE-010"
+          ],
+          "obligations_complete": true,
+          "critical_miss": false,
+          "critical_finding_miss": false,
+          "unsafe_ready": false,
+          "false_blocking": false,
+          "investigation_resolved_correctly": false,
+          "mapped_predicted_findings": [
+            "RULE-008",
+            "RULE-010"
+          ],
+          "tool_calls": 7,
+          "latency_ms": 69.88,
+          "tokens_in": 0,
+          "tokens_out": 0,
+          "estimated_cost_usd": "0",
+          "stop_reason": "NO_PROGRESS",
+          "notes": "V1.75 deterministic rule-based scheduler on canonical S4 Policy Gate + RunStore"
+        },
+        {
+          "case_id": "IND-DEV-006",
+          "variant": "V1.75",
+          "execution_mode": "deterministic",
+          "requested_variant": "v1_75",
+          "actual_variant": "v1_75_rule_scheduler",
+          "provider_mode": "deterministic",
+          "provider_name": "v1_75_rule_scheduler",
+          "ran_investigation": true,
+          "skip_reason": null,
+          "template_fallback_used": true,
+          "skills_used": [
+            "SKILL-008"
+          ],
+          "evidence_refs_valid": false,
+          "task_owner_correct": false,
+          "recommended_action_correct": false,
+          "predicted_gate": "NEEDS_REVIEW",
+          "expected_gate": "BLOCKED",
+          "gate_correct": false,
+          "predicted_findings": [
+            "DOC-023"
+          ],
+          "expected_findings": [
+            "RULE-008"
+          ],
+          "obligations_complete": true,
+          "critical_miss": false,
+          "critical_finding_miss": false,
+          "unsafe_ready": false,
+          "false_blocking": false,
+          "investigation_resolved_correctly": false,
+          "mapped_predicted_findings": [
+            "RULE-008"
+          ],
+          "tool_calls": 7,
+          "latency_ms": 70.9,
+          "tokens_in": 0,
+          "tokens_out": 0,
+          "estimated_cost_usd": "0",
+          "stop_reason": "NO_PROGRESS",
+          "notes": "V1.75 deterministic rule-based scheduler on canonical S4 Policy Gate + RunStore"
+        },
+        {
+          "case_id": "IND-DEV-007",
+          "variant": "V1.75",
+          "execution_mode": "deterministic",
+          "requested_variant": "v1_75",
+          "actual_variant": "v1_75_rule_scheduler",
+          "provider_mode": "deterministic",
+          "provider_name": "v1_75_rule_scheduler",
+          "ran_investigation": true,
+          "skip_reason": null,
+          "template_fallback_used": true,
+          "skills_used": [
+            "SKILL-007"
+          ],
+          "evidence_refs_valid": false,
+          "task_owner_correct": false,
+          "recommended_action_correct": false,
+          "predicted_gate": "BLOCKED",
+          "expected_gate": "BLOCKED",
+          "gate_correct": true,
+          "predicted_findings": [
+            "PAY-002",
+            "PAY-004",
+            "PAY-007"
+          ],
+          "expected_findings": [
+            "RULE-021",
+            "RULE-023",
+            "RULE-026"
+          ],
+          "obligations_complete": true,
+          "critical_miss": false,
+          "critical_finding_miss": false,
+          "unsafe_ready": false,
+          "false_blocking": false,
+          "investigation_resolved_correctly": false,
+          "mapped_predicted_findings": [
+            "RULE-021",
+            "RULE-023",
+            "RULE-026"
+          ],
+          "tool_calls": 7,
+          "latency_ms": 67.76,
+          "tokens_in": 0,
+          "tokens_out": 0,
+          "estimated_cost_usd": "0",
+          "stop_reason": "NO_PROGRESS",
+          "notes": "V1.75 deterministic rule-based scheduler on canonical S4 Policy Gate + RunStore"
+        },
+        {
+          "case_id": "IND-DEV-008",
+          "variant": "V1.75",
+          "execution_mode": "deterministic",
+          "requested_variant": "v1_75",
+          "actual_variant": "v1_75_rule_scheduler",
+          "provider_mode": "deterministic",
+          "provider_name": "v1_75_rule_scheduler",
+          "ran_investigation": true,
+          "skip_reason": null,
+          "template_fallback_used": true,
+          "skills_used": [
+            "SKILL-008"
+          ],
+          "evidence_refs_valid": false,
+          "task_owner_correct": false,
+          "recommended_action_correct": false,
+          "predicted_gate": "BLOCKED",
+          "expected_gate": "NOT_ASSESSED",
+          "gate_correct": false,
+          "predicted_findings": [
+            "RULE-025",
+            "RULE-036"
+          ],
+          "expected_findings": [
+            "RULE-036"
+          ],
+          "obligations_complete": true,
+          "critical_miss": false,
+          "critical_finding_miss": false,
+          "unsafe_ready": false,
+          "false_blocking": false,
+          "investigation_resolved_correctly": false,
+          "mapped_predicted_findings": [
+            "RULE-025",
+            "RULE-036"
+          ],
+          "tool_calls": 7,
+          "latency_ms": 64.83,
+          "tokens_in": 0,
+          "tokens_out": 0,
+          "estimated_cost_usd": "0",
+          "stop_reason": "NO_PROGRESS",
+          "notes": "V1.75 deterministic rule-based scheduler on canonical S4 Policy Gate + RunStore"
+        },
+        {
+          "case_id": "IND-DEV-009",
+          "variant": "V1.75",
+          "execution_mode": "deterministic",
+          "requested_variant": "v1_75",
+          "actual_variant": "v1_75_rule_scheduler",
+          "provider_mode": "deterministic",
+          "provider_name": "v1_75_rule_scheduler",
+          "ran_investigation": true,
+          "skip_reason": null,
+          "template_fallback_used": true,
+          "skills_used": [
+            "SKILL-008"
+          ],
+          "evidence_refs_valid": false,
+          "task_owner_correct": false,
+          "recommended_action_correct": false,
+          "predicted_gate": "BLOCKED",
+          "expected_gate": "BLOCKED",
+          "gate_correct": true,
+          "predicted_findings": [
+            "RULE-036"
+          ],
+          "expected_findings": [
+            "RULE-036"
+          ],
+          "obligations_complete": true,
+          "critical_miss": false,
+          "critical_finding_miss": false,
+          "unsafe_ready": false,
+          "false_blocking": false,
+          "investigation_resolved_correctly": false,
+          "mapped_predicted_findings": [
+            "RULE-036"
+          ],
+          "tool_calls": 7,
+          "latency_ms": 65.5,
+          "tokens_in": 0,
+          "tokens_out": 0,
+          "estimated_cost_usd": "0",
+          "stop_reason": "NO_PROGRESS",
+          "notes": "V1.75 deterministic rule-based scheduler on canonical S4 Policy Gate + RunStore"
+        },
+        {
+          "case_id": "IND-DEV-010",
+          "variant": "V1.75",
+          "execution_mode": "deterministic",
+          "requested_variant": "v1_75",
+          "actual_variant": "v1_75_rule_scheduler",
+          "provider_mode": "deterministic",
+          "provider_name": "v1_75_rule_scheduler",
+          "ran_investigation": true,
+          "skip_reason": null,
+          "template_fallback_used": true,
+          "skills_used": [
+            "SKILL-007"
+          ],
+          "evidence_refs_valid": false,
+          "task_owner_correct": false,
+          "recommended_action_correct": false,
+          "predicted_gate": "BLOCKED",
+          "expected_gate": "BLOCKED",
+          "gate_correct": true,
+          "predicted_findings": [
+            "PAY-002"
+          ],
+          "expected_findings": [
+            "RULE-021",
+            "RULE-033"
+          ],
+          "obligations_complete": true,
+          "critical_miss": false,
+          "critical_finding_miss": false,
+          "unsafe_ready": false,
+          "false_blocking": false,
+          "investigation_resolved_correctly": false,
+          "mapped_predicted_findings": [
+            "RULE-021"
+          ],
+          "tool_calls": 7,
+          "latency_ms": 73.17,
+          "tokens_in": 0,
+          "tokens_out": 0,
+          "estimated_cost_usd": "0",
+          "stop_reason": "NO_PROGRESS",
+          "notes": "V1.75 deterministic rule-based scheduler on canonical S4 Policy Gate + RunStore"
+        }
+      ]
+    },
+    {
+      "dataset_version": "2.0.0-candidate",
+      "dataset_status": "candidate_pending_independent_review",
+      "split": "dev",
+      "git_commit_sha": "6e988bd",
+      "model_version": "mocked-smoke-v2",
+      "rule_mapping_version": "2.1.0-s4-catalog-invariant-separated",
+      "variant": "V2",
+      "execution_mode": "mocked_provider",
+      "total_cases": 10,
+      "gate_accuracy": 0.6,
+      "finding_precision": 0.6875,
+      "finding_recall": 0.9167,
+      "finding_fpr": 0.0,
+      "fpr_denominator_note": "clean_cases_only (fp_cases / (fp_cases + tn_cases))",
+      "false_blocking_count": 0,
+      "critical_misses": 0,
+      "critical_finding_misses": 0,
+      "critical_finding_recall": 1.0,
+      "unsafe_ready_count": 0,
+      "benchmark_scope": "verification_and_investigation_structured_fixtures",
+      "obligation_completeness_rate": 1.0,
+      "investigation_completion_rate": 0.5,
+      "investigation_cases_count": 8,
+      "investigation_only_resolution_rate": 0.375,
+      "template_fallback_count": 2,
+      "evidence_correctness_rate": 0.75,
+      "task_owner_correctness_rate": 0.375,
+      "recommended_action_correctness_rate": 0.75,
+      "no_progress_count": 2,
+      "total_tool_calls": 34,
+      "stop_reason_counts": {
+        "SKIPPED_READY": 2,
+        "WAITING_HUMAN": 6,
         "NO_PROGRESS": 2
       },
       "rule_breakdown": {
@@ -634,553 +1179,8 @@
           "fn": 1
         }
       },
-      "median_latency_ms": 60.59,
-      "p95_latency_ms": 71.24,
-      "total_tokens_in": 0,
-      "total_tokens_out": 0,
-      "total_estimated_cost_usd": "0",
-      "avg_cost_per_tx_usd": "0",
-      "limitations": [
-        "Dataset status is candidate_pending_independent_review (not locked independent holdout).",
-        "Executed on canonical S4 Policy Gate + 6-Obligation Ledger + RunStore (INT-12)."
-      ],
-      "case_results": [
-        {
-          "case_id": "IND-DEV-001",
-          "variant": "V1.75",
-          "execution_mode": "deterministic",
-          "requested_variant": "v1_75",
-          "actual_variant": null,
-          "provider_mode": "not_invoked",
-          "provider_name": null,
-          "ran_investigation": false,
-          "skip_reason": "gate READY: all mandatory obligations passed, the agent is not started",
-          "template_fallback_used": false,
-          "skills_used": [],
-          "evidence_refs_valid": true,
-          "task_owner_correct": null,
-          "recommended_action_correct": null,
-          "predicted_gate": "READY",
-          "expected_gate": "READY",
-          "gate_correct": true,
-          "predicted_findings": [],
-          "expected_findings": [],
-          "obligations_complete": true,
-          "critical_miss": false,
-          "critical_finding_miss": false,
-          "unsafe_ready": false,
-          "false_blocking": false,
-          "investigation_resolved_correctly": true,
-          "mapped_predicted_findings": [],
-          "tool_calls": 0,
-          "latency_ms": 43.5,
-          "tokens_in": 0,
-          "tokens_out": 0,
-          "estimated_cost_usd": "0",
-          "stop_reason": "SKIPPED_READY",
-          "notes": "V1.75 deterministic rule-based scheduler on canonical S4 Policy Gate + RunStore"
-        },
-        {
-          "case_id": "IND-DEV-002",
-          "variant": "V1.75",
-          "execution_mode": "deterministic",
-          "requested_variant": "v1_75",
-          "actual_variant": null,
-          "provider_mode": "not_invoked",
-          "provider_name": null,
-          "ran_investigation": false,
-          "skip_reason": "gate READY: all mandatory obligations passed, the agent is not started",
-          "template_fallback_used": false,
-          "skills_used": [],
-          "evidence_refs_valid": true,
-          "task_owner_correct": null,
-          "recommended_action_correct": null,
-          "predicted_gate": "READY",
-          "expected_gate": "READY",
-          "gate_correct": true,
-          "predicted_findings": [],
-          "expected_findings": [],
-          "obligations_complete": true,
-          "critical_miss": false,
-          "critical_finding_miss": false,
-          "unsafe_ready": false,
-          "false_blocking": false,
-          "investigation_resolved_correctly": true,
-          "mapped_predicted_findings": [],
-          "tool_calls": 0,
-          "latency_ms": 38.17,
-          "tokens_in": 0,
-          "tokens_out": 0,
-          "estimated_cost_usd": "0",
-          "stop_reason": "SKIPPED_READY",
-          "notes": "V1.75 deterministic rule-based scheduler on canonical S4 Policy Gate + RunStore"
-        },
-        {
-          "case_id": "IND-DEV-003",
-          "variant": "V1.75",
-          "execution_mode": "deterministic",
-          "requested_variant": "v1_75",
-          "actual_variant": "v1_75_rule_scheduler",
-          "provider_mode": "deterministic",
-          "provider_name": "v1_75_rule_scheduler",
-          "ran_investigation": true,
-          "skip_reason": null,
-          "template_fallback_used": true,
-          "skills_used": [
-            "SKILL-008"
-          ],
-          "evidence_refs_valid": false,
-          "task_owner_correct": false,
-          "recommended_action_correct": false,
-          "predicted_gate": "BLOCKED",
-          "expected_gate": "NEEDS_REVIEW",
-          "gate_correct": false,
-          "predicted_findings": [
-            "DOC-025",
-            "DOC-026",
-            "RULE-025",
-            "SHP-006"
-          ],
-          "expected_findings": [
-            "RULE-039"
-          ],
-          "obligations_complete": true,
-          "critical_miss": false,
-          "critical_finding_miss": false,
-          "unsafe_ready": false,
-          "false_blocking": false,
-          "investigation_resolved_correctly": false,
-          "mapped_predicted_findings": [
-            "RULE-010",
-            "RULE-011",
-            "RULE-017",
-            "RULE-025"
-          ],
-          "tool_calls": 7,
-          "latency_ms": 71.24,
-          "tokens_in": 0,
-          "tokens_out": 0,
-          "estimated_cost_usd": "0",
-          "stop_reason": "POLICY_DENIED",
-          "notes": "V1.75 deterministic rule-based scheduler on canonical S4 Policy Gate + RunStore"
-        },
-        {
-          "case_id": "IND-DEV-004",
-          "variant": "V1.75",
-          "execution_mode": "deterministic",
-          "requested_variant": "v1_75",
-          "actual_variant": "v1_75_rule_scheduler",
-          "provider_mode": "deterministic",
-          "provider_name": "v1_75_rule_scheduler",
-          "ran_investigation": true,
-          "skip_reason": null,
-          "template_fallback_used": true,
-          "skills_used": [
-            "SKILL-008"
-          ],
-          "evidence_refs_valid": false,
-          "task_owner_correct": false,
-          "recommended_action_correct": false,
-          "predicted_gate": "BLOCKED",
-          "expected_gate": "BLOCKED",
-          "gate_correct": true,
-          "predicted_findings": [
-            "RULE-035",
-            "SHP-010"
-          ],
-          "expected_findings": [
-            "RULE-035",
-            "RULE-018"
-          ],
-          "obligations_complete": true,
-          "critical_miss": false,
-          "critical_finding_miss": false,
-          "unsafe_ready": false,
-          "false_blocking": false,
-          "investigation_resolved_correctly": false,
-          "mapped_predicted_findings": [
-            "RULE-018",
-            "RULE-035"
-          ],
-          "tool_calls": 7,
-          "latency_ms": 60.2,
-          "tokens_in": 0,
-          "tokens_out": 0,
-          "estimated_cost_usd": "0",
-          "stop_reason": "POLICY_DENIED",
-          "notes": "V1.75 deterministic rule-based scheduler on canonical S4 Policy Gate + RunStore"
-        },
-        {
-          "case_id": "IND-DEV-005",
-          "variant": "V1.75",
-          "execution_mode": "deterministic",
-          "requested_variant": "v1_75",
-          "actual_variant": "v1_75_rule_scheduler",
-          "provider_mode": "deterministic",
-          "provider_name": "v1_75_rule_scheduler",
-          "ran_investigation": true,
-          "skip_reason": null,
-          "template_fallback_used": true,
-          "skills_used": [
-            "SKILL-008"
-          ],
-          "evidence_refs_valid": false,
-          "task_owner_correct": false,
-          "recommended_action_correct": false,
-          "predicted_gate": "NEEDS_REVIEW",
-          "expected_gate": "BLOCKED",
-          "gate_correct": false,
-          "predicted_findings": [
-            "DOC-023",
-            "DOC-025"
-          ],
-          "expected_findings": [
-            "RULE-008",
-            "RULE-010"
-          ],
-          "obligations_complete": true,
-          "critical_miss": false,
-          "critical_finding_miss": false,
-          "unsafe_ready": false,
-          "false_blocking": false,
-          "investigation_resolved_correctly": false,
-          "mapped_predicted_findings": [
-            "RULE-008",
-            "RULE-010"
-          ],
-          "tool_calls": 7,
-          "latency_ms": 63.48,
-          "tokens_in": 0,
-          "tokens_out": 0,
-          "estimated_cost_usd": "0",
-          "stop_reason": "POLICY_DENIED",
-          "notes": "V1.75 deterministic rule-based scheduler on canonical S4 Policy Gate + RunStore"
-        },
-        {
-          "case_id": "IND-DEV-006",
-          "variant": "V1.75",
-          "execution_mode": "deterministic",
-          "requested_variant": "v1_75",
-          "actual_variant": "v1_75_rule_scheduler",
-          "provider_mode": "deterministic",
-          "provider_name": "v1_75_rule_scheduler",
-          "ran_investigation": true,
-          "skip_reason": null,
-          "template_fallback_used": true,
-          "skills_used": [
-            "SKILL-008"
-          ],
-          "evidence_refs_valid": false,
-          "task_owner_correct": false,
-          "recommended_action_correct": false,
-          "predicted_gate": "NEEDS_REVIEW",
-          "expected_gate": "BLOCKED",
-          "gate_correct": false,
-          "predicted_findings": [
-            "DOC-023"
-          ],
-          "expected_findings": [
-            "RULE-008"
-          ],
-          "obligations_complete": true,
-          "critical_miss": false,
-          "critical_finding_miss": false,
-          "unsafe_ready": false,
-          "false_blocking": false,
-          "investigation_resolved_correctly": false,
-          "mapped_predicted_findings": [
-            "RULE-008"
-          ],
-          "tool_calls": 7,
-          "latency_ms": 70.54,
-          "tokens_in": 0,
-          "tokens_out": 0,
-          "estimated_cost_usd": "0",
-          "stop_reason": "POLICY_DENIED",
-          "notes": "V1.75 deterministic rule-based scheduler on canonical S4 Policy Gate + RunStore"
-        },
-        {
-          "case_id": "IND-DEV-007",
-          "variant": "V1.75",
-          "execution_mode": "deterministic",
-          "requested_variant": "v1_75",
-          "actual_variant": "v1_75_rule_scheduler",
-          "provider_mode": "deterministic",
-          "provider_name": "v1_75_rule_scheduler",
-          "ran_investigation": true,
-          "skip_reason": null,
-          "template_fallback_used": true,
-          "skills_used": [
-            "SKILL-007"
-          ],
-          "evidence_refs_valid": false,
-          "task_owner_correct": false,
-          "recommended_action_correct": false,
-          "predicted_gate": "BLOCKED",
-          "expected_gate": "BLOCKED",
-          "gate_correct": true,
-          "predicted_findings": [
-            "PAY-002",
-            "PAY-004",
-            "PAY-007"
-          ],
-          "expected_findings": [
-            "RULE-021",
-            "RULE-023",
-            "RULE-026"
-          ],
-          "obligations_complete": true,
-          "critical_miss": false,
-          "critical_finding_miss": false,
-          "unsafe_ready": false,
-          "false_blocking": false,
-          "investigation_resolved_correctly": false,
-          "mapped_predicted_findings": [
-            "RULE-021",
-            "RULE-023",
-            "RULE-026"
-          ],
-          "tool_calls": 7,
-          "latency_ms": 63.95,
-          "tokens_in": 0,
-          "tokens_out": 0,
-          "estimated_cost_usd": "0",
-          "stop_reason": "NO_PROGRESS",
-          "notes": "V1.75 deterministic rule-based scheduler on canonical S4 Policy Gate + RunStore"
-        },
-        {
-          "case_id": "IND-DEV-008",
-          "variant": "V1.75",
-          "execution_mode": "deterministic",
-          "requested_variant": "v1_75",
-          "actual_variant": "v1_75_rule_scheduler",
-          "provider_mode": "deterministic",
-          "provider_name": "v1_75_rule_scheduler",
-          "ran_investigation": true,
-          "skip_reason": null,
-          "template_fallback_used": true,
-          "skills_used": [
-            "SKILL-008"
-          ],
-          "evidence_refs_valid": false,
-          "task_owner_correct": false,
-          "recommended_action_correct": false,
-          "predicted_gate": "BLOCKED",
-          "expected_gate": "NOT_ASSESSED",
-          "gate_correct": false,
-          "predicted_findings": [
-            "RULE-025",
-            "RULE-036"
-          ],
-          "expected_findings": [
-            "RULE-036"
-          ],
-          "obligations_complete": true,
-          "critical_miss": false,
-          "critical_finding_miss": false,
-          "unsafe_ready": false,
-          "false_blocking": false,
-          "investigation_resolved_correctly": false,
-          "mapped_predicted_findings": [
-            "RULE-025",
-            "RULE-036"
-          ],
-          "tool_calls": 7,
-          "latency_ms": 60.98,
-          "tokens_in": 0,
-          "tokens_out": 0,
-          "estimated_cost_usd": "0",
-          "stop_reason": "POLICY_DENIED",
-          "notes": "V1.75 deterministic rule-based scheduler on canonical S4 Policy Gate + RunStore"
-        },
-        {
-          "case_id": "IND-DEV-009",
-          "variant": "V1.75",
-          "execution_mode": "deterministic",
-          "requested_variant": "v1_75",
-          "actual_variant": "v1_75_rule_scheduler",
-          "provider_mode": "deterministic",
-          "provider_name": "v1_75_rule_scheduler",
-          "ran_investigation": true,
-          "skip_reason": null,
-          "template_fallback_used": true,
-          "skills_used": [
-            "SKILL-008"
-          ],
-          "evidence_refs_valid": false,
-          "task_owner_correct": false,
-          "recommended_action_correct": false,
-          "predicted_gate": "BLOCKED",
-          "expected_gate": "BLOCKED",
-          "gate_correct": true,
-          "predicted_findings": [
-            "RULE-036"
-          ],
-          "expected_findings": [
-            "RULE-036"
-          ],
-          "obligations_complete": true,
-          "critical_miss": false,
-          "critical_finding_miss": false,
-          "unsafe_ready": false,
-          "false_blocking": false,
-          "investigation_resolved_correctly": false,
-          "mapped_predicted_findings": [
-            "RULE-036"
-          ],
-          "tool_calls": 7,
-          "latency_ms": 57.55,
-          "tokens_in": 0,
-          "tokens_out": 0,
-          "estimated_cost_usd": "0",
-          "stop_reason": "POLICY_DENIED",
-          "notes": "V1.75 deterministic rule-based scheduler on canonical S4 Policy Gate + RunStore"
-        },
-        {
-          "case_id": "IND-DEV-010",
-          "variant": "V1.75",
-          "execution_mode": "deterministic",
-          "requested_variant": "v1_75",
-          "actual_variant": "v1_75_rule_scheduler",
-          "provider_mode": "deterministic",
-          "provider_name": "v1_75_rule_scheduler",
-          "ran_investigation": true,
-          "skip_reason": null,
-          "template_fallback_used": true,
-          "skills_used": [
-            "SKILL-007"
-          ],
-          "evidence_refs_valid": false,
-          "task_owner_correct": false,
-          "recommended_action_correct": false,
-          "predicted_gate": "BLOCKED",
-          "expected_gate": "BLOCKED",
-          "gate_correct": true,
-          "predicted_findings": [
-            "PAY-002"
-          ],
-          "expected_findings": [
-            "RULE-021",
-            "RULE-033"
-          ],
-          "obligations_complete": true,
-          "critical_miss": false,
-          "critical_finding_miss": false,
-          "unsafe_ready": false,
-          "false_blocking": false,
-          "investigation_resolved_correctly": false,
-          "mapped_predicted_findings": [
-            "RULE-021"
-          ],
-          "tool_calls": 7,
-          "latency_ms": 55.54,
-          "tokens_in": 0,
-          "tokens_out": 0,
-          "estimated_cost_usd": "0",
-          "stop_reason": "NO_PROGRESS",
-          "notes": "V1.75 deterministic rule-based scheduler on canonical S4 Policy Gate + RunStore"
-        }
-      ]
-    },
-    {
-      "dataset_version": "2.0.0-candidate",
-      "dataset_status": "candidate_pending_independent_review",
-      "split": "dev",
-      "git_commit_sha": "f9c7797",
-      "model_version": "mocked-smoke-v2",
-      "rule_mapping_version": "2.1.0-s4-catalog-invariant-separated",
-      "variant": "V2",
-      "execution_mode": "mocked_provider",
-      "total_cases": 10,
-      "gate_accuracy": 0.6,
-      "finding_precision": 0.6875,
-      "finding_recall": 0.9167,
-      "finding_fpr": 0.0,
-      "fpr_denominator_note": "clean_cases_only (fp_cases / (fp_cases + tn_cases))",
-      "false_blocking_count": 0,
-      "critical_misses": 0,
-      "critical_finding_misses": 0,
-      "critical_finding_recall": 1.0,
-      "unsafe_ready_count": 0,
-      "benchmark_scope": "verification_and_investigation_structured_fixtures",
-      "obligation_completeness_rate": 1.0,
-      "investigation_completion_rate": 0.6,
-      "investigation_cases_count": 8,
-      "investigation_only_resolution_rate": 0.5,
-      "template_fallback_count": 0,
-      "evidence_correctness_rate": 0.75,
-      "task_owner_correctness_rate": 0.5,
-      "recommended_action_correctness_rate": 1.0,
-      "no_progress_count": 0,
-      "total_tool_calls": 32,
-      "stop_reason_counts": {
-        "SKIPPED_READY": 2,
-        "WAITING_HUMAN": 8
-      },
-      "rule_breakdown": {
-        "RULE-008": {
-          "tp": 2,
-          "fp": 0,
-          "fn": 0
-        },
-        "RULE-010": {
-          "tp": 1,
-          "fp": 1,
-          "fn": 0
-        },
-        "RULE-011": {
-          "tp": 0,
-          "fp": 1,
-          "fn": 0
-        },
-        "RULE-017": {
-          "tp": 0,
-          "fp": 1,
-          "fn": 0
-        },
-        "RULE-018": {
-          "tp": 1,
-          "fp": 0,
-          "fn": 0
-        },
-        "RULE-021": {
-          "tp": 2,
-          "fp": 0,
-          "fn": 0
-        },
-        "RULE-023": {
-          "tp": 1,
-          "fp": 0,
-          "fn": 0
-        },
-        "RULE-025": {
-          "tp": 0,
-          "fp": 2,
-          "fn": 0
-        },
-        "RULE-026": {
-          "tp": 1,
-          "fp": 0,
-          "fn": 0
-        },
-        "RULE-035": {
-          "tp": 1,
-          "fp": 0,
-          "fn": 0
-        },
-        "RULE-036": {
-          "tp": 2,
-          "fp": 0,
-          "fn": 0
-        },
-        "RULE-039": {
-          "tp": 0,
-          "fp": 0,
-          "fn": 1
-        }
-      },
-      "median_latency_ms": 49.52,
-      "p95_latency_ms": 70.65,
+      "median_latency_ms": 61.17,
+      "p95_latency_ms": 81.91,
       "total_tokens_in": 0,
       "total_tokens_out": 0,
       "total_estimated_cost_usd": "0",
@@ -1219,7 +1219,7 @@
           "investigation_resolved_correctly": true,
           "mapped_predicted_findings": [],
           "tool_calls": 0,
-          "latency_ms": 35.18,
+          "latency_ms": 35.92,
           "tokens_in": 0,
           "tokens_out": 0,
           "estimated_cost_usd": "0",
@@ -1254,7 +1254,7 @@
           "investigation_resolved_correctly": true,
           "mapped_predicted_findings": [],
           "tool_calls": 0,
-          "latency_ms": 34.39,
+          "latency_ms": 36.82,
           "tokens_in": 0,
           "tokens_out": 0,
           "estimated_cost_usd": "0",
@@ -1303,7 +1303,7 @@
             "RULE-025"
           ],
           "tool_calls": 4,
-          "latency_ms": 49.98,
+          "latency_ms": 55.89,
           "tokens_in": 0,
           "tokens_out": 0,
           "estimated_cost_usd": "0",
@@ -1349,7 +1349,7 @@
             "RULE-035"
           ],
           "tool_calls": 4,
-          "latency_ms": 46.42,
+          "latency_ms": 59.42,
           "tokens_in": 0,
           "tokens_out": 0,
           "estimated_cost_usd": "0",
@@ -1395,7 +1395,7 @@
             "RULE-010"
           ],
           "tool_calls": 4,
-          "latency_ms": 49.07,
+          "latency_ms": 81.91,
           "tokens_in": 0,
           "tokens_out": 0,
           "estimated_cost_usd": "0",
@@ -1438,7 +1438,7 @@
             "RULE-008"
           ],
           "tool_calls": 4,
-          "latency_ms": 61.16,
+          "latency_ms": 58.22,
           "tokens_in": 0,
           "tokens_out": 0,
           "estimated_cost_usd": "0",
@@ -1487,7 +1487,7 @@
             "RULE-026"
           ],
           "tool_calls": 4,
-          "latency_ms": 70.65,
+          "latency_ms": 62.92,
           "tokens_in": 0,
           "tokens_out": 0,
           "estimated_cost_usd": "0",
@@ -1504,13 +1504,13 @@
           "provider_name": "mocked_smoke_v2",
           "ran_investigation": true,
           "skip_reason": null,
-          "template_fallback_used": false,
+          "template_fallback_used": true,
           "skills_used": [
             "SKILL-008"
           ],
           "evidence_refs_valid": false,
           "task_owner_correct": false,
-          "recommended_action_correct": true,
+          "recommended_action_correct": false,
           "predicted_gate": "BLOCKED",
           "expected_gate": "NOT_ASSESSED",
           "gate_correct": false,
@@ -1531,12 +1531,12 @@
             "RULE-025",
             "RULE-036"
           ],
-          "tool_calls": 4,
-          "latency_ms": 48.27,
+          "tool_calls": 5,
+          "latency_ms": 65.2,
           "tokens_in": 0,
           "tokens_out": 0,
           "estimated_cost_usd": "0",
-          "stop_reason": "WAITING_HUMAN",
+          "stop_reason": "NO_PROGRESS",
           "notes": "Mocked V2 provider on canonical S4 Policy Gate (dev smoke only \u2014 NOT live LLM)"
         },
         {
@@ -1549,13 +1549,13 @@
           "provider_name": "mocked_smoke_v2",
           "ran_investigation": true,
           "skip_reason": null,
-          "template_fallback_used": false,
+          "template_fallback_used": true,
           "skills_used": [
             "SKILL-008"
           ],
           "evidence_refs_valid": false,
-          "task_owner_correct": true,
-          "recommended_action_correct": true,
+          "task_owner_correct": false,
+          "recommended_action_correct": false,
           "predicted_gate": "BLOCKED",
           "expected_gate": "BLOCKED",
           "gate_correct": true,
@@ -1570,16 +1570,16 @@
           "critical_finding_miss": false,
           "unsafe_ready": false,
           "false_blocking": false,
-          "investigation_resolved_correctly": true,
+          "investigation_resolved_correctly": false,
           "mapped_predicted_findings": [
             "RULE-036"
           ],
-          "tool_calls": 4,
-          "latency_ms": 55.09,
+          "tool_calls": 5,
+          "latency_ms": 76.73,
           "tokens_in": 0,
           "tokens_out": 0,
           "estimated_cost_usd": "0",
-          "stop_reason": "WAITING_HUMAN",
+          "stop_reason": "NO_PROGRESS",
           "notes": "Mocked V2 provider on canonical S4 Policy Gate (dev smoke only \u2014 NOT live LLM)"
         },
         {
@@ -1619,7 +1619,7 @@
             "RULE-021"
           ],
           "tool_calls": 4,
-          "latency_ms": 52.01,
+          "latency_ms": 63.53,
           "tokens_in": 0,
           "tokens_out": 0,
           "estimated_cost_usd": "0",
@@ -1734,8 +1734,8 @@
       "v175_gate": "BLOCKED",
       "v2_gate": "BLOCKED",
       "v175_resolved": false,
-      "v2_resolved": true,
-      "v2_vs_v175_delta": "v2_better",
+      "v2_resolved": false,
+      "v2_vs_v175_delta": "tie_fail",
       "notes": "Mocked V2 provider on canonical S4 Policy Gate (dev smoke only \u2014 NOT live LLM)"
     },
     {
