@@ -24,7 +24,7 @@ from typing import Any, Optional, Union
 
 from app.harness.guardrails import validate_evidence_sources
 from app.harness.protocols import GuardrailError, VerificationResult
-from app.harness.stop_reasons import StopReason
+from app.schemas.stop_reasons import StopReason
 from app.policies.runner import ENGINE_NAME, PolicyGateRunner
 
 _RESULT_FIELDS = ("readiness", "decision", "findings", "engine_used", "complete", "raw_result")

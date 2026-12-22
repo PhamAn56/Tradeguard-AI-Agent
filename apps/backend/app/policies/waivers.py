@@ -21,7 +21,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Iterable, Mapping, Optional, Union
 
-from app.harness.stop_reasons import StopReason
+from app.schemas.stop_reasons import StopReason
 from app.policies import catalog
 from app.policies.gate import GateResult, gate
 from app.policies.ledger import Ledger, WaiverNotAllowedError, waive

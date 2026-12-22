@@ -17,7 +17,7 @@ from __future__ import annotations
 
 from typing import Any, Iterable, Mapping, Optional, Union
 
-from app.harness.stop_reasons import StopReason
+from app.schemas.stop_reasons import StopReason
 from app.policies.harness_adapter import PolicyGateVerificationRunner, to_verification_result
 from app.policies.payment_context import PaymentContextError, StorePaymentLookups, with_payment_context
 from app.policies.readiness import record_gate_result

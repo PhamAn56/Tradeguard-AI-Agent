@@ -24,8 +24,7 @@ from dataclasses import dataclass, field
 from decimal import Decimal, InvalidOperation
 from typing import Any, Callable, Optional
 
-from app.agents.providers import anthropic_provider
-from app.agents.providers.base import ModelProvider, ProviderError
+from app.core.provider_types import ModelProvider, ProviderError
 from app.documents.extraction.cache import (
     EXTRACTION_SCHEMA_VERSION,
     EXTRACTOR_VERSION,
@@ -272,11 +271,13 @@ def _estimate_cost(tokens_in: int, tokens_out: int) -> Decimal:
 
 
 def default_extraction_provider() -> tuple[Optional[ModelProvider], str]:
-    """Instantiate S3 AnthropicProvider for extraction when credentials & SDK are available.
+    """Instantiate default extraction provider when credentials & SDK are available.
 
     Never hardcodes API keys; returns (None, reason) for safe fallback when unavailable.
     """
     import os  # noqa: PLC0415
+
+    from app.agents.providers import anthropic_provider  # noqa: PLC0415
 
     if not anthropic_provider.available():
         return None, "unavailable:ANTHROPIC_API_KEY_or_sdk_missing"
