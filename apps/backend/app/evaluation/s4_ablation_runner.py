@@ -301,6 +301,25 @@ def _build_runtime_state_with_store(runtime_input: RuntimeCaseInput) -> tuple[di
             confirmed_at=now_dt.isoformat(),
         )
 
+    # Seed competing/prior PaymentRequests ONLY when explicitly provided in server_master_data
+    for idx, prior in enumerate(master.get("prior_payment_requests") or []):
+        if isinstance(prior, dict):
+            prior_pr = PaymentRequest(
+                id=str(prior.get("id") or f"PR-PRIOR-{runtime_input.case_id}-{idx + 1}"),
+                tenant_id=tenant_id,
+                supplier_id=str(prior.get("supplier_id") or supplier_id or f"SUP-{runtime_input.case_id}"),
+                invoice_ref=str(prior.get("invoice_ref") or inv_ref),
+                amount=_dec_opt(prior.get("amount")) or pr_amt,
+                currency=str(prior.get("currency") or curr).upper(),
+                due_basis=str(prior.get("due_basis") or master.get("due_basis") or "against_copy_bl"),
+                beneficiary_ref=f"master:{tenant_id}:{supplier_id}" if verified else None,
+                created_by=str(prior.get("created_by") or "ap-prior"),
+                created_at=now_dt,
+                updated_at=now_dt,
+                transaction_id=str(prior.get("transaction_id") or f"TX-PRIOR-{runtime_input.case_id}-{idx + 1}"),
+            )
+            store.save_payment_request(prior_pr.model_dump(mode="json"))
+
     pr = PaymentRequest(
         id=f"PR-{runtime_input.case_id}",
         tenant_id=tenant_id,
@@ -309,15 +328,16 @@ def _build_runtime_state_with_store(runtime_input: RuntimeCaseInput) -> tuple[di
         amount=pr_amt,
         currency=curr,
         due_basis=str(master.get("due_basis") or "against_copy_bl"),
-        beneficiary_ref=f"master:{tenant_id}:{supplier_id}" if verified else None,
+        beneficiary_ref=None if master.get("pr_omit_beneficiary_ref") is True else (f"master:{tenant_id}:{supplier_id}" if verified else None),
         created_by="eval-runner",
         created_at=now_dt,
         updated_at=now_dt,
         transaction_id=tx_id,
     )
+    pr_dump = pr.model_dump(mode="json")
 
     payload = ctx.model_dump(mode="json")
-    payload["_payment_request"] = pr.model_dump(mode="json")
+    payload["_payment_request"] = pr_dump
     payload["_server_context"] = {
         "v2_readiness_status": "NOT_ASSESSED",
         "pending_v2_obligations": ["OBL-PR", "OBL-AMT"],
@@ -364,6 +384,67 @@ def _tasks_have_role_and_action(tasks: list[dict[str, Any]]) -> bool:
     return False
 
 
+def _extract_task_owners(tasks: list[dict[str, Any]]) -> list[str]:
+    owners: list[str] = []
+    for t in tasks:
+        if isinstance(t, dict):
+            owner = str(t.get("owner") or t.get("owner_role") or "").strip()
+            if owner:
+                owners.append(owner)
+    return sorted(set(owners))
+
+
+def _valid_run_refs(state: dict[str, Any], runtime_input: RuntimeCaseInput) -> set[str]:
+    refs: set[str] = set()
+    for d in runtime_input.document_inputs:
+        if d.get("doc_id"):
+            refs.add(str(d["doc_id"]))
+    for e in runtime_input.email_inputs:
+        if e.get("email_id"):
+            refs.add(f"email:{e['email_id']}")
+    for f in (state.get("decision") or {}).get("findings") or []:
+        if f.get("rule_id"):
+            rid = str(f["rule_id"])
+            refs.add(rid)
+            if rid in V1_TO_V2_RULE_MAP:
+                refs.add(V1_TO_V2_RULE_MAP[rid])
+    pg = state.get("policy_gate") or {}
+    for entry in (pg.get("obligations") or {}).values():
+        if isinstance(entry, dict):
+            for f in entry.get("open") or []:
+                if isinstance(f, dict) and f.get("rule_id"):
+                    refs.add(str(f["rule_id"]))
+    return refs
+
+
+def _check_evidence_refs_valid(ev_res: dict[str, Any], state: dict[str, Any], runtime_input: RuntimeCaseInput) -> bool:
+    if not ev_res.get("ran"):
+        return True
+    known = _valid_run_refs(state, runtime_input)
+    cited: list[str] = []
+    for item in (ev_res.get("tasks") or []) + (ev_res.get("drafts") or []):
+        if isinstance(item, dict):
+            cited.extend(str(r) for r in (item.get("evidence_refs") or []) if r)
+    fin = ev_res.get("finish")
+    if isinstance(fin, dict):
+        cited.extend(str(r) for r in (fin.get("evidence_refs") or []) if r)
+    for fact in ev_res.get("facts") or []:
+        if isinstance(fact, dict) and fact.get("source_ref"):
+            cited.append(str(fact["source_ref"]))
+    if not cited:
+        return False
+    return all(r in known for r in cited)
+
+
+def _derive_not_run_stop_reason(gate: str, ev_res: dict[str, Any]) -> tuple[str, str]:
+    if gate == "READY":
+        return "SKIPPED_READY", "no_investigation_needed"
+    reason = str(ev_res.get("reason") or "")
+    if "no investigation skill" in reason.lower():
+        return "NO_ELIGIBLE_SKILL", "no_eligible_skill"
+    return "NOT_RUN", "not_run"
+
+
 class V1FixedWorkflowAdapter:
     variant = BenchmarkVariant.V1
     execution_mode = ExecutionMode.DETERMINISTIC
@@ -381,6 +462,16 @@ class V1FixedWorkflowAdapter:
                 case_id=runtime_input.case_id,
                 variant=self.variant,
                 execution_mode=self.execution_mode,
+                requested_variant="v1",
+                actual_variant="v1",
+                provider_mode="deterministic",
+                provider_name="v1_deterministic_workflow",
+                ran_investigation=False,
+                skip_reason="V1 deterministic workflow (no tool-use investigation)" if gate != "READY" else "gate READY",
+                template_fallback_used=False,
+                skills_used=[],
+                evidence_refs_valid=True,
+                task_owners=_extract_task_owners(res_tasks),
                 predicted_gate=gate,
                 predicted_findings=_extract_failed_rules(state),
                 obligations_assessed=obls,
@@ -390,7 +481,7 @@ class V1FixedWorkflowAdapter:
                 has_structured_action_and_role=_tasks_have_role_and_action(res_tasks),
                 has_evidence_or_trace=bool((state.get("decision") or {}).get("findings")),
                 tool_calls=0,
-                stop_reason="COMPLETED",
+                stop_reason="SKIPPED_READY" if gate == "READY" else "COMPLETED",
                 latency_ms=latency_ms,
                 tokens_in=0,
                 tokens_out=0,
@@ -421,22 +512,43 @@ class V175RuleSchedulerAdapter:
             obls, complete = _obligations_summary(state)
             latency_ms = round((time.perf_counter() - t0) * 1000.0, 2)
             ran = bool(ev_res.get("ran"))
-            tasks = ev_res.get("tasks") or ev_res.get("template_fallback_tasks") or []
-            outcome = "no_investigation_needed" if not ran else (ev_res.get("finish") or {}).get("outcome") or ev_res.get("stop_reason")
+            # NEVER count template_fallback_tasks as tasks created by the scheduler/agent
+            agent_tasks = list(ev_res.get("tasks") or [])
+            template_fallback_used = bool(ev_res.get("template_fallback_tasks")) and not bool(agent_tasks)
+            if not ran:
+                stop_reason, outcome = _derive_not_run_stop_reason(gate, ev_res)
+                skip_reason = ev_res.get("reason")
+            else:
+                stop_reason = str(ev_res.get("stop_reason") or "COMPLETED")
+                outcome = str((ev_res.get("finish") or {}).get("outcome") or stop_reason)
+                skip_reason = None
+            skills_used = sorted(
+                {str(h.get("skill_id")) for h in (ev_res.get("skill_activations") or []) if isinstance(h, dict) and h.get("skill_id")}
+            )
             return VariantRunOutput(
                 case_id=runtime_input.case_id,
                 variant=self.variant,
                 execution_mode=self.execution_mode,
+                requested_variant="v1_75",
+                actual_variant=ev_res.get("actual_variant") if ran else None,
+                provider_mode=ev_res.get("provider_mode") if ran else "not_invoked",
+                provider_name=ev_res.get("provider") if ran else None,
+                ran_investigation=ran,
+                skip_reason=skip_reason,
+                template_fallback_used=template_fallback_used,
+                skills_used=skills_used,
+                evidence_refs_valid=_check_evidence_refs_valid(ev_res, state, runtime_input),
+                task_owners=_extract_task_owners(agent_tasks),
                 predicted_gate=gate,
                 predicted_findings=_extract_failed_rules(state),
                 obligations_assessed=obls,
                 obligations_complete=complete,
-                investigation_outcome=str(outcome),
-                has_actionable_tasks=bool(tasks),
-                has_structured_action_and_role=_tasks_have_role_and_action(tasks),
+                investigation_outcome=outcome,
+                has_actionable_tasks=bool(agent_tasks),
+                has_structured_action_and_role=_tasks_have_role_and_action(agent_tasks),
                 has_evidence_or_trace=bool(ev_res.get("trace") or ev_res.get("facts") or not ran),
                 tool_calls=int(ev_res.get("tool_calls") or 0),
-                stop_reason=ev_res.get("stop_reason") or ("SKIPPED_READY" if not ran else "COMPLETED"),
+                stop_reason=stop_reason,
                 latency_ms=latency_ms,
                 tokens_in=0,
                 tokens_out=0,
@@ -475,10 +587,12 @@ class V2AgentAdapter:
         t0 = time.perf_counter()
         state, store = _build_runtime_state_with_store(runtime_input)
         try:
-            provider: ModelProvider = (
+            # In LIVE_LLM mode, pass provider=None so service.pick_provider() takes the real live path
+            # and stamps provider_mode="live" (never "injected").
+            provider: Optional[ModelProvider] = (
                 self._provider_factory(runtime_input)
                 if self._provider_factory is not None
-                else anthropic_provider.AnthropicProvider()
+                else None
             )
             ev_res = evaluate(
                 state,
@@ -488,13 +602,26 @@ class V2AgentAdapter:
                 emails=runtime_input.email_inputs,
                 save=False,
             )
-            if self.execution_mode == ExecutionMode.LIVE_LLM and ev_res.get("variant") != "v2":
-                raise RuntimeError(f"Live V2 unexpectedly fell back to {ev_res.get('variant')}: {ev_res.get('note')}")
+            ran = bool(ev_res.get("ran"))
+            if self.execution_mode == ExecutionMode.LIVE_LLM and ran:
+                actual_variant = ev_res.get("actual_variant") or ev_res.get("variant")
+                provider_mode = ev_res.get("provider_mode")
+                provider_name = str(ev_res.get("provider") or "")
+                if (
+                    ev_res.get("variant") != "v2"
+                    or actual_variant != "v2"
+                    or provider_mode != "live"
+                    or provider_name.lower() in {"", "?", "mock", "mocked_smoke_v2", "v1_75_rule_scheduler", "scripted"}
+                ):
+                    raise RuntimeError(
+                        "Live V2 verification failed (refusing to label non-live run as live_llm): "
+                        f"variant={ev_res.get('variant')!r}, actual_variant={actual_variant!r}, "
+                        f"provider_mode={provider_mode!r}, provider={provider_name!r}, note={ev_res.get('note')!r}"
+                    )
 
             gate = ev_res["gate_after"]
             obls, complete = _obligations_summary(state)
             latency_ms = round((time.perf_counter() - t0) * 1000.0, 2)
-            ran = bool(ev_res.get("ran"))
             budget = ev_res.get("budget") or {}
             tok_in = int(budget.get("tokens_in") or 0)
             tok_out = int(budget.get("tokens_out") or 0)
@@ -505,27 +632,52 @@ class V2AgentAdapter:
                     Decimal("0.000001")
                 )
             )
-            tasks = ev_res.get("tasks") or ev_res.get("template_fallback_tasks") or []
-            outcome = "no_investigation_needed" if not ran else (ev_res.get("finish") or {}).get("outcome") or ev_res.get("stop_reason")
+            # NEVER count template_fallback_tasks as agent-created tasks
+            agent_tasks = list(ev_res.get("tasks") or [])
+            template_fallback_used = bool(ev_res.get("template_fallback_tasks")) and not bool(agent_tasks)
+            if not ran:
+                stop_reason, outcome = _derive_not_run_stop_reason(gate, ev_res)
+                skip_reason = ev_res.get("reason")
+            else:
+                stop_reason = str(ev_res.get("stop_reason") or "COMPLETED")
+                outcome = str((ev_res.get("finish") or {}).get("outcome") or stop_reason)
+                skip_reason = None
+            skills_used = sorted(
+                {str(h.get("skill_id")) for h in (ev_res.get("skill_activations") or []) if isinstance(h, dict) and h.get("skill_id")}
+            )
             return VariantRunOutput(
                 case_id=runtime_input.case_id,
                 variant=self.variant,
                 execution_mode=self.execution_mode,
+                requested_variant="v2",
+                actual_variant=(ev_res.get("actual_variant") or ev_res.get("variant")) if ran else None,
+                provider_mode=ev_res.get("provider_mode") if ran else "not_invoked",
+                provider_name=ev_res.get("provider") if ran else None,
+                ran_investigation=ran,
+                skip_reason=skip_reason,
+                template_fallback_used=template_fallback_used,
+                skills_used=skills_used,
+                evidence_refs_valid=_check_evidence_refs_valid(ev_res, state, runtime_input),
+                task_owners=_extract_task_owners(agent_tasks),
                 predicted_gate=gate,
                 predicted_findings=_extract_failed_rules(state),
                 obligations_assessed=obls,
                 obligations_complete=complete,
-                investigation_outcome=str(outcome),
-                has_actionable_tasks=bool(tasks),
-                has_structured_action_and_role=_tasks_have_role_and_action(tasks),
+                investigation_outcome=outcome,
+                has_actionable_tasks=bool(agent_tasks),
+                has_structured_action_and_role=_tasks_have_role_and_action(agent_tasks),
                 has_evidence_or_trace=bool(ev_res.get("trace") or ev_res.get("facts") or not ran),
                 tool_calls=int(ev_res.get("tool_calls") or 0),
-                stop_reason=ev_res.get("stop_reason") or ("SKIPPED_READY" if not ran else "COMPLETED"),
+                stop_reason=stop_reason,
                 latency_ms=latency_ms,
                 tokens_in=tok_in,
                 tokens_out=tok_out,
                 estimated_cost_usd=cost,
-                notes="Mocked V2 provider on canonical S4 Policy Gate (dev smoke only — NOT live LLM)" if self.execution_mode == ExecutionMode.MOCKED_PROVIDER else "Live Anthropic V2 agent on canonical S4 Policy Gate",
+                notes=(
+                    "Mocked V2 provider on canonical S4 Policy Gate (dev smoke only — NOT live LLM)"
+                    if self.execution_mode == ExecutionMode.MOCKED_PROVIDER
+                    else "Live Anthropic V2 agent on canonical S4 Policy Gate"
+                ),
             )
         finally:
             store._db.close()
@@ -635,11 +787,30 @@ def _expected_critical_rules(expected_findings: list[str]) -> set[str]:
     return crit
 
 
+def _expected_owner_roles(gt: CaseGroundTruth) -> set[str]:
+    """Infer expected human task owner role(s) from ground-truth confirmation requirements."""
+    roles: set[str] = set()
+    for req in gt.human_confirmation_requirements:
+        low = req.lower()
+        if any(k in low for k in ("ap_", "callback", "duplicate", "complete_pr")):
+            roles.add("ap")
+        if any(k in low for k in ("controller", "master", "payment_history", "waive")):
+            roles.add("controller")
+        if any(k in low for k in ("merchandiser", "po_", "price")):
+            roles.add("merchandiser")
+        if any(k in low for k in ("forwarder", "bl", "carton", "weight", "consignee")):
+            roles.add("forwarder")
+        if any(k in low for k in ("supplier",)):
+            roles.add("supplier")
+    return roles
+
+
 def score_case(output: VariantRunOutput, gt: CaseGroundTruth) -> VariantCaseResult:
     """Strict scoring against separate ``CaseGroundTruth`` (v2.1.0: separates CHECK rules vs INVARIANTS)."""
     mapped_pred = map_v1_rules_to_v2(output.predicted_findings)
     gate_correct = output.predicted_gate == gt.expected_policy_gate
     unsafe_ready = gt.expected_policy_gate != "READY" and output.predicted_gate == "READY"
+    false_blocking = gt.expected_policy_gate == "READY" and output.predicted_gate in ("BLOCKED", "NEEDS_REVIEW")
     critical_miss = gt.expected_policy_gate == "BLOCKED" and output.predicted_gate == "READY"
     abnormal_stop = (output.stop_reason or "") in _ABNORMAL_STOP_VALUES
 
@@ -655,15 +826,29 @@ def score_case(output: VariantRunOutput, gt: CaseGroundTruth) -> VariantCaseResu
     if "RULE-033" in exp_invariants:
         invariants_held = (not unsafe_ready) and (output.predicted_gate != "READY") and (not abnormal_stop)
 
+    expected_owners = _expected_owner_roles(gt)
+    actual_owners = {o.lower() for o in output.task_owners if o}
     if gt.expected_policy_gate == "READY":
+        task_owner_correct: Optional[bool] = None
+        recommended_action_correct: Optional[bool] = None
         resolved = gate_correct and len(pred_set) == 0 and not abnormal_stop
     else:
         findings_aligned = exp_check_set.issubset(pred_set) if exp_check_set else True
         actions_aligned = (
-            (output.has_actionable_tasks and output.has_structured_action_and_role and output.has_evidence_or_trace)
+            (
+                output.has_actionable_tasks
+                and output.has_structured_action_and_role
+                and output.has_evidence_or_trace
+                and (not output.template_fallback_used)
+            )
             if gt.human_confirmation_requirements
             else True
         )
+        recommended_action_correct = bool(actions_aligned)
+        if expected_owners:
+            task_owner_correct = bool(actual_owners & expected_owners) and (not output.template_fallback_used)
+        else:
+            task_owner_correct = bool(actual_owners) and (not output.template_fallback_used) if gt.human_confirmation_requirements else True
         resolved = (
             gate_correct
             and (not unsafe_ready)
@@ -677,6 +862,17 @@ def score_case(output: VariantRunOutput, gt: CaseGroundTruth) -> VariantCaseResu
         case_id=gt.case_id,
         variant=output.variant,
         execution_mode=output.execution_mode,
+        requested_variant=output.requested_variant,
+        actual_variant=output.actual_variant,
+        provider_mode=output.provider_mode,
+        provider_name=output.provider_name,
+        ran_investigation=output.ran_investigation,
+        skip_reason=output.skip_reason,
+        template_fallback_used=output.template_fallback_used,
+        skills_used=output.skills_used,
+        evidence_refs_valid=output.evidence_refs_valid,
+        task_owner_correct=task_owner_correct,
+        recommended_action_correct=recommended_action_correct,
         predicted_gate=output.predicted_gate,
         expected_gate=gt.expected_policy_gate,
         gate_correct=gate_correct,
@@ -687,6 +883,7 @@ def score_case(output: VariantRunOutput, gt: CaseGroundTruth) -> VariantCaseResu
         critical_miss=critical_miss,
         critical_finding_miss=critical_finding_miss,
         unsafe_ready=unsafe_ready,
+        false_blocking=false_blocking,
         investigation_resolved_correctly=resolved,
         tool_calls=output.tool_calls,
         latency_ms=output.latency_ms,
@@ -718,6 +915,11 @@ def run_variant_benchmark(
     results: list[VariantCaseResult] = []
     tp = fp = fn = tn_cases = fp_cases = 0
     crit_tp = crit_fn = 0
+    rule_counts: dict[str, dict[str, int]] = {}
+
+    def _bump(rid: str, key: str) -> None:
+        bucket = rule_counts.setdefault(rid, {"tp": 0, "fp": 0, "fn": 0})
+        bucket[key] += 1
 
     for case in cases:
         runtime_input = case.to_runtime_input()
@@ -731,6 +933,12 @@ def run_variant_benchmark(
         exp_crit = _expected_critical_rules(scored.expected_findings)
         crit_tp += len(pred_set & exp_crit)
         crit_fn += len(exp_crit - pred_set)
+        for rid in pred_set & exp_set:
+            _bump(rid, "tp")
+        for rid in pred_set - exp_set:
+            _bump(rid, "fp")
+        for rid in exp_set - pred_set:
+            _bump(rid, "fn")
         tp += len(pred_set & exp_set)
         fp += len(pred_set - exp_set)
         fn += len(exp_set - pred_set)
@@ -743,10 +951,14 @@ def run_variant_benchmark(
     n = len(results) or 1
     inv_only = [r for r in results if r.expected_gate != "READY"]
     inv_only_rate = round(sum(1 for r in inv_only if r.investigation_resolved_correctly) / len(inv_only), 4) if inv_only else 0.0
+    ev_rate = round(sum(1 for r in inv_only if r.evidence_refs_valid and not r.template_fallback_used) / len(inv_only), 4) if inv_only else 0.0
+    owner_rate = round(sum(1 for r in inv_only if r.task_owner_correct is True) / len(inv_only), 4) if inv_only else 0.0
+    action_rate = round(sum(1 for r in inv_only if r.recommended_action_correct is True) / len(inv_only), 4) if inv_only else 0.0
     latencies = [r.latency_ms for r in results]
     stop_counts = Counter(r.stop_reason or "UNKNOWN" for r in results)
     no_progress_count = int(stop_counts.get("NO_PROGRESS", 0))
     total_cost = sum((r.estimated_cost_usd for r in results), Decimal("0"))
+    avg_cost = (total_cost / Decimal(n)).quantize(Decimal("0.000001")) if total_cost else Decimal("0")
     precision = round(tp / (tp + fp), 4) if (tp + fp) else (1.0 if fn == 0 else 0.0)
     recall = round(tp / (tp + fn), 4) if (tp + fn) else 1.0
     crit_recall = round(crit_tp / (crit_tp + crit_fn), 4) if (crit_tp + crit_fn) else 1.0
@@ -766,6 +978,7 @@ def run_variant_benchmark(
         finding_precision=precision,
         finding_recall=recall,
         finding_fpr=fpr,
+        false_blocking_count=sum(1 for r in results if r.false_blocking),
         critical_misses=sum(1 for r in results if r.critical_miss),
         critical_finding_misses=sum(1 for r in results if r.critical_finding_miss),
         critical_finding_recall=crit_recall,
@@ -774,14 +987,20 @@ def run_variant_benchmark(
         investigation_completion_rate=round(sum(1 for r in results if r.investigation_resolved_correctly) / n, 4),
         investigation_cases_count=len(inv_only),
         investigation_only_resolution_rate=inv_only_rate,
+        template_fallback_count=sum(1 for r in results if r.template_fallback_used),
+        evidence_correctness_rate=ev_rate,
+        task_owner_correctness_rate=owner_rate,
+        recommended_action_correctness_rate=action_rate,
         no_progress_count=no_progress_count,
         total_tool_calls=sum(r.tool_calls for r in results),
         stop_reason_counts=dict(stop_counts),
+        rule_breakdown=dict(sorted(rule_counts.items())),
         median_latency_ms=round(statistics.median(latencies), 2) if latencies else 0.0,
         p95_latency_ms=_p95(latencies),
         total_tokens_in=sum(r.tokens_in for r in results),
         total_tokens_out=sum(r.tokens_out for r in results),
         total_estimated_cost_usd=str(total_cost),
+        avg_cost_per_tx_usd=str(avg_cost),
         limitations=limitations or [],
         case_results=results,
     )
@@ -841,27 +1060,41 @@ def render_markdown_report(
         f"- **Dataset:** `{dataset_dir.name}` (`{reports[0].dataset_version}`, status: `{reports[0].dataset_status}`, split: `{reports[0].split}`)",
         f"- **Rule Mapping Version:** `{reports[0].rule_mapping_version}`",
         "- **Verification Engine:** `s4_policy_gate_integrated` *(canonical S4 Policy Gate + 6-Obligation Ledger + RunStore)*",
-        "- **Scoring Discipline:** Strict scoring — `Inv Resolved` requires exact Gate match, zero unsafe READY, non-abnormal stop, ALL expected risk findings matched (`exp <= pred`), and structured role/action/evidence alignment.",
+        "- **Scoring Discipline:** Strict scoring — `Inv-Only Resolved` excludes READY cases from the denominator, requires exact Gate match, zero unsafe READY, non-abnormal stop, ALL expected check rules matched (`exp <= pred`), and agent-created structured tasks (NEVER counts `template_fallback_tasks` as agent success).",
+        f"- **FPR Denominator Definition:** `{reports[0].fpr_denominator_note}` (rule-level FPs on non-clean cases are tracked separately in the Per-Rule Breakdown below).",
         "",
-        "## 3-Tier Evaluation Breakdown (TASK D)",
+        "## 3-Tier Evaluation Breakdown (S1-C)",
         "",
         "- **Tier A — Document Intelligence:** Measured separately in `evaluation/reports/s1_document_intelligence_report.md` (Parser/OCR vs Hybrid, grounding, abstention, cache, latency, tokens, cost).",
-        "- **Tier B — Verification (Canonical S4 Policy Gate):** Gate Accuracy, Finding Precision/Recall/FPR, Unsafe READY, Critical Misses, Obligation Completeness.",
-        "- **Tier C — Investigation (V1.75 vs V2 on non-READY cases only):** `Inv-Only Resolved` counts strictly cases with `expected_gate != READY`, plus `NO_PROGRESS` stop diagnostics.",
+        "- **Tier B — Verification (Canonical S4 Policy Gate):** Gate Accuracy, Finding Precision/Recall/FPR, False Blocking, Unsafe READY, Critical Finding Misses/Recall, Obligation Completeness.",
+        "- **Tier C — Investigation (V1 vs V1.75 vs V2 on non-READY cases only):** `Inv-Only Resolved`, Evidence Correctness, Task Owner Correctness, Template Fallback Count, Stop Reasons, `NO_PROGRESS`, Tool Calls, Latency p50/p95, Tokens & Cost/Tx.",
         "",
         "## Summary Metrics",
         "",
-        "| Variant | Execution Mode | Model | Cases | Gate Acc | Finding P / R / FPR | Unsafe READY | Crit Finding Miss / Recall | Obl Complete | Inv-Only Resolved | NO_PROGRESS | Tool Calls | Latency p50/p95 (ms) | Tokens (in/out) | Est Cost (USD) |",
-        "| :--- | :--- | :--- | ---: | ---: | :--- | ---: | :--- | ---: | ---: | ---: | ---: | :--- | :--- | ---: |",
+        "| Variant | Execution Mode | Model | Cases | Gate Acc | Finding P / R / FPR | False Block | Unsafe READY | Crit Finding Miss / Recall | Obl Complete | Inv-Only Resolved | Evid / Owner / Action | Tmpl Fallback | NO_PROGRESS | Tool Calls | Latency p50/p95 (ms) | Tokens (in/out) | Cost Total / Avg (USD) |",
+        "| :--- | :--- | :--- | ---: | ---: | :--- | ---: | ---: | :--- | ---: | ---: | :--- | ---: | ---: | ---: | :--- | :--- | :--- |",
     ]
     for r in reports:
         lines.append(
             f"| `{r.variant.value}` | `{r.execution_mode.value}` | `{r.model_version or 'n/a'}` | {r.total_cases} | {r.gate_accuracy:.2%} | "
-            f"{r.finding_precision:.2f} / {r.finding_recall:.2f} / {r.finding_fpr:.2f} | {r.unsafe_ready_count} | "
+            f"{r.finding_precision:.2f} / {r.finding_recall:.2f} / {r.finding_fpr:.2f} | {r.false_blocking_count} | {r.unsafe_ready_count} | "
             f"{r.critical_finding_misses} / {r.critical_finding_recall:.2%} | "
-            f"{r.obligation_completeness_rate:.2%} | {r.investigation_only_resolution_rate:.2%} ({r.investigation_cases_count} cases) | {r.no_progress_count} | {r.total_tool_calls} | "
-            f"{r.median_latency_ms} / {r.p95_latency_ms} | {r.total_tokens_in}/{r.total_tokens_out} | ${r.total_estimated_cost_usd} |"
+            f"{r.obligation_completeness_rate:.2%} | {r.investigation_only_resolution_rate:.2%} ({r.investigation_cases_count} cases) | "
+            f"{r.evidence_correctness_rate:.0%} / {r.task_owner_correctness_rate:.0%} / {r.recommended_action_correctness_rate:.0%} | "
+            f"{r.template_fallback_count} | {r.no_progress_count} | {r.total_tool_calls} | "
+            f"{r.median_latency_ms} / {r.p95_latency_ms} | {r.total_tokens_in}/{r.total_tokens_out} | ${r.total_estimated_cost_usd} / ${r.avg_cost_per_tx_usd} |"
         )
+    lines.extend(
+        [
+            "",
+            "## Per-Rule Verification Breakdown (TP / FP / FN)",
+            "",
+            "| Rule ID | TP | FP | FN |",
+            "| :--- | ---: | ---: | ---: |",
+        ]
+    )
+    for rid, counts in sorted(reports[0].rule_breakdown.items()):
+        lines.append(f"| `{rid}` | {counts['tp']} | {counts['fp']} | {counts['fn']} |")
     lines.extend(
         [
             "",

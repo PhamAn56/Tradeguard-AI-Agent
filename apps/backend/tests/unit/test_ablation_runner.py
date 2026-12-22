@@ -192,3 +192,217 @@ def test_strict_scoring_rejects_partial_finding_match():
     scored = score_case(partial_out, gt)
     assert scored.gate_correct is True
     assert scored.investigation_resolved_correctly is False
+
+
+def test_s1a_live_v2_ready_case_does_not_crash_and_records_skip_reason(monkeypatch):
+    """S1-A: Gate READY returns ran=False without variant; LIVE_LLM adapter must NOT crash."""
+    from app.agents.providers import anthropic_provider
+
+    class _DummyLiveAnthropic:
+        name = "anthropic"
+        model = "claude-test-live"
+
+        def complete(self, system, messages, tools):  # pragma: no cover - must never be called on READY
+            raise AssertionError("LLM must never be called when Policy Gate is READY")
+
+    monkeypatch.setattr(anthropic_provider, "available", lambda: True)
+    monkeypatch.setattr(anthropic_provider, "AnthropicProvider", _DummyLiveAnthropic)
+
+    ds_dir = REPO_ROOT / "datasets" / "evaluation" / "v2_candidate"
+    cases, errs = load_jsonl_cases(ds_dir / "dev_candidate.jsonl")
+    assert not errs
+    ready_case = next(c for c in cases if c.case_id == "IND-DEV-001")
+
+    adapter = V2AgentAdapter(provider_factory=None)
+    assert adapter.execution_mode == ExecutionMode.LIVE_LLM
+    out = adapter.run_runtime_case(ready_case.to_runtime_input())
+    assert out.predicted_gate == "READY"
+    assert out.ran_investigation is False
+    assert out.stop_reason == "SKIPPED_READY"
+    assert out.provider_mode == "not_invoked"
+    assert out.actual_variant is None
+    assert out.skip_reason and "READY" in out.skip_reason
+    assert out.tool_calls == 0
+    assert out.template_fallback_used is False
+
+
+def test_s1a_no_eligible_skill_does_not_crash_and_never_counts_template_fallback(monkeypatch):
+    """S1-A: When no skill covers open obligations, ran=False must not crash LIVE_LLM and template tasks are not agent success."""
+    from app.agents.providers import anthropic_provider
+    from app.agents.runtime import service as runtime_service
+
+    class _DummyLiveAnthropic:
+        name = "anthropic"
+        model = "claude-test-live"
+
+        def complete(self, system, messages, tools):  # pragma: no cover
+            raise AssertionError("LLM must not be called when no skill is eligible")
+
+    monkeypatch.setattr(anthropic_provider, "available", lambda: True)
+    monkeypatch.setattr(anthropic_provider, "AnthropicProvider", _DummyLiveAnthropic)
+    monkeypatch.setattr(runtime_service, "active_skills", lambda opens: [])
+
+    ds_dir = REPO_ROOT / "datasets" / "evaluation" / "v2_candidate"
+    cases, _ = load_jsonl_cases(ds_dir / "dev_candidate.jsonl")
+    blocked_case = next(c for c in cases if c.case_id == "IND-DEV-007")
+
+    adapter = V2AgentAdapter(provider_factory=None)
+    out = adapter.run_runtime_case(blocked_case.to_runtime_input())
+    assert out.predicted_gate == "BLOCKED"
+    assert out.ran_investigation is False
+    assert out.stop_reason == "NO_ELIGIBLE_SKILL"
+    assert out.provider_mode == "not_invoked"
+    assert out.skip_reason and "no investigation skill" in out.skip_reason.lower()
+    assert out.template_fallback_used is True
+    # Template fallback tasks MUST NOT be counted as agent-created actionable tasks
+    assert out.has_actionable_tasks is False
+    assert out.has_structured_action_and_role is False
+
+
+def test_s1a_live_v2_success_verifies_real_live_provider_mode(monkeypatch):
+    """S1-A: Live V2 passes provider=None to evaluate() so service stamps provider_mode='live' (never 'injected')."""
+    from app.agents.providers import anthropic_provider
+    from app.agents.providers.base import ModelTurn
+    from app.agents.providers.scripted import call as tool_call
+
+    class _SimulatedLiveAnthropic:
+        name = "anthropic"
+        model = "claude-sonnet-live-sim"
+
+        def __init__(self) -> None:
+            self._step = 0
+
+        def complete(self, system, messages, tools):
+            allowed = {t["name"] for t in tools}
+            self._step += 1
+            if self._step == 1 and "select_skill" in allowed:
+                return ModelTurn(
+                    tool_calls=[tool_call("select_skill", skill_id="SKILL-007", reason="Investigate OBL-BEN")],
+                    tokens_in=120,
+                    tokens_out=30,
+                )
+            if self._step == 2 and "create_task" in allowed:
+                return ModelTurn(
+                    tool_calls=[
+                        tool_call(
+                            "create_task",
+                            owner_role="AP",
+                            title="Callback verified master phone to confirm bank change",
+                            closes="OBL-BEN",
+                            evidence_refs=["PAY-002"],
+                        )
+                    ],
+                    tokens_in=150,
+                    tokens_out=45,
+                )
+            return ModelTurn(
+                tool_calls=[
+                    tool_call(
+                        "finish",
+                        summary="Beneficiary mismatch investigated; AP callback required.",
+                        outcome="needs_human",
+                        evidence_refs=["PAY-002"],
+                    )
+                ],
+                tokens_in=110,
+                tokens_out=25,
+            )
+
+    monkeypatch.setattr(anthropic_provider, "available", lambda: True)
+    monkeypatch.setattr(anthropic_provider, "AnthropicProvider", _SimulatedLiveAnthropic)
+
+    ds_dir = REPO_ROOT / "datasets" / "evaluation" / "v2_candidate"
+    cases, _ = load_jsonl_cases(ds_dir / "dev_candidate.jsonl")
+    blocked_case = next(c for c in cases if c.case_id == "IND-DEV-007")
+
+    adapter = V2AgentAdapter(provider_factory=None)
+    out = adapter.run_runtime_case(blocked_case.to_runtime_input())
+    assert out.execution_mode == ExecutionMode.LIVE_LLM
+    assert out.ran_investigation is True
+    assert out.requested_variant == "v2"
+    assert out.actual_variant == "v2"
+    assert out.provider_mode == "live"
+    assert out.provider_name == "anthropic"
+    assert out.has_actionable_tasks is True
+    assert out.template_fallback_used is False
+    assert out.tokens_in == 380
+    assert out.tokens_out == 100
+    assert out.estimated_cost_usd > 0
+
+
+def test_s1a_live_v2_refuses_silent_deterministic_fallback(monkeypatch):
+    """S1-A: If service falls back to V1.75 deterministic_fallback, LIVE_LLM adapter MUST refuse to label it live_llm."""
+    from app.agents.providers import anthropic_provider
+    from app.agents.providers.base import ProviderError
+
+    class _InitOkThenFail:
+        calls = 0
+        name = "anthropic"
+        model = "claude-test"
+
+        def __init__(self) -> None:
+            _InitOkThenFail.calls += 1
+            if _InitOkThenFail.calls > 1:
+                raise ProviderError("provider became unavailable mid-run")
+
+    monkeypatch.setattr(anthropic_provider, "available", lambda: True)
+    monkeypatch.setattr(anthropic_provider, "AnthropicProvider", _InitOkThenFail)
+
+    ds_dir = REPO_ROOT / "datasets" / "evaluation" / "v2_candidate"
+    cases, _ = load_jsonl_cases(ds_dir / "dev_candidate.jsonl")
+    blocked_case = next(c for c in cases if c.case_id == "IND-DEV-007")
+
+    adapter = V2AgentAdapter(provider_factory=None)
+    with pytest.raises(RuntimeError, match="refusing to label non-live run as live_llm"):
+        adapter.run_runtime_case(blocked_case.to_runtime_input())
+
+
+def test_s1a_provider_timeout_records_system_failure_and_excludes_template_fallback(monkeypatch):
+    """S1-A: Provider timeout -> SYSTEM_FAILURE, template_fallback_used=True, has_actionable_tasks=False, resolved=False."""
+    from app.agents.providers.base import ProviderError
+    from app.evaluation.s4_ablation_runner import score_case
+
+    class _TimeoutProvider:
+        name = "mocked_timeout"
+        model = "mocked-timeout"
+
+        def complete(self, system, messages, tools):
+            raise ProviderError("Request timed out after 30s")
+
+    ds_dir = REPO_ROOT / "datasets" / "evaluation" / "v2_candidate"
+    cases, _ = load_jsonl_cases(ds_dir / "dev_candidate.jsonl")
+    blocked_case = next(c for c in cases if c.case_id == "IND-DEV-007")
+
+    adapter = V2AgentAdapter(provider_factory=lambda _rt: _TimeoutProvider())
+    out = adapter.run_runtime_case(blocked_case.to_runtime_input())
+    assert out.stop_reason == "SYSTEM_FAILURE"
+    assert out.template_fallback_used is True
+    assert out.has_actionable_tasks is False
+    scored = score_case(out, blocked_case.to_ground_truth())
+    assert scored.investigation_resolved_correctly is False
+
+
+def test_s1a_honest_interface_rejects_live_llm_with_mock_or_fallback_metadata():
+    """VariantRunOutput model validator must reject any live_llm output stamped with non-live provider metadata."""
+    with pytest.raises(ValueError, match="provider_mode"):
+        VariantRunOutput(
+            case_id="BAD-LIVE-1",
+            variant=BenchmarkVariant.V2,
+            execution_mode=ExecutionMode.LIVE_LLM,
+            ran_investigation=True,
+            actual_variant="v2",
+            provider_mode="deterministic_fallback",
+            provider_name="v1_75_rule_scheduler",
+            predicted_gate="BLOCKED",
+        )
+    with pytest.raises(ValueError, match="provider_mode"):
+        VariantRunOutput(
+            case_id="BAD-LIVE-2",
+            variant=BenchmarkVariant.V2,
+            execution_mode=ExecutionMode.LIVE_LLM,
+            ran_investigation=True,
+            actual_variant="v2",
+            provider_mode="injected",
+            provider_name="mocked_smoke_v2",
+            predicted_gate="BLOCKED",
+        )

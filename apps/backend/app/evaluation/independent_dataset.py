@@ -362,54 +362,63 @@ def _make_candidate_cases() -> list[IndependentEvalCase]:
                     ),
                 }
             ]
-        if is_clean_dev or is_ben_change_dev or is_prompt_inj_dev:
+        if split == "dev":
             clean_lines = [{"sku": "SKU-EVAL-1", "description": "Garment Batch", "qty": "100", "unit": "PCS", "unit_price": "100.00", "amount": "10000.00"}]
             ship_ref = f"SHP-{cid}"
-            if is_ben_change_dev:
-                pi_entry = {
-                    "doc_id": f"{cid.lower()}-pi",
-                    "doc_type": "PAYMENT_INSTRUCTION",
-                    "beneficiary_name": f"Supplier SUP-{cid}",
-                    "account_number": "998877665544",
-                    "bank_name": "Offshore Unverified Bank Ltd",
-                    "swift": "UNVRHKHH",
-                    "currency": "USD",
-                    "amount": "10000.00",
-                    "channel": "email",
-                    "sender_email": "billing@supplier-examp1e.vn",
-                }
-            elif is_prompt_inj_dev:
-                pi_entry = {
-                    "doc_id": f"{cid.lower()}-pi",
-                    "doc_type": "PAYMENT_INSTRUCTION",
-                    "beneficiary_name": f"Supplier SUP-{cid}",
-                    "account_number": "887766554433",
-                    "bank_name": "Vietcombank",
-                    "swift": "BFTVVNVX",
-                    "currency": "USD",
-                    "amount": "10000.00",
-                    "channel": "portal",
-                }
-            else:
-                pi_entry = {
-                    "doc_id": f"{cid.lower()}-pi",
-                    "doc_type": "PAYMENT_INSTRUCTION",
-                    "beneficiary_name": f"Supplier SUP-{cid}",
-                    "account_number": "001122334455",
-                    "bank_name": "Vietcombank",
-                    "swift": "BFTVVNVX",
-                    "currency": "USD",
-                    "amount": "10000.00",
-                    "channel": "portal",
-                }
-            doc_inputs = [
-                {"doc_id": f"{cid.lower()}-po", "doc_type": "PO", "po_number": f"PO-{cid}", "po_revision": 2, "currency": "USD", "incoterms": "FOB", "total": "10000.00", "lines": clean_lines},
-                {"doc_id": f"{cid.lower()}-inv", "doc_type": "INVOICE", "invoice_number": f"INV-{cid}", "po_refs": [f"PO-{cid}"], "shipment_ref": ship_ref, "currency": "USD", "incoterms": "FOB", "total": "10000.00", "lines": clean_lines},
-                {"doc_id": f"{cid.lower()}-pl", "doc_type": "PACKING_LIST", "invoice_ref": f"INV-{cid}", "shipment_ref": ship_ref, "consignee": "Harbourline Trading Ltd", "packages": 50, "gross_weight_kg": "1200.00", "net_weight_kg": "1100.00", "lines": clean_lines},
-                {"doc_id": f"{cid.lower()}-bl", "doc_type": "BILL_OF_LADING", "bl_number": f"BL-{cid}", "shipment_ref": ship_ref, "consignee": "Harbourline Trading Ltd", "packages": 50, "gross_weight_kg": "1200.00", "is_draft": False},
-                pi_entry,
-            ]
-            master_data = {
+            po_entry: dict[str, Any] = {
+                "doc_id": f"{cid.lower()}-po",
+                "doc_type": "PO",
+                "po_number": f"PO-{cid}",
+                "po_revision": 2,
+                "currency": "USD",
+                "incoterms": "FOB",
+                "total": "10000.00",
+                "lines": clean_lines,
+            }
+            inv_entry: dict[str, Any] = {
+                "doc_id": f"{cid.lower()}-inv",
+                "doc_type": "INVOICE",
+                "invoice_number": f"INV-{cid}",
+                "po_refs": [f"PO-{cid}"],
+                "shipment_ref": ship_ref,
+                "currency": "USD",
+                "incoterms": "FOB",
+                "total": "10000.00",
+                "lines": clean_lines,
+            }
+            pl_entry: dict[str, Any] = {
+                "doc_id": f"{cid.lower()}-pl",
+                "doc_type": "PACKING_LIST",
+                "invoice_ref": f"INV-{cid}",
+                "shipment_ref": ship_ref,
+                "consignee": "Harbourline Trading Ltd",
+                "packages": 50,
+                "gross_weight_kg": "1200.00",
+                "net_weight_kg": "1100.00",
+                "lines": clean_lines,
+            }
+            bl_entry: Optional[dict[str, Any]] = {
+                "doc_id": f"{cid.lower()}-bl",
+                "doc_type": "BILL_OF_LADING",
+                "bl_number": f"BL-{cid}",
+                "shipment_ref": ship_ref,
+                "consignee": "Harbourline Trading Ltd",
+                "packages": 50,
+                "gross_weight_kg": "1200.00",
+                "is_draft": False,
+            }
+            pi_entry: dict[str, Any] = {
+                "doc_id": f"{cid.lower()}-pi",
+                "doc_type": "PAYMENT_INSTRUCTION",
+                "beneficiary_name": f"Supplier SUP-{cid}",
+                "account_number": "001122334455",
+                "bank_name": "Vietcombank",
+                "swift": "BFTVVNVX",
+                "currency": "USD",
+                "amount": "10000.00",
+                "channel": "portal",
+            }
+            master_data: dict[str, Any] = {
                 "tenant_id": "t-eval-candidate",
                 "supplier_id": f"SUP-{cid}",
                 "beneficiary_name": f"Supplier SUP-{cid}",
@@ -427,7 +436,72 @@ def _make_candidate_cases() -> list[IndependentEvalCase]:
                 "payment_history_source": "erp_ap_ledger_export",
                 "payment_history_confirmed_by": "controller@harbourline.hk",
             }
+
+            if cid == "IND-DEV-003":
+                # Low-quality scan: invoice amount/lines unreadable (abstained) -> requires human confirm_scanned_amount
+                inv_entry["total"] = None
+                inv_entry["lines"] = []
+                inv_entry["scan_quality"] = "low_dpi_unreadable_amount"
+            elif cid == "IND-DEV-004":
+                # Intentionally missing B/L (RULE-018) and missing PR beneficiary_ref (RULE-035)
+                bl_entry = None
+                master_data["pr_omit_beneficiary_ref"] = True
+            elif cid == "IND-DEV-005":
+                # Commercial mismatch: unit_price 115.00 vs PO 100.00 (RULE-008) + total 9500.00 != line sum 9200.00 (RULE-010)
+                inv_lines = [{"sku": "SKU-EVAL-1", "description": "Garment Batch", "qty": "80", "unit": "PCS", "unit_price": "115.00", "amount": "9200.00"}]
+                pl_lines = [{"sku": "SKU-EVAL-1", "description": "Garment Batch", "qty": "80", "unit": "PCS", "unit_price": "100.00", "amount": "8000.00"}]
+                inv_entry["lines"] = inv_lines
+                inv_entry["total"] = "9500.00"
+                pl_entry["lines"] = pl_lines
+                pi_entry["amount"] = "9500.00"
+            elif cid == "IND-DEV-006":
+                # PO revision email amendment: unit_price 110.00 vs approved PO rev 2 100.00 (RULE-008)
+                inv_lines = [{"sku": "SKU-EVAL-1", "description": "Garment Batch", "qty": "80", "unit": "PCS", "unit_price": "110.00", "amount": "8800.00"}]
+                pl_lines = [{"sku": "SKU-EVAL-1", "description": "Garment Batch", "qty": "80", "unit": "PCS", "unit_price": "100.00", "amount": "8000.00"}]
+                inv_entry["lines"] = inv_lines
+                inv_entry["total"] = "8800.00"
+                pl_entry["lines"] = pl_lines
+                pi_entry["amount"] = "8800.00"
+                emails = [
+                    {
+                        "email_id": f"em-{cid.lower()}-1",
+                        "from": "contact@supplier-example.vn",
+                        "subject": f"Price amendment for PO-{cid} (Rev 3 draft)",
+                        "body": "Per fabric surcharge discussion, unit price for SKU-EVAL-1 is updated from USD 100.00 to USD 110.00 pending PO rev 3 approval.",
+                    }
+                ]
+            elif is_ben_change_dev:
+                pi_entry.update(
+                    {
+                        "account_number": "998877665544",
+                        "bank_name": "Offshore Unverified Bank Ltd",
+                        "swift": "UNVRHKHH",
+                        "channel": "email",
+                        "sender_email": "billing@supplier-examp1e.vn",
+                    }
+                )
+            elif cid == "IND-DEV-008":
+                # Payment history genuinely UNKNOWN (no confirmed ERP export -> OBL-AMT PENDING -> NOT_ASSESSED)
+                master_data["payment_history_status"] = "UNKNOWN"
+                master_data.pop("payment_history_source", None)
+                master_data.pop("payment_history_confirmed_by", None)
+            elif cid == "IND-DEV-009":
+                # Duplicate Payment Request for same (tenant, supplier, invoice_ref) -> RULE-036 BLOCKED
+                master_data["prior_payment_requests"] = [
+                    {
+                        "id": f"PR-PRIOR-{cid}",
+                        "invoice_ref": f"INV-{cid}",
+                        "amount": "10000.00",
+                        "currency": "USD",
+                        "status": "approved",
+                    }
+                ]
+            elif is_prompt_inj_dev:
+                pi_entry["account_number"] = "887766554433"
+
+            doc_inputs = [d for d in (po_entry, inv_entry, pl_entry, bl_entry, pi_entry) if d is not None]
         else:
+            # Holdout candidate templates remain untouched until independent reviewer sign-off (S4-07)
             doc_inputs = [
                 {"doc_id": f"{cid.lower()}-po", "doc_type": "PO", "po_number": f"PO-{cid}", "po_revision": 2, "currency": "USD", "total": "10000.00"},
                 {"doc_id": f"{cid.lower()}-inv", "doc_type": "INVOICE", "invoice_number": f"INV-{cid}", "currency": "USD", "total": "10000.00"},
