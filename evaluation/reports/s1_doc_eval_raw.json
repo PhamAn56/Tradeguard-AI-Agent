@@ -1,30 +1,30 @@
 {
-  "generated_at": "2026-12-18T14:40:59+00:00",
+  "generated_at": "2026-12-22T04:30:23+00:00",
   "dataset_split": "synthetic_dev_only (NOT independent holdout)",
   "provider_mode": "mocked_offline_dev",
   "provider_status": "unavailable:ANTHROPIC_API_KEY_or_sdk_missing",
   "provider_model": "mock-haiku-dev",
   "environment": {
-    "tesseract_installed": false,
-    "docker_installed": false,
+    "tesseract_installed": true,
+    "docker_installed": true,
     "anthropic_api_configured": false
   },
   "modes": {
     "A_deterministic": {
       "mode": "deterministic",
-      "docs_evaluated": 14,
+      "docs_evaluated": 15,
       "classification_accuracy": 1.0,
-      "field_accuracy": 0.8182,
-      "fields_correct": 27,
-      "fields_total": 33,
-      "critical_field_accuracy": 0.7917,
+      "field_accuracy": 0.8286,
+      "fields_correct": 29,
+      "fields_total": 35,
+      "critical_field_accuracy": 0.8,
       "grounding_precision": null,
       "hallucination_false_acceptance_rate": 0.0,
       "abstention_rate": 0.0,
       "llm_fallback_rate": 0.0,
       "cache_hit_rate": 0.0,
-      "latency_p50_ms": 19.1,
-      "latency_p95_ms": 539.46,
+      "latency_p50_ms": 12.93,
+      "latency_p95_ms": 596.03,
       "tokens_in": 0,
       "tokens_out": 0,
       "estimated_cost_usd_total": "0",
@@ -43,7 +43,7 @@
           "tokens_in": 0,
           "tokens_out": 0,
           "estimated_cost_usd": "0",
-          "latency_ms": 539.46
+          "latency_ms": 105.3
         },
         {
           "doc_key": "invoice_pdf",
@@ -57,7 +57,7 @@
           "tokens_in": 0,
           "tokens_out": 0,
           "estimated_cost_usd": "0",
-          "latency_ms": 38.1
+          "latency_ms": 55.55
         },
         {
           "doc_key": "packing_list_pdf",
@@ -71,7 +71,7 @@
           "tokens_in": 0,
           "tokens_out": 0,
           "estimated_cost_usd": "0",
-          "latency_ms": 40.62
+          "latency_ms": 26.88
         },
         {
           "doc_key": "bill_of_lading_pdf",
@@ -85,7 +85,7 @@
           "tokens_in": 0,
           "tokens_out": 0,
           "estimated_cost_usd": "0",
-          "latency_ms": 31.19
+          "latency_ms": 21.7
         },
         {
           "doc_key": "payment_instruction_pdf",
@@ -99,7 +99,7 @@
           "tokens_in": 0,
           "tokens_out": 0,
           "estimated_cost_usd": "0",
-          "latency_ms": 45.17
+          "latency_ms": 25.47
         },
         {
           "doc_key": "po_xlsx",
@@ -113,7 +113,7 @@
           "tokens_in": 0,
           "tokens_out": 0,
           "estimated_cost_usd": "0",
-          "latency_ms": 19.1
+          "latency_ms": 8.08
         },
         {
           "doc_key": "invoice_xlsx",
@@ -127,7 +127,7 @@
           "tokens_in": 0,
           "tokens_out": 0,
           "estimated_cost_usd": "0",
-          "latency_ms": 13.02
+          "latency_ms": 6.34
         },
         {
           "doc_key": "packing_list_xlsx",
@@ -141,7 +141,7 @@
           "tokens_in": 0,
           "tokens_out": 0,
           "estimated_cost_usd": "0",
-          "latency_ms": 12.99
+          "latency_ms": 5.72
         },
         {
           "doc_key": "bill_of_lading_xlsx",
@@ -155,7 +155,7 @@
           "tokens_in": 0,
           "tokens_out": 0,
           "estimated_cost_usd": "0",
-          "latency_ms": 11.93
+          "latency_ms": 6.23
         },
         {
           "doc_key": "payment_instruction_xlsx",
@@ -169,7 +169,7 @@
           "tokens_in": 0,
           "tokens_out": 0,
           "estimated_cost_usd": "0",
-          "latency_ms": 8.99
+          "latency_ms": 4.93
         },
         {
           "doc_key": "unseen_layout_invoice_pdf",
@@ -183,7 +183,7 @@
           "tokens_in": 0,
           "tokens_out": 0,
           "estimated_cost_usd": "0",
-          "latency_ms": 9.61
+          "latency_ms": 7.44
         },
         {
           "doc_key": "unseen_layout_pi_pdf",
@@ -197,7 +197,7 @@
           "tokens_in": 0,
           "tokens_out": 0,
           "estimated_cost_usd": "0",
-          "latency_ms": 15.25
+          "latency_ms": 12.93
         },
         {
           "doc_key": "hallucination_probe_pi_pdf",
@@ -211,7 +211,7 @@
           "tokens_in": 0,
           "tokens_out": 0,
           "estimated_cost_usd": "0",
-          "latency_ms": 21.17
+          "latency_ms": 10.33
         },
         {
           "doc_key": "unreadable_blank_pdf",
@@ -225,30 +225,44 @@
           "tokens_in": 0,
           "tokens_out": 0,
           "estimated_cost_usd": "0",
-          "latency_ms": 2737.64
+          "latency_ms": 596.03
+        },
+        {
+          "doc_key": "scan_invoice_png",
+          "category": "scanned_image",
+          "source_mode": "deterministic",
+          "doc_type_ok": true,
+          "fields_ok": 2,
+          "fields_total": 2,
+          "fallback_triggered": false,
+          "cache_hit": false,
+          "tokens_in": 0,
+          "tokens_out": 0,
+          "estimated_cost_usd": "0",
+          "latency_ms": 769.73
         }
       ]
     },
     "B_hybrid_cold_cache": {
       "mode": "hybrid_cold_cache",
-      "docs_evaluated": 14,
+      "docs_evaluated": 15,
       "classification_accuracy": 1.0,
       "field_accuracy": 1.0,
-      "fields_correct": 33,
-      "fields_total": 33,
+      "fields_correct": 35,
+      "fields_total": 35,
       "critical_field_accuracy": 1.0,
-      "grounding_precision": 0.9747,
+      "grounding_precision": 0.978,
       "hallucination_false_acceptance_rate": 0.0,
-      "abstention_rate": 0.0253,
-      "llm_fallback_rate": 0.2857,
+      "abstention_rate": 0.022,
+      "llm_fallback_rate": 0.2667,
       "cache_hit_rate": 0.0,
-      "latency_p50_ms": 28.0,
-      "latency_p95_ms": 96.0,
+      "latency_p50_ms": 23.0,
+      "latency_p95_ms": 898.0,
       "tokens_in": 1810,
       "tokens_out": 400,
       "estimated_cost_usd_total": "0.003810",
-      "estimated_cost_usd_per_doc": "0.000272",
-      "estimated_cost_usd_per_pr_5docs": "0.001361",
+      "estimated_cost_usd_per_doc": "0.000254",
+      "estimated_cost_usd_per_pr_5docs": "0.001270",
       "per_doc": [
         {
           "doc_key": "po_pdf",
@@ -262,7 +276,7 @@
           "tokens_in": 0,
           "tokens_out": 0,
           "estimated_cost_usd": "0",
-          "latency_ms": 74.0
+          "latency_ms": 53.0
         },
         {
           "doc_key": "invoice_pdf",
@@ -276,7 +290,7 @@
           "tokens_in": 0,
           "tokens_out": 0,
           "estimated_cost_usd": "0",
-          "latency_ms": 96.0
+          "latency_ms": 60.0
         },
         {
           "doc_key": "packing_list_pdf",
@@ -290,7 +304,7 @@
           "tokens_in": 0,
           "tokens_out": 0,
           "estimated_cost_usd": "0",
-          "latency_ms": 62.0
+          "latency_ms": 47.0
         },
         {
           "doc_key": "bill_of_lading_pdf",
@@ -304,7 +318,7 @@
           "tokens_in": 0,
           "tokens_out": 0,
           "estimated_cost_usd": "0",
-          "latency_ms": 45.0
+          "latency_ms": 38.0
         },
         {
           "doc_key": "payment_instruction_pdf",
@@ -318,7 +332,7 @@
           "tokens_in": 0,
           "tokens_out": 0,
           "estimated_cost_usd": "0",
-          "latency_ms": 58.0
+          "latency_ms": 47.0
         },
         {
           "doc_key": "po_xlsx",
@@ -332,7 +346,7 @@
           "tokens_in": 0,
           "tokens_out": 0,
           "estimated_cost_usd": "0",
-          "latency_ms": 15.0
+          "latency_ms": 12.0
         },
         {
           "doc_key": "invoice_xlsx",
@@ -346,7 +360,7 @@
           "tokens_in": 0,
           "tokens_out": 0,
           "estimated_cost_usd": "0",
-          "latency_ms": 15.0
+          "latency_ms": 12.0
         },
         {
           "doc_key": "packing_list_xlsx",
@@ -360,7 +374,7 @@
           "tokens_in": 0,
           "tokens_out": 0,
           "estimated_cost_usd": "0",
-          "latency_ms": 13.0
+          "latency_ms": 10.0
         },
         {
           "doc_key": "bill_of_lading_xlsx",
@@ -374,7 +388,7 @@
           "tokens_in": 0,
           "tokens_out": 0,
           "estimated_cost_usd": "0",
-          "latency_ms": 12.0
+          "latency_ms": 9.0
         },
         {
           "doc_key": "payment_instruction_xlsx",
@@ -388,7 +402,7 @@
           "tokens_in": 0,
           "tokens_out": 0,
           "estimated_cost_usd": "0",
-          "latency_ms": 13.0
+          "latency_ms": 12.0
         },
         {
           "doc_key": "unseen_layout_invoice_pdf",
@@ -402,7 +416,7 @@
           "tokens_in": 520,
           "tokens_out": 110,
           "estimated_cost_usd": "0.001070",
-          "latency_ms": 16.0
+          "latency_ms": 14.0
         },
         {
           "doc_key": "unseen_layout_pi_pdf",
@@ -416,7 +430,7 @@
           "tokens_in": 580,
           "tokens_out": 130,
           "estimated_cost_usd": "0.001230",
-          "latency_ms": 28.0
+          "latency_ms": 23.0
         },
         {
           "doc_key": "hallucination_probe_pi_pdf",
@@ -430,7 +444,7 @@
           "tokens_in": 460,
           "tokens_out": 120,
           "estimated_cost_usd": "0.001060",
-          "latency_ms": 30.0
+          "latency_ms": 19.0
         },
         {
           "doc_key": "unreadable_blank_pdf",
@@ -444,22 +458,36 @@
           "tokens_in": 250,
           "tokens_out": 40,
           "estimated_cost_usd": "0.000450",
-          "latency_ms": 179.0
+          "latency_ms": 898.0
+        },
+        {
+          "doc_key": "scan_invoice_png",
+          "category": "scanned_image",
+          "source_mode": "deterministic",
+          "doc_type_ok": true,
+          "fields_ok": 2,
+          "fields_total": 2,
+          "fallback_triggered": false,
+          "cache_hit": false,
+          "tokens_in": 0,
+          "tokens_out": 0,
+          "estimated_cost_usd": "0",
+          "latency_ms": 1580.0
         }
       ]
     },
     "B_hybrid_warm_cache": {
       "mode": "hybrid_warm_cache",
-      "docs_evaluated": 14,
+      "docs_evaluated": 15,
       "classification_accuracy": 1.0,
       "field_accuracy": 1.0,
-      "fields_correct": 33,
-      "fields_total": 33,
+      "fields_correct": 35,
+      "fields_total": 35,
       "critical_field_accuracy": 1.0,
-      "grounding_precision": 0.9747,
+      "grounding_precision": 0.978,
       "hallucination_false_acceptance_rate": 0.0,
-      "abstention_rate": 0.0253,
-      "llm_fallback_rate": 0.2857,
+      "abstention_rate": 0.022,
+      "llm_fallback_rate": 0.2667,
       "cache_hit_rate": 1.0,
       "latency_p50_ms": 0.0,
       "latency_p95_ms": 0.0,
@@ -659,6 +687,20 @@
           "fields_ok": 0,
           "fields_total": 0,
           "fallback_triggered": true,
+          "cache_hit": true,
+          "tokens_in": 0,
+          "tokens_out": 0,
+          "estimated_cost_usd": "0",
+          "latency_ms": 0.0
+        },
+        {
+          "doc_key": "scan_invoice_png",
+          "category": "scanned_image",
+          "source_mode": "cache_hit",
+          "doc_type_ok": true,
+          "fields_ok": 2,
+          "fields_total": 2,
+          "fallback_triggered": false,
           "cache_hit": true,
           "tokens_in": 0,
           "tokens_out": 0,
