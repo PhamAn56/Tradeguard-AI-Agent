@@ -199,9 +199,14 @@ class AblationReport(BaseModel):
     benchmark_scope: str = "verification_and_investigation_structured_fixtures"
     obligation_completeness_rate: float = 0.0
     investigation_completion_rate: float
+    all_cases: int = 0
     investigation_cases_count: int = 0
+    investigation_required_cases: int = 0
+    investigation_attempted_cases: int = 0
+    resolved_investigation_cases: int = 0
     investigation_only_resolution_rate: float = 0.0
     template_fallback_count: int = 0
+    template_fallback_cases: int = 0
     evidence_correctness_rate: float = 0.0
     task_owner_correctness_rate: float = 0.0
     recommended_action_correctness_rate: float = 0.0

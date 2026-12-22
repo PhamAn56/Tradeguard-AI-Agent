@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Any, Optional
 
 from app.core.paths import MASTER_DIR, SYNTHETIC_DIR
+from app.policies.rule_refs import RuleRefError, looks_like_rule_code, resolve_citation
 from app.tools.registry.registry import ToolDenied, ToolRegistry, ToolSpec
 
 EMAIL_DIR = SYNTHETIC_DIR / "emails"
@@ -93,6 +94,17 @@ class CaseWorkspace:
                 ids.add(d.get("doc_id"))
         ids |= {d.get("doc_id") for d in self.ctx.get("supporting_docs") or []}
         return {i for i in ids if i}
+
+    def known_rule_ids(self) -> set[str]:
+        """Finding rule ids reported by this run via canonical S4 policies.rule_refs."""
+        from app.policies.rule_refs import reported_rules  # noqa: PLC0415
+        rep = reported_rules(self.state)
+        ids: set[str] = set()
+        for rid, rr in rep.items():
+            if rr.finding:
+                ids.add(rid)
+                ids.update(rr.codes)
+        return ids
 
     def master_phone(self) -> Optional[str]:
         return (self.supplier.get("callback_contact") or {}).get("phone")
@@ -262,11 +274,19 @@ def compare_po_revisions(ws: CaseWorkspace) -> dict:
 # --------------------------------------------------------------------------- control tools
 def _refs_ok(ws: CaseWorkspace, refs: list[str]) -> list[str]:
     known = ws.known_doc_ids()
-    bad = [r for r in refs if r not in known and not re.fullmatch(r"(DOC|SHP|PAY|SYS)-\d{3}", r)]
+    # A rule code (V1 or RULE-xxx) names a rule; it is evidence only if THIS run reported a finding for it.
+    # Single source of truth: app.policies.rule_refs.resolve_citation (never raw regex bypass).
+    bad = [r for r in refs if r not in known and not looks_like_rule_code(r)]
     if bad:
         raise ToolDenied(f"unknown evidence reference(s) {bad}; cite a doc_id, email:<id> or rule id")
     if not refs:
         raise ToolDenied("at least one evidence reference is required")
+    for r in refs:
+        if r not in known:
+            try:
+                resolve_citation(r, ws.state)
+            except RuleRefError as err:
+                raise ToolDenied(f"evidence reference {r!r} refused: {err}") from err
     return refs
 
 

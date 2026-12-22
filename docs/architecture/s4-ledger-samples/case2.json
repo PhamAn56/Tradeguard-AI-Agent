@@ -1,0 +1,823 @@
+{
+  "label": "case2",
+  "snapshot": {
+    "context_hash": "16d37d5d6b07",
+    "catalog_version": "v2-draft-2026-12-18",
+    "catalog_status": "DRAFT - levels and closure methods pending Finance Controller approval"
+  },
+  "gate": {
+    "readiness": "BLOCKED",
+    "step": 2,
+    "reasons": [
+      "OBL-COM/RULE-011 FAILED"
+    ]
+  },
+  "obligations": [
+    {
+      "id": "OBL-PR",
+      "status": "PASSED",
+      "complete": true,
+      "rules": [
+        {
+          "rule_id": "RULE-035",
+          "v1_code": null,
+          "title": "Payment Request has amount, currency, due basis and beneficiary",
+          "status": "PASSED",
+          "level": "critical",
+          "closure": [
+            "S"
+          ],
+          "allowed_actions": [],
+          "evidence": [
+            {
+              "doc_id": "payment_request:PR-***",
+              "doc_version": 1,
+              "page": null,
+              "field": "payment_request"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "OBL-BASE",
+      "status": "PASSED",
+      "complete": true,
+      "rules": [
+        {
+          "rule_id": "RULE-001",
+          "v1_code": "DOC-001",
+          "title": "Approved PO baseline exists (approved independently)",
+          "status": "PASSED",
+          "level": "critical",
+          "closure": [
+            "S"
+          ],
+          "allowed_actions": [],
+          "evidence": [
+            {
+              "doc_id": "doc-po-118",
+              "doc_version": 2,
+              "page": null,
+              "field": null
+            }
+          ]
+        },
+        {
+          "rule_id": "RULE-002",
+          "v1_code": "DOC-002",
+          "title": "Invoice references the right PO",
+          "status": "PASSED",
+          "level": "major",
+          "closure": [
+            "S",
+            "X"
+          ],
+          "allowed_actions": [],
+          "evidence": [
+            {
+              "doc_id": "doc-po-118",
+              "doc_version": 2,
+              "page": 1,
+              "field": "po_number"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "OBL-COM",
+      "status": "FAILED",
+      "complete": true,
+      "rules": [
+        {
+          "rule_id": "RULE-003",
+          "v1_code": "DOC-010",
+          "title": "Invoice currency matches PO",
+          "status": "PASSED",
+          "level": "critical",
+          "closure": [
+            "S"
+          ],
+          "allowed_actions": [],
+          "evidence": [
+            {
+              "doc_id": "doc-po-118",
+              "doc_version": 2,
+              "page": 1,
+              "field": "currency"
+            },
+            {
+              "doc_id": "doc-inv-2611",
+              "doc_version": 1,
+              "page": 1,
+              "field": "currency"
+            }
+          ]
+        },
+        {
+          "rule_id": "RULE-004",
+          "v1_code": "DOC-011",
+          "title": "Incoterms match the effective terms",
+          "status": "PASSED",
+          "level": "major",
+          "closure": [
+            "S",
+            "W"
+          ],
+          "allowed_actions": [],
+          "evidence": [
+            {
+              "doc_id": "doc-po-118",
+              "doc_version": 2,
+              "page": 1,
+              "field": "incoterms"
+            },
+            {
+              "doc_id": "doc-inv-2611",
+              "doc_version": 1,
+              "page": 1,
+              "field": "incoterms"
+            }
+          ]
+        },
+        {
+          "rule_id": "RULE-005",
+          "v1_code": "DOC-020",
+          "title": "Each invoice line matches exactly one PO line",
+          "status": "PASSED",
+          "level": "major",
+          "closure": [
+            "S",
+            "X"
+          ],
+          "allowed_actions": []
+        },
+        {
+          "rule_id": "RULE-006",
+          "v1_code": "DOC-021",
+          "title": "Quantity within PO remaining quantity",
+          "status": "PASSED",
+          "level": "major",
+          "closure": [
+            "S"
+          ],
+          "allowed_actions": [],
+          "evidence": [
+            {
+              "doc_id": "doc-po-118",
+              "doc_version": 2,
+              "page": 1,
+              "field": "TS-100.qty"
+            },
+            {
+              "doc_id": "doc-inv-2611",
+              "doc_version": 1,
+              "page": 1,
+              "field": "TS-100.qty"
+            },
+            {
+              "doc_id": "doc-po-118",
+              "doc_version": 2,
+              "page": 1,
+              "field": "PL-220.qty"
+            },
+            {
+              "doc_id": "doc-inv-2611",
+              "doc_version": 1,
+              "page": 1,
+              "field": "PL-220.qty"
+            },
+            {
+              "doc_id": "doc-po-118",
+              "doc_version": 2,
+              "page": 1,
+              "field": "JK-310.qty"
+            },
+            {
+              "doc_id": "doc-inv-2611",
+              "doc_version": 1,
+              "page": 1,
+              "field": "JK-310.qty"
+            }
+          ]
+        },
+        {
+          "rule_id": "RULE-007",
+          "v1_code": "DOC-022",
+          "title": "Unit compatible or convertible",
+          "status": "PASSED",
+          "level": "major",
+          "closure": [
+            "S",
+            "X"
+          ],
+          "allowed_actions": [],
+          "evidence": [
+            {
+              "doc_id": "doc-po-118",
+              "doc_version": 2,
+              "page": 1,
+              "field": "TS-100.unit"
+            },
+            {
+              "doc_id": "doc-inv-2611",
+              "doc_version": 1,
+              "page": 1,
+              "field": "TS-100.unit"
+            },
+            {
+              "doc_id": "doc-po-118",
+              "doc_version": 2,
+              "page": 1,
+              "field": "PL-220.unit"
+            },
+            {
+              "doc_id": "doc-inv-2611",
+              "doc_version": 1,
+              "page": 1,
+              "field": "PL-220.unit"
+            },
+            {
+              "doc_id": "doc-po-118",
+              "doc_version": 2,
+              "page": 1,
+              "field": "JK-310.unit"
+            },
+            {
+              "doc_id": "doc-inv-2611",
+              "doc_version": 1,
+              "page": 1,
+              "field": "JK-310.unit"
+            }
+          ]
+        },
+        {
+          "rule_id": "RULE-008",
+          "v1_code": "DOC-023",
+          "title": "Unit price matches effective price within tolerance",
+          "status": "FAILED",
+          "level": "major",
+          "closure": [
+            "S"
+          ],
+          "allowed_actions": [
+            "fix_source_and_rerun"
+          ],
+          "open_subjects": [
+            "inv line 2 (PL-220)"
+          ],
+          "evidence": [
+            {
+              "doc_id": "doc-po-118",
+              "doc_version": 2,
+              "page": 1,
+              "field": "TS-100.unit_price"
+            },
+            {
+              "doc_id": "doc-inv-2611",
+              "doc_version": 1,
+              "page": 1,
+              "field": "TS-100.unit_price"
+            },
+            {
+              "doc_id": "doc-po-118",
+              "doc_version": 2,
+              "page": 1,
+              "field": "PL-220.unit_price"
+            },
+            {
+              "doc_id": "doc-inv-2611",
+              "doc_version": 1,
+              "page": 1,
+              "field": "PL-220.unit_price"
+            },
+            {
+              "doc_id": "doc-po-118",
+              "doc_version": 2,
+              "page": 1,
+              "field": "JK-310.unit_price"
+            },
+            {
+              "doc_id": "doc-inv-2611",
+              "doc_version": 1,
+              "page": 1,
+              "field": "JK-310.unit_price"
+            }
+          ]
+        },
+        {
+          "rule_id": "RULE-009",
+          "v1_code": "DOC-024",
+          "title": "Line amount = quantity x unit price",
+          "status": "PASSED",
+          "level": "major",
+          "closure": [
+            "S"
+          ],
+          "allowed_actions": [],
+          "evidence": [
+            {
+              "doc_id": "doc-inv-2611",
+              "doc_version": 1,
+              "page": 1,
+              "field": "TS-100.amount"
+            },
+            {
+              "doc_id": "doc-inv-2611",
+              "doc_version": 1,
+              "page": 1,
+              "field": "PL-220.amount"
+            },
+            {
+              "doc_id": "doc-inv-2611",
+              "doc_version": 1,
+              "page": 1,
+              "field": "JK-310.amount"
+            }
+          ]
+        },
+        {
+          "rule_id": "RULE-010",
+          "v1_code": "DOC-025",
+          "title": "Invoice total = sum of lines and adjustments",
+          "status": "PASSED",
+          "level": "major",
+          "closure": [
+            "S"
+          ],
+          "allowed_actions": [],
+          "evidence": [
+            {
+              "doc_id": "doc-inv-2611",
+              "doc_version": 1,
+              "page": 1,
+              "field": "total"
+            }
+          ]
+        },
+        {
+          "rule_id": "RULE-011",
+          "v1_code": "DOC-026",
+          "title": "Total invoiced does not exceed PO value",
+          "status": "FAILED",
+          "level": "critical",
+          "closure": [
+            "S"
+          ],
+          "allowed_actions": [
+            "fix_source_and_rerun"
+          ],
+          "open_subjects": [
+            ""
+          ],
+          "evidence": [
+            {
+              "doc_id": "doc-po-118",
+              "doc_version": 2,
+              "page": 1,
+              "field": "total"
+            },
+            {
+              "doc_id": "doc-inv-2611",
+              "doc_version": 1,
+              "page": 1,
+              "field": "total"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "OBL-SHP",
+      "status": "FAILED",
+      "complete": true,
+      "rules": [
+        {
+          "rule_id": "RULE-012",
+          "v1_code": "SHP-001",
+          "title": "Package count PL = B/L",
+          "status": "FAILED",
+          "level": "major",
+          "closure": [
+            "S"
+          ],
+          "allowed_actions": [
+            "fix_source_and_rerun"
+          ],
+          "open_subjects": [
+            ""
+          ],
+          "evidence": [
+            {
+              "doc_id": "doc-pl-2611",
+              "doc_version": 1,
+              "page": 1,
+              "field": "packages"
+            },
+            {
+              "doc_id": "doc-bl-2611",
+              "doc_version": 1,
+              "page": 1,
+              "field": "packages"
+            }
+          ]
+        },
+        {
+          "rule_id": "RULE-013",
+          "v1_code": "SHP-002",
+          "title": "Gross weight PL = B/L within tolerance",
+          "status": "PASSED",
+          "level": "major",
+          "closure": [
+            "S",
+            "W"
+          ],
+          "allowed_actions": [],
+          "evidence": [
+            {
+              "doc_id": "doc-pl-2611",
+              "doc_version": 1,
+              "page": 1,
+              "field": "gross_weight"
+            },
+            {
+              "doc_id": "doc-bl-2611",
+              "doc_version": 1,
+              "page": 1,
+              "field": "gross_weight"
+            }
+          ]
+        },
+        {
+          "rule_id": "RULE-014",
+          "v1_code": "SHP-003",
+          "title": "Net weight does not exceed gross weight",
+          "status": "PASSED",
+          "level": "minor",
+          "closure": [
+            "S"
+          ],
+          "allowed_actions": [],
+          "evidence": [
+            {
+              "doc_id": "doc-pl-2611",
+              "doc_version": 1,
+              "page": 1,
+              "field": "net_weight"
+            },
+            {
+              "doc_id": "doc-pl-2611",
+              "doc_version": 1,
+              "page": 1,
+              "field": "gross_weight"
+            }
+          ]
+        },
+        {
+          "rule_id": "RULE-015",
+          "v1_code": "SHP-004",
+          "title": "Consignee matches the shipping designation",
+          "status": "PASSED",
+          "level": "major",
+          "closure": [
+            "S",
+            "W",
+            "X"
+          ],
+          "allowed_actions": [],
+          "evidence": [
+            {
+              "doc_id": "doc-pl-2611",
+              "doc_version": 1,
+              "page": 1,
+              "field": "consignee"
+            },
+            {
+              "doc_id": "doc-bl-2611",
+              "doc_version": 1,
+              "page": 1,
+              "field": "consignee"
+            }
+          ]
+        },
+        {
+          "rule_id": "RULE-016",
+          "v1_code": "SHP-005",
+          "title": "Shipment reference consistent across documents",
+          "status": "PASSED",
+          "level": "major",
+          "closure": [
+            "S",
+            "X"
+          ],
+          "allowed_actions": [],
+          "evidence": [
+            {
+              "doc_id": "doc-inv-2611",
+              "doc_version": 1,
+              "page": 1,
+              "field": "shipment_ref"
+            },
+            {
+              "doc_id": "doc-pl-2611",
+              "doc_version": 1,
+              "page": 1,
+              "field": "shipment_ref"
+            },
+            {
+              "doc_id": "doc-bl-2611",
+              "doc_version": 1,
+              "page": 1,
+              "field": "shipment_ref"
+            },
+            {
+              "doc_id": "doc-pl-2611",
+              "doc_version": 1,
+              "page": 1,
+              "field": "invoice_ref"
+            },
+            {
+              "doc_id": "doc-inv-2611",
+              "doc_version": 1,
+              "page": 1,
+              "field": "invoice_number"
+            }
+          ]
+        },
+        {
+          "rule_id": "RULE-017",
+          "v1_code": "SHP-006",
+          "title": "PL quantity matches invoice",
+          "status": "PASSED",
+          "level": "major",
+          "closure": [
+            "S"
+          ],
+          "allowed_actions": [],
+          "evidence": [
+            {
+              "doc_id": "doc-pl-2611",
+              "doc_version": 1,
+              "page": 1,
+              "field": "TS-100.qty"
+            },
+            {
+              "doc_id": "doc-inv-2611",
+              "doc_version": 1,
+              "page": 1,
+              "field": "TS-100.qty"
+            },
+            {
+              "doc_id": "doc-pl-2611",
+              "doc_version": 1,
+              "page": 1,
+              "field": "PL-220.qty"
+            },
+            {
+              "doc_id": "doc-inv-2611",
+              "doc_version": 1,
+              "page": 1,
+              "field": "PL-220.qty"
+            },
+            {
+              "doc_id": "doc-pl-2611",
+              "doc_version": 1,
+              "page": 1,
+              "field": "JK-310.qty"
+            },
+            {
+              "doc_id": "doc-inv-2611",
+              "doc_version": 1,
+              "page": 1,
+              "field": "JK-310.qty"
+            }
+          ]
+        },
+        {
+          "rule_id": "RULE-018",
+          "v1_code": "SHP-010",
+          "title": "Required documents present for the due basis",
+          "status": "PASSED",
+          "level": "major",
+          "closure": [
+            "S"
+          ],
+          "allowed_actions": []
+        },
+        {
+          "rule_id": "RULE-019",
+          "v1_code": "SHP-011",
+          "title": "B/L is final when terms require it",
+          "status": "PASSED",
+          "level": "major",
+          "closure": [
+            "S",
+            "W"
+          ],
+          "allowed_actions": [],
+          "evidence": [
+            {
+              "doc_id": "doc-bl-2611",
+              "doc_version": 1,
+              "page": 1,
+              "field": "bl_number"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "OBL-AMT",
+      "status": "PASSED",
+      "complete": true,
+      "rules": [
+        {
+          "rule_id": "RULE-024",
+          "v1_code": "PAY-005",
+          "title": "Payment currency matches the obligation",
+          "status": "PASSED",
+          "level": "major",
+          "closure": [
+            "S"
+          ],
+          "allowed_actions": [],
+          "evidence": [
+            {
+              "doc_id": "doc-pi-2611",
+              "doc_version": 1,
+              "page": 1,
+              "field": "currency"
+            },
+            {
+              "doc_id": "payment_request:PR-***",
+              "doc_version": 1,
+              "page": null,
+              "field": "payment_request"
+            }
+          ]
+        },
+        {
+          "rule_id": "RULE-025",
+          "v1_code": "PAY-006",
+          "title": "Amount = due portion - deposit - amounts already paid +/- approved adjustments",
+          "status": "PASSED",
+          "level": "critical",
+          "closure": [
+            "S"
+          ],
+          "allowed_actions": [],
+          "evidence": [
+            {
+              "doc_id": "doc-inv-2611",
+              "doc_version": 1,
+              "page": 1,
+              "field": "total"
+            },
+            {
+              "doc_id": "payment_request:PR-***",
+              "doc_version": 1,
+              "page": null,
+              "field": "payment_request"
+            },
+            {
+              "doc_id": "doc-pi-2611",
+              "doc_version": 1,
+              "page": 1,
+              "field": "amount"
+            }
+          ]
+        },
+        {
+          "rule_id": "RULE-027",
+          "v1_code": "PAY-008",
+          "title": "Required deposit confirmed received",
+          "status": "PASSED",
+          "level": "major",
+          "closure": [
+            "S",
+            "X"
+          ],
+          "allowed_actions": []
+        },
+        {
+          "rule_id": "RULE-036",
+          "v1_code": null,
+          "title": "Invoice / this amount not already paid or requested (within data the system holds)",
+          "status": "PASSED",
+          "level": "critical",
+          "closure": [
+            "S",
+            "X"
+          ],
+          "allowed_actions": [],
+          "evidence": [
+            {
+              "doc_id": "payment_request:PR-***",
+              "doc_version": 1,
+              "page": null,
+              "field": "payment_request"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "OBL-BEN",
+      "status": "PASSED",
+      "complete": true,
+      "rules": [
+        {
+          "rule_id": "RULE-020",
+          "v1_code": "PAY-001",
+          "title": "Verified beneficiary baseline exists for this supplier",
+          "status": "PASSED",
+          "level": "critical",
+          "closure": [
+            "S"
+          ],
+          "allowed_actions": []
+        },
+        {
+          "rule_id": "RULE-021",
+          "v1_code": "PAY-002",
+          "title": "Account matches baseline; a change needs callback via the master phone number",
+          "status": "PASSED",
+          "level": "critical",
+          "closure": [
+            "S"
+          ],
+          "allowed_actions": [],
+          "evidence": [
+            {
+              "doc_id": "doc-pi-2611",
+              "doc_version": 1,
+              "page": 1,
+              "field": "account_number"
+            }
+          ]
+        },
+        {
+          "rule_id": "RULE-022",
+          "v1_code": "PAY-003",
+          "title": "Beneficiary name matches",
+          "status": "PASSED",
+          "level": "major",
+          "closure": [
+            "S",
+            "X"
+          ],
+          "allowed_actions": [],
+          "evidence": [
+            {
+              "doc_id": "doc-pi-2611",
+              "doc_version": 1,
+              "page": 1,
+              "field": "beneficiary_name"
+            }
+          ]
+        },
+        {
+          "rule_id": "RULE-023",
+          "v1_code": "PAY-004",
+          "title": "Bank / SWIFT matches",
+          "status": "PASSED",
+          "level": "critical",
+          "closure": [
+            "S"
+          ],
+          "allowed_actions": [],
+          "evidence": [
+            {
+              "doc_id": "doc-pi-2611",
+              "doc_version": 1,
+              "page": 1,
+              "field": "swift"
+            }
+          ]
+        },
+        {
+          "rule_id": "RULE-026",
+          "v1_code": "PAY-007",
+          "title": "Sender domain is known for the supplier",
+          "status": "PASSED",
+          "level": "major",
+          "closure": [
+            "X"
+          ],
+          "allowed_actions": [],
+          "evidence": [
+            {
+              "doc_id": "doc-pi-2611",
+              "doc_version": 1,
+              "page": null,
+              "field": "sender_email"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "policy_conflicts": [],
+  "six_obligations_ok": true
+}

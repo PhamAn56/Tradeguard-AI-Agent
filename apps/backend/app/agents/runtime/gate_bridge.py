@@ -11,25 +11,25 @@ from __future__ import annotations
 
 from typing import Any
 
+from app.policies import catalog  # one rule -> obligation map (S4-A)
 from app.policies.readiness import is_v2_run, obligations_of, readiness_of, stored_gate
 
 CLOSED = frozenset({"PASSED", "WAIVED", "NOT_APPLICABLE"})
 
-# Rule -> obligation (BRD 6 OBL). Interim mapping; S4-01 owns the final RULE_TO_OBL.
-RULE_TO_OBL = {
-    "DOC-001": "OBL-BASE", "DOC-002": "OBL-BASE", "SHP-010": "OBL-BASE",
-    "PAY-005": "OBL-AMT", "PAY-006": "OBL-AMT", "PAY-008": "OBL-AMT",
-    "PAY-001": "OBL-BEN", "PAY-002": "OBL-BEN", "PAY-003": "OBL-BEN", "PAY-004": "OBL-BEN", "PAY-007": "OBL-BEN",
-    "SYS-001": "OBL-PR",
-}
 OBLIGATIONS = ["OBL-PR", "OBL-BASE", "OBL-COM", "OBL-SHP", "OBL-AMT", "OBL-BEN"]
 
 V1_TO_GATE = {"ready_for_approval": "READY", "needs_review": "NEEDS_REVIEW", "blocked": "BLOCKED"}
 
 
 def obligation_of(rule_id: str) -> str:
-    if rule_id in RULE_TO_OBL:
-        return RULE_TO_OBL[rule_id]
+    """OBL-xxx of a finding's rule, from the catalog (a V1 code or a RULE id; ``catalog.RULE_TO_OBL``).
+
+    Only the interim view (no stored Gate result) uses this. A code the catalog does not map to one obligation
+    (SYS-001 / RULE-028 belongs to the failed tool's obligations, unknown codes) keeps the previous fail-closed
+    fallback by prefix, ending in OBL-PR."""
+    obl = catalog.RULE_TO_OBL.get(catalog.V1_TO_RULE.get(rule_id, rule_id))
+    if obl is not None:
+        return obl.value
     if rule_id.startswith("DOC-"):
         return "OBL-COM"
     if rule_id.startswith("SHP-"):

@@ -155,22 +155,22 @@ def test_v2_run_without_gate_result_is_never_passed(env):
 # ------------------------------------------------------------- Case 4 and resume (INT-07)
 def test_case4_missing_bill_of_lading_goes_to_the_forwarder(env):
     st = run(env, "case1_clean", lambda p: p.pop("bill_of_lading"))
-    assert open_obligations(st) == ["OBL-BASE"]
+    assert open_obligations(st) == ["OBL-SHP"]  # SHP-010 / RULE-018 belongs to OBL-SHP in the catalog (S4-A)
 
     def model(system, messages, tools):
         names = [b["name"] for m in messages if m["role"] == "assistant" for b in m["content"] if b.get("type") == "tool_use"]
         if "select_skill" not in names:
-            return ModelTurn(tool_calls=[call("select_skill", skill_id="SKILL-008", reason="OBL-BASE open")])
+            return ModelTurn(tool_calls=[call("select_skill", skill_id="SKILL-008", reason="OBL-SHP open")])
         if "read_ledger" not in names:
             return ModelTurn(tool_calls=[call("read_ledger")])
         ids = [b["id"] for m in messages if m["role"] == "assistant" for b in m["content"]
                if b.get("type") == "tool_use" and b["name"] == "read_ledger"]
         ledger = next(json.loads(b["content"]) for m in messages if m["role"] == "user" and isinstance(m["content"], list)
                       for b in m["content"] if b.get("tool_use_id") == ids[0])
-        rule = ledger["obligations"]["OBL-BASE"]["open"][0]["rule_id"]
+        rule = ledger["obligations"]["OBL-SHP"]["open"][0]["rule_id"]
         if "create_task" not in names:
             return ModelTurn(tool_calls=[
-                call("create_task", owner_role="forwarder", closes="OBL-BASE", title="Send the bill of lading",
+                call("create_task", owner_role="forwarder", closes="OBL-SHP", title="Send the bill of lading",
                      evidence_refs=[rule]),
                 call("draft_request", recipient="forwarder", subject="B/L missing",
                      body="Please send the bill of lading for this shipment.", evidence_refs=[rule])])
@@ -202,3 +202,27 @@ def test_provider_failure_does_not_claim_v2(env):
     r = evaluate(run(env, "case3_beneficiary_change"), env[0], provider=Down())
     assert r["stop_reason"] == "SYSTEM_FAILURE" and r["provider_mode"] == "injected"
     assert r["investigation"]["skill_results"] == [] and r["template_fallback_tasks"]
+
+
+# ------------------------------------------------------------- evidence refs follow the live ledger (INT-F01)
+def test_rule_ids_from_the_s4_ledger_are_valid_evidence_but_invented_ones_are_not(env):
+    from app.tools.registry.case_tools import ToolDenied, _refs_ok, build_workspace
+    st = copy.deepcopy(run(env, "case3_beneficiary_change"))
+    ws = build_workspace(st, env[0])
+    # Real finding in this run (canonical RULE-021 and its V1 alias PAY-002) are valid
+    assert _refs_ok(ws, ["RULE-021"]) == ["RULE-021"]
+    assert _refs_ok(ws, ["PAY-002"]) == ["PAY-002"]
+    # PASSED rule (RULE-020), invented rule (RULE-099), and fake legacy regex (DOC-999) are refused
+    for bad_ref in ("RULE-020", "RULE-099", "DOC-999"):
+        with pytest.raises(ToolDenied):
+            _refs_ok(ws, [bad_ref])
+
+
+def test_v1_75_finishes_inside_the_budget_when_every_obligation_is_open(env):
+    """Regression: one task per finding used to exhaust max_steps on wide ledgers."""
+    def wreck(p):
+        p["invoice"]["lines"][0]["unit_price"]["value"] = "9.99"
+        p.pop("bill_of_lading")
+    r = evaluate(run(env, "case3_beneficiary_change", wreck), env[0], variant="v1_75")
+    assert r["stop_reason"] in ("WAITING_HUMAN", "WAITING_EXTERNAL")
+    assert not [e for e in r["trace"] if e["kind"] == "tool" and not e["ok"]]
