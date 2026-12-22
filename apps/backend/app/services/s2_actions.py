@@ -1,13 +1,21 @@
 """Human actions on an open run. The caller holds the review transaction."""
-from contextlib import nullcontext
-from datetime import datetime, timezone
 import hashlib
 import json
+from contextlib import nullcontext
+from datetime import UTC, datetime
 
 from app.core.redaction import redact_text
 from app.memory import experience
-from app.services.review import (ReviewError, confirm_trusted_data, reverify,
-                                 waiver_snapshot, _OPEN_REVIEW_STATUSES, _audit, _deny, _resolve_actor_id)
+from app.services.review import (
+    _OPEN_REVIEW_STATUSES,
+    ReviewError,
+    _audit,
+    _deny,
+    _resolve_actor_id,
+    confirm_trusted_data,
+    reverify,
+    waiver_snapshot,
+)
 
 
 def proposal_key(state, fact):
@@ -23,7 +31,7 @@ def revoke(store, state, seq, actor, reason, policy):
     if not any(w["seq"] == seq and not w.get("revoked_at") for w in store.list_waivers(rid, tenant)):
         raise ReviewError("Unknown or revoked waiver")
     store._x("INSERT INTO waiver_revocations VALUES (?,?,?,?,?)",
-             (rid, seq, datetime.now(timezone.utc).isoformat(), actor, redact_text(reason)))
+             (rid, seq, datetime.now(UTC).isoformat(), actor, redact_text(reason)))
     store.add_step(rid, "waiver_revoked", True, detail=f"Waiver {seq} revoked by {actor}")
     store.invalidate_approval_steps(rid, tenant)
     if state["status"] == "pending_second_approval":
@@ -89,9 +97,9 @@ def _extract_server_registries(state: dict, store) -> tuple[dict[str, int], set[
 def confirm_proposal(store, state, principal, body, policy):
     from app.core.config import load_approval_policy
     from app.domain.confirmed_facts import (
+        LINE_ITEM_FACT_FIELDS,
         ConfirmedFactError,
         HumanConfirmedFact,
-        LINE_ITEM_FACT_FIELDS,
         validate_confirmed_fact_for_context,
     )
     from app.domain.payment_request import PaymentRequestService
@@ -197,7 +205,7 @@ def confirm_proposal(store, state, principal, body, policy):
             for w in store.list_waivers(rid, tenant):
                 if not w.get("revoked_at"):
                     store._x("INSERT INTO waiver_revocations VALUES (?,?,?,?,?)",
-                             (rid, w["seq"], datetime.now(timezone.utc).isoformat(), rec["actor_id"], "Snapshot changed"))
+                             (rid, w["seq"], datetime.now(UTC).isoformat(), rec["actor_id"], "Snapshot changed"))
             state["context_hash"] = hashlib.sha256(
                 json.dumps([evidence, rec["seq"]], sort_keys=True).encode()).hexdigest()
             state.pop("agent_v2", None)

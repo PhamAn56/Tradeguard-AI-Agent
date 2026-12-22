@@ -11,22 +11,26 @@ from __future__ import annotations
 import html
 import json
 import re
-from typing import Any, Optional
+from typing import Any
 
-from fastapi import Body, Depends, FastAPI, File, Form, Header, HTTPException, Query, Request, UploadFile
+from fastapi import (
+    Body,
+    Depends,
+    FastAPI,
+    File,
+    Form,
+    Header,
+    HTTPException,
+    Query,
+    Request,
+    UploadFile,
+)
 from fastapi.responses import HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
-
 from pydantic import ValidationError
 
 from app.agents.orchestrator.graph import Engine, default_registry
 from app.agents.providers.base import ModelProvider
-from app.documents.extraction.cache import ExtractionCache
-from app.documents.extraction.hybrid import default_extraction_provider
-from app.domain.context_builder import ServerContextBuilder, compute_documents_hash
-from app.domain.payment_request import IdempotencyConflictError, PaymentRequestService
-from app.domain.trust_boundary import TrustedBoundaryError, validate_client_submission
-from app.schemas.v2_contracts import PaymentRequestCreate
 from app.agents.resolution_agent.resolution import TASK_STATUSES, build_resolution
 from app.core.auth import AuthError, Principal, require_human, resolve_principal
 from app.core.config import (
@@ -37,23 +41,36 @@ from app.core.config import (
 )
 from app.core.paths import STATIC_DIR, SYNTHETIC_DIR
 from app.core.redaction import redact_obj, redact_text
+from app.documents.extraction.cache import ExtractionCache
+from app.documents.extraction.hybrid import default_extraction_provider
+from app.domain.context_builder import ServerContextBuilder, compute_documents_hash
+from app.domain.payment_request import IdempotencyConflictError, PaymentRequestService
+from app.domain.trust_boundary import TrustedBoundaryError, validate_client_submission
 from app.harness import AgentHarness, GuardrailError
 from app.harness.guardrails import validate_evidence_sources
-from app.repositories.store import RunStore
-from app.policies.readiness import OBLIGATIONS, is_v2_run, readiness_of, stored_gate
-from app.services.review import active_waivers, reverify, waiver_snapshot
 from app.memory.experience import list_all as list_memory
-from app.services.s2_actions import confirm_proposal, proposal_key, revoke, revoke_memory
+from app.policies.readiness import OBLIGATIONS, is_v2_run, readiness_of, stored_gate
+from app.repositories.store import RunStore
+from app.schemas.v2_contracts import PaymentRequestCreate
 from app.services.batch import MAX_FILES, process_batch
 from app.services.review import (
     ReviewError,
     ReviewForbiddenError,
+    active_waivers,
     approval_view,
     compute_readiness_status,
     confirm_trusted_data,
     grant_waiver,
+    reverify,
     submit_feedback,
     submit_review,
+    waiver_snapshot,
+)
+from app.services.s2_actions import (
+    confirm_proposal,
+    proposal_key,
+    revoke,
+    revoke_memory,
 )
 
 STATIC = STATIC_DIR
@@ -74,10 +91,10 @@ def create_app(
     db_path: str = "tradeguard.sqlite",
     seed: bool = False,
     *,
-    harness_config: Optional[HarnessConfig] = None,
-    approval_policy: Optional[ApprovalPolicyConfig] = None,
-    tokens_map: Optional[dict[str, dict[str, Any]]] = None,
-    extraction_provider: Optional[ModelProvider] = None,
+    harness_config: HarnessConfig | None = None,
+    approval_policy: ApprovalPolicyConfig | None = None,
+    tokens_map: dict[str, dict[str, Any]] | None = None,
+    extraction_provider: ModelProvider | None = None,
 ) -> FastAPI:
     # Fail-closed configuration loading (AC-10)
     h_cfg = harness_config if harness_config is not None else load_harness_config()
@@ -91,7 +108,7 @@ def create_app(
     ctx_builder = ServerContextBuilder(store=store)
     extraction_cache = ExtractionCache()
     if extraction_provider is not None:
-        resolved_provider: Optional[ModelProvider] = extraction_provider
+        resolved_provider: ModelProvider | None = extraction_provider
         provider_status = f"injected:{getattr(extraction_provider, 'model', 'custom')}"
     else:
         resolved_provider, provider_status = default_extraction_provider()
@@ -114,17 +131,17 @@ def create_app(
     def _handle_review_forbidden(_request: Request, exc: ReviewForbiddenError) -> JSONResponse:
         return JSONResponse({"detail": str(exc), "code": exc.code}, status_code=403)
 
-    def tenant_of(x_tenant_id: Optional[str]) -> str:
+    def tenant_of(x_tenant_id: str | None) -> str:
         return (x_tenant_id or DEFAULT_TENANT).strip()
 
     def _resolve(
         tenant: str,
         *,
-        x_principal_type: Optional[str] = None,
-        x_role: Optional[str] = None,
-        x_auth_token: Optional[str] = None,
-        authorization: Optional[str] = None,
-        reviewer: Optional[str] = None,
+        x_principal_type: str | None = None,
+        x_role: str | None = None,
+        x_auth_token: str | None = None,
+        authorization: str | None = None,
+        reviewer: str | None = None,
         require_role_header: bool = True,
     ) -> Principal:
         return resolve_principal(
@@ -189,11 +206,11 @@ def create_app(
                 )
 
     def principal_dep(
-        x_tenant_id: Optional[str] = Header(None),
-        x_principal_type: Optional[str] = Header(None),
-        x_role: Optional[str] = Header(None),
-        x_auth_token: Optional[str] = Header(None),
-        authorization: Optional[str] = Header(None),
+        x_tenant_id: str | None = Header(None),
+        x_principal_type: str | None = Header(None),
+        x_role: str | None = Header(None),
+        x_auth_token: str | None = Header(None),
+        authorization: str | None = Header(None),
     ) -> Principal:
         """Same principal/tenant check as the S2 routes, for the S1 Payment Request and S3 agent routes."""
         return _resolve(
@@ -322,7 +339,7 @@ def create_app(
             "errors": st.get("errors", []),
         }
 
-    def run_payload(payload: dict, tenant: str, revision_of: Optional[str]) -> dict:
+    def run_payload(payload: dict, tenant: str, revision_of: str | None) -> dict:
         if not isinstance(payload, dict):
             raise HTTPException(400, "body must be a JSON object")
         if payload.get("tenant_id") is not None and payload.get("tenant_id") != tenant:
@@ -427,11 +444,11 @@ def create_app(
 
     @app.get("/api/transactions")
     def transactions(
-        x_tenant_id: Optional[str] = Header(None),
-        x_principal_type: Optional[str] = Header(None),
-        x_role: Optional[str] = Header(None),
-        x_auth_token: Optional[str] = Header(None),
-        authorization: Optional[str] = Header(None),
+        x_tenant_id: str | None = Header(None),
+        x_principal_type: str | None = Header(None),
+        x_role: str | None = Header(None),
+        x_auth_token: str | None = Header(None),
+        authorization: str | None = Header(None),
     ):
         tenant = tenant_of(x_tenant_id)
         principal = _resolve(
@@ -468,12 +485,12 @@ def create_app(
     @app.post("/api/runs")
     async def create_run(
         file: UploadFile = File(...),
-        revision_of: Optional[str] = Query(None),
-        x_tenant_id: Optional[str] = Header(None),
-        x_principal_type: Optional[str] = Header(None),
-        x_role: Optional[str] = Header(None),
-        x_auth_token: Optional[str] = Header(None),
-        authorization: Optional[str] = Header(None),
+        revision_of: str | None = Query(None),
+        x_tenant_id: str | None = Header(None),
+        x_principal_type: str | None = Header(None),
+        x_role: str | None = Header(None),
+        x_auth_token: str | None = Header(None),
+        authorization: str | None = Header(None),
     ):
         tenant = tenant_of(x_tenant_id)
         _resolve(
@@ -502,13 +519,13 @@ def create_app(
     @app.post("/api/batches")
     async def create_batch(
         files: list[UploadFile] = File(...),
-        transaction_id: Optional[str] = Form(None),
-        revision_of: Optional[str] = Form(None),
-        x_tenant_id: Optional[str] = Header(None),
-        x_principal_type: Optional[str] = Header(None),
-        x_role: Optional[str] = Header(None),
-        x_auth_token: Optional[str] = Header(None),
-        authorization: Optional[str] = Header(None),
+        transaction_id: str | None = Form(None),
+        revision_of: str | None = Form(None),
+        x_tenant_id: str | None = Header(None),
+        x_principal_type: str | None = Header(None),
+        x_role: str | None = Header(None),
+        x_auth_token: str | None = Header(None),
+        authorization: str | None = Header(None),
     ):
         tenant = tenant_of(x_tenant_id)
         _resolve(
@@ -548,11 +565,11 @@ def create_app(
     @app.get("/api/jobs/{job_id}")
     def get_job(
         job_id: str,
-        x_tenant_id: Optional[str] = Header(None),
-        x_principal_type: Optional[str] = Header(None),
-        x_role: Optional[str] = Header(None),
-        x_auth_token: Optional[str] = Header(None),
-        authorization: Optional[str] = Header(None),
+        x_tenant_id: str | None = Header(None),
+        x_principal_type: str | None = Header(None),
+        x_role: str | None = Header(None),
+        x_auth_token: str | None = Header(None),
+        authorization: str | None = Header(None),
     ):
         tenant = tenant_of(x_tenant_id)
         _resolve(
@@ -571,12 +588,12 @@ def create_app(
     @app.get("/api/files/{sha}")
     def get_file(
         sha: str,
-        x_tenant_id: Optional[str] = Header(None),
-        tenant: Optional[str] = Query(None),
-        x_principal_type: Optional[str] = Header(None),
-        x_role: Optional[str] = Header(None),
-        x_auth_token: Optional[str] = Header(None),
-        authorization: Optional[str] = Header(None),
+        x_tenant_id: str | None = Header(None),
+        tenant: str | None = Query(None),
+        x_principal_type: str | None = Header(None),
+        x_role: str | None = Header(None),
+        x_auth_token: str | None = Header(None),
+        authorization: str | None = Header(None),
     ):
         eff_tenant = tenant_of(x_tenant_id or tenant)
         _resolve(
@@ -606,12 +623,12 @@ def create_app(
     @app.post("/api/runs/json")
     def create_run_json(
         payload: dict = Body(...),
-        revision_of: Optional[str] = Query(None),
-        x_tenant_id: Optional[str] = Header(None),
-        x_principal_type: Optional[str] = Header(None),
-        x_role: Optional[str] = Header(None),
-        x_auth_token: Optional[str] = Header(None),
-        authorization: Optional[str] = Header(None),
+        revision_of: str | None = Query(None),
+        x_tenant_id: str | None = Header(None),
+        x_principal_type: str | None = Header(None),
+        x_role: str | None = Header(None),
+        x_auth_token: str | None = Header(None),
+        authorization: str | None = Header(None),
     ):
         tenant = tenant_of(x_tenant_id)
         _resolve(
@@ -629,8 +646,8 @@ def create_app(
     def create_payment_request(
         body: dict = Body(...),
         principal: Principal = Depends(principal_dep),
-        x_tenant_id: Optional[str] = Header(None),
-        x_actor_id: Optional[str] = Header(None),
+        x_tenant_id: str | None = Header(None),
+        x_actor_id: str | None = Header(None),
     ):
         tenant = tenant_of(x_tenant_id)
         try:
@@ -657,15 +674,15 @@ def create_app(
 
     @app.get("/api/payment-requests")
     def list_payment_requests(
-        invoice_ref: Optional[str] = Query(None),
+        invoice_ref: str | None = Query(None),
         principal: Principal = Depends(principal_dep),
-        x_tenant_id: Optional[str] = Header(None),
+        x_tenant_id: str | None = Header(None),
     ):
         tenant = tenant_of(x_tenant_id)
         return [p.model_dump(mode="json") for p in pr_service.list(tenant, invoice_ref=invoice_ref)]
 
     @app.get("/api/payment-requests/{pr_id}")
-    def get_payment_request(pr_id: str, principal: Principal = Depends(principal_dep), x_tenant_id: Optional[str] = Header(None)):
+    def get_payment_request(pr_id: str, principal: Principal = Depends(principal_dep), x_tenant_id: str | None = Header(None)):
         tenant = tenant_of(x_tenant_id)
         pr = pr_service.get(tenant, pr_id)
         if pr is None:
@@ -683,8 +700,8 @@ def create_app(
         pr_id: str,
         principal: Principal = Depends(principal_dep),
         files: list[UploadFile] = File(...),
-        revision_of: Optional[str] = Form(None),
-        x_tenant_id: Optional[str] = Header(None),
+        revision_of: str | None = Form(None),
+        x_tenant_id: str | None = Header(None),
     ):
         tenant = tenant_of(x_tenant_id)
         pr = pr_service.get(tenant, pr_id)
@@ -747,11 +764,11 @@ def create_app(
     @app.get("/api/runs/{run_id}")
     def run_detail(
         run_id: str,
-        x_tenant_id: Optional[str] = Header(None),
-        x_principal_type: Optional[str] = Header(None),
-        x_role: Optional[str] = Header(None),
-        x_auth_token: Optional[str] = Header(None),
-        authorization: Optional[str] = Header(None),
+        x_tenant_id: str | None = Header(None),
+        x_principal_type: str | None = Header(None),
+        x_role: str | None = Header(None),
+        x_auth_token: str | None = Header(None),
+        authorization: str | None = Header(None),
     ):
         tenant = tenant_of(x_tenant_id)
         principal = _resolve(
@@ -819,11 +836,11 @@ def create_app(
     @app.get("/api/runs/{run_id}/harness")
     def run_harness(
         run_id: str,
-        x_tenant_id: Optional[str] = Header(None),
-        x_principal_type: Optional[str] = Header(None),
-        x_role: Optional[str] = Header(None),
-        x_auth_token: Optional[str] = Header(None),
-        authorization: Optional[str] = Header(None),
+        x_tenant_id: str | None = Header(None),
+        x_principal_type: str | None = Header(None),
+        x_role: str | None = Header(None),
+        x_auth_token: str | None = Header(None),
+        authorization: str | None = Header(None),
     ):
         tenant = tenant_of(x_tenant_id)
         _resolve(
@@ -853,7 +870,7 @@ def create_app(
     # ---- V2 agent (S3-03). The deterministic decision above stays the gate; these
     # endpoints only add the agent's investigation and explanation.
     @app.post("/api/runs/{run_id}/evaluate")
-    def evaluate_run(run_id: str, principal: Principal = Depends(principal_dep), body: dict = Body(default={}), x_tenant_id: Optional[str] = Header(None)):
+    def evaluate_run(run_id: str, principal: Principal = Depends(principal_dep), body: dict = Body(default={}), x_tenant_id: str | None = Header(None)):
         from app.agents.runtime.service import evaluate  # noqa: PLC0415
         tenant = tenant_of(x_tenant_id)
         st = load_or_404(run_id, tenant)
@@ -887,7 +904,7 @@ def create_app(
                         st.pop("policy_gate", None)
                         st.pop("agent_v2", None)
                         st["context_hash"] = _hashlib.sha256(
-                            f"{st.get('context_hash') or ''}|{fresh_meta.verification_snapshot_id or fresh_meta.snapshot_hash}".encode("utf-8")
+                            f"{st.get('context_hash') or ''}|{fresh_meta.verification_snapshot_id or fresh_meta.snapshot_hash}".encode()
                         ).hexdigest()
                         store.invalidate_approval_steps(run_id, tenant)
                         if st["status"] == "pending_second_approval":
@@ -995,7 +1012,7 @@ def create_app(
             waivers=list(active_waivers(store, st, a_policy).values())))
 
     @app.get("/api/runs/{run_id}/ledger")
-    def ledger(run_id: str, principal: Principal = Depends(principal_dep), x_tenant_id: Optional[str] = Header(None)):
+    def ledger(run_id: str, principal: Principal = Depends(principal_dep), x_tenant_id: str | None = Header(None)):
         st = load_or_404(run_id, tenant_of(x_tenant_id))
         if not is_v2_run(st):
             raise HTTPException(404, "No V2 ledger")
@@ -1014,7 +1031,7 @@ def create_app(
 
     @app.post("/api/runs/{run_id}/waivers/{seq}/revoke")
     def revoke_endpoint(run_id: str, seq: int, body: dict = Body(...),
-                        principal: Principal = Depends(principal_dep), x_tenant_id: Optional[str] = Header(None)):
+                        principal: Principal = Depends(principal_dep), x_tenant_id: str | None = Header(None)):
         tenant = tenant_of(x_tenant_id)
         _enforce_human_task_action(principal, run_id, tenant, "revoke", {})
         role = a_policy.roles.get(principal.role)
@@ -1032,12 +1049,12 @@ def create_app(
         return ledger_view(st, principal)
 
     @app.get("/api/runs/{run_id}/agent")
-    def agent_result(run_id: str, principal: Principal = Depends(principal_dep), x_tenant_id: Optional[str] = Header(None)):
+    def agent_result(run_id: str, principal: Principal = Depends(principal_dep), x_tenant_id: str | None = Header(None)):
         st = load_or_404(run_id, tenant_of(x_tenant_id))
         return redact_obj(st.get("agent_v2") or {"ran": False, "reason": "not evaluated yet"})
 
     @app.get("/api/runs/{run_id}/explain")
-    def explain_run(run_id: str, principal: Principal = Depends(principal_dep), audience: str = Query("ap"), x_tenant_id: Optional[str] = Header(None)):
+    def explain_run(run_id: str, principal: Principal = Depends(principal_dep), audience: str = Query("ap"), x_tenant_id: str | None = Header(None)):
         from app.agents.runtime.explain import explain  # noqa: PLC0415
         if audience not in ("ap", "cfo"):
             raise HTTPException(400, "audience must be 'ap' or 'cfo'")
@@ -1048,11 +1065,11 @@ def create_app(
         run_id: str,
         idx: int,
         body: dict = Body(...),
-        x_tenant_id: Optional[str] = Header(None),
-        x_principal_type: Optional[str] = Header(None),
-        x_role: Optional[str] = Header(None),
-        x_auth_token: Optional[str] = Header(None),
-        authorization: Optional[str] = Header(None),
+        x_tenant_id: str | None = Header(None),
+        x_principal_type: str | None = Header(None),
+        x_role: str | None = Header(None),
+        x_auth_token: str | None = Header(None),
+        authorization: str | None = Header(None),
     ):
         tenant = tenant_of(x_tenant_id)
         principal = _resolve(
@@ -1089,11 +1106,11 @@ def create_app(
         run_id: str,
         task_id: str,
         body: dict = Body(...),
-        x_tenant_id: Optional[str] = Header(None),
-        x_principal_type: Optional[str] = Header(None),
-        x_role: Optional[str] = Header(None),
-        x_auth_token: Optional[str] = Header(None),
-        authorization: Optional[str] = Header(None),
+        x_tenant_id: str | None = Header(None),
+        x_principal_type: str | None = Header(None),
+        x_role: str | None = Header(None),
+        x_auth_token: str | None = Header(None),
+        authorization: str | None = Header(None),
     ):
         tenant = tenant_of(x_tenant_id)
         principal = _resolve(
@@ -1132,11 +1149,11 @@ def create_app(
     def review(
         run_id: str,
         body: dict = Body(...),
-        x_tenant_id: Optional[str] = Header(None),
-        x_principal_type: Optional[str] = Header(None),
-        x_role: Optional[str] = Header(None),
-        x_auth_token: Optional[str] = Header(None),
-        authorization: Optional[str] = Header(None),
+        x_tenant_id: str | None = Header(None),
+        x_principal_type: str | None = Header(None),
+        x_role: str | None = Header(None),
+        x_auth_token: str | None = Header(None),
+        authorization: str | None = Header(None),
     ):
         tenant = tenant_of(x_tenant_id)
         principal = _resolve(
@@ -1182,11 +1199,11 @@ def create_app(
     def waive(
         run_id: str,
         body: dict = Body(...),
-        x_tenant_id: Optional[str] = Header(None),
-        x_principal_type: Optional[str] = Header(None),
-        x_role: Optional[str] = Header(None),
-        x_auth_token: Optional[str] = Header(None),
-        authorization: Optional[str] = Header(None),
+        x_tenant_id: str | None = Header(None),
+        x_principal_type: str | None = Header(None),
+        x_role: str | None = Header(None),
+        x_auth_token: str | None = Header(None),
+        authorization: str | None = Header(None),
     ):
         tenant = tenant_of(x_tenant_id)
         principal = _resolve(
@@ -1223,11 +1240,11 @@ def create_app(
     def confirm_trusted(
         run_id: str,
         body: dict = Body(...),
-        x_tenant_id: Optional[str] = Header(None),
-        x_principal_type: Optional[str] = Header(None),
-        x_role: Optional[str] = Header(None),
-        x_auth_token: Optional[str] = Header(None),
-        authorization: Optional[str] = Header(None),
+        x_tenant_id: str | None = Header(None),
+        x_principal_type: str | None = Header(None),
+        x_role: str | None = Header(None),
+        x_auth_token: str | None = Header(None),
+        authorization: str | None = Header(None),
     ):
         tenant = tenant_of(x_tenant_id)
         principal = _resolve(
@@ -1270,11 +1287,11 @@ def create_app(
     def feedback(
         run_id: str,
         body: dict = Body(...),
-        x_tenant_id: Optional[str] = Header(None),
-        x_principal_type: Optional[str] = Header(None),
-        x_role: Optional[str] = Header(None),
-        x_auth_token: Optional[str] = Header(None),
-        authorization: Optional[str] = Header(None),
+        x_tenant_id: str | None = Header(None),
+        x_principal_type: str | None = Header(None),
+        x_role: str | None = Header(None),
+        x_auth_token: str | None = Header(None),
+        authorization: str | None = Header(None),
     ):
         tenant = tenant_of(x_tenant_id)
         principal = _resolve(
@@ -1305,7 +1322,7 @@ def create_app(
 
     @app.post("/api/runs/{run_id}/memory/{mem_id}/revoke")
     def revoke_memory_endpoint(run_id: str, mem_id: str, body: dict = Body(...),
-                               principal: Principal = Depends(principal_dep), x_tenant_id: Optional[str] = Header(None)):
+                               principal: Principal = Depends(principal_dep), x_tenant_id: str | None = Header(None)):
         try:
             mem = revoke_memory(store, run_id, tenant_of(x_tenant_id), principal, mem_id,
                                 body.get("reason"), body.get("reviewer"))
@@ -1317,12 +1334,12 @@ def create_app(
     @app.get("/api/runs/{run_id}/report", response_class=HTMLResponse)
     def report(
         run_id: str,
-        x_tenant_id: Optional[str] = Header(None),
-        tenant: Optional[str] = Query(None),
-        x_principal_type: Optional[str] = Header(None),
-        x_role: Optional[str] = Header(None),
-        x_auth_token: Optional[str] = Header(None),
-        authorization: Optional[str] = Header(None),
+        x_tenant_id: str | None = Header(None),
+        tenant: str | None = Query(None),
+        x_principal_type: str | None = Header(None),
+        x_role: str | None = Header(None),
+        x_auth_token: str | None = Header(None),
+        authorization: str | None = Header(None),
     ):
         d = run_detail(
             run_id,
@@ -1361,7 +1378,7 @@ def create_app(
     return app
 
 
-def _seed(engine: Engine, on_seeded: Optional[Any] = None) -> list[dict]:
+def _seed(engine: Engine, on_seeded: Any | None = None) -> list[dict]:
     out = []
     for name in ("case1_clean.json", "case2_mismatch.json", "case3_beneficiary_change.json"):
         p = FIXTURES / name

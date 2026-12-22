@@ -20,13 +20,18 @@ Approving never moves money; it records a decision.
 from __future__ import annotations
 
 import math
-from datetime import datetime, timedelta, timezone
-from typing import Any, NoReturn, Optional
+from datetime import UTC, datetime, timedelta
+from typing import Any, NoReturn
 
 from app.core.auth import Principal
 from app.core.config import ApprovalPolicyConfig, load_approval_policy
 from app.memory.experience import MemoryRefused, remember_from_feedback
-from app.policies.readiness import effective_decision_status, is_v2_run, readiness_of, stored_gate  # noqa: F401 (re-exported: BUG-07 guard)
+from app.policies.readiness import (  # noqa: F401 (re-exported: BUG-07 guard)
+    effective_decision_status,
+    is_v2_run,
+    readiness_of,
+    stored_gate,
+)
 from app.repositories.store import RunStore
 
 ACTIONS = {"approve": "approved", "reject": "rejected", "request_fix": "fix_requested"}
@@ -158,12 +163,12 @@ def _field_val(doc: Any, key: str) -> Any:
     return raw
 
 
-def _parse_doc_amount_currency(doc: Any, amt_key: str) -> Optional[tuple[Optional[float], Optional[str]]]:
+def _parse_doc_amount_currency(doc: Any, amt_key: str) -> tuple[float | None, str | None] | None:
     """Parse (amount, currency) from a single document if amt_key is present."""
     amount_raw = _field_val(doc, amt_key)
     if amount_raw is None:
         return None
-    amount: Optional[float] = None
+    amount: float | None = None
     if not isinstance(amount_raw, bool):
         try:
             parsed = float(amount_raw)
@@ -172,30 +177,16 @@ def _parse_doc_amount_currency(doc: Any, amt_key: str) -> Optional[tuple[Optiona
         except (TypeError, ValueError):
             amount = None
     currency_raw = _field_val(doc, "currency")
-    currency: Optional[str] = None
+    currency: str | None = None
     if currency_raw is not None and str(currency_raw).strip():
         currency = str(currency_raw).strip().upper()
     return amount, currency
 
 
-def _extract_amount_currency(state: dict) -> tuple[Optional[float], Optional[str]]:
-    """Extract (amount, currency) from the same source document (never cross-combine)."""
-    ctx = state.get("context") or state.get("payload") or {}
-    if not isinstance(ctx, dict):
-        return None, None
-
-    for doc_key, amt_key in (("invoice", "total"), ("payment_instruction", "amount"), ("po", "total")):
-        parsed = _parse_doc_amount_currency(ctx.get(doc_key), amt_key)
-        if parsed is not None:
-            return parsed
-
-    return None, None
-
-
 def _evaluate_amount_usd(
     state: dict,
     policy: ApprovalPolicyConfig,
-) -> tuple[Optional[float], Optional[str], bool]:
+) -> tuple[float | None, str | None, bool]:
     """Evaluate max USD amount across invoice and payment_instruction (fallback to po).
 
     Fails closed (unknown_currency=True) if any present document in invoice/payment_instruction
@@ -205,7 +196,7 @@ def _evaluate_amount_usd(
     if not isinstance(ctx, dict):
         return None, None, True
 
-    candidates: list[tuple[Optional[float], Optional[str]]] = []
+    candidates: list[tuple[float | None, str | None]] = []
     for doc_key, amt_key in (("invoice", "total"), ("payment_instruction", "amount")):
         parsed = _parse_doc_amount_currency(ctx.get(doc_key), amt_key)
         if parsed is not None:
@@ -219,8 +210,8 @@ def _evaluate_amount_usd(
     if not candidates:
         return None, None, True
 
-    max_usd: Optional[float] = None
-    max_currency: Optional[str] = None
+    max_usd: float | None = None
+    max_currency: str | None = None
     for amount, currency in candidates:
         usd_val, is_unknown = _convert_to_usd(amount, currency, policy)
         if is_unknown or usd_val is None:
@@ -233,10 +224,10 @@ def _evaluate_amount_usd(
 
 
 def _convert_to_usd(
-    amount: Optional[float],
-    currency: Optional[str],
+    amount: float | None,
+    currency: str | None,
     policy: ApprovalPolicyConfig,
-) -> tuple[Optional[float], bool]:
+) -> tuple[float | None, bool]:
     """Convert transaction amount to USD. Returns (amount_usd, unknown_currency)."""
     if not currency or currency not in policy.fx_rates_to_usd:
         return None, True
@@ -246,7 +237,7 @@ def _convert_to_usd(
 
 
 def _requires_two_level(
-    amount_usd: Optional[float],
+    amount_usd: float | None,
     unknown_currency: bool,
     policy: ApprovalPolicyConfig,
 ) -> bool:
@@ -262,11 +253,11 @@ def _audit(
     run_id: str,
     tenant_id: str,
     *,
-    principal: Optional[Principal],
+    principal: Principal | None,
     event_type: str,
     allowed: bool,
     reason_code: str,
-    detail: Optional[dict[str, Any]] = None,
+    detail: dict[str, Any] | None = None,
 ) -> None:
     if store.load(run_id, tenant_id) is None:
         return
@@ -291,11 +282,11 @@ def _deny(
     run_id: str,
     tenant_id: str,
     *,
-    principal: Optional[Principal],
+    principal: Principal | None,
     event_type: str,
     reason_code: str,
     message: str,
-    detail: Optional[dict[str, Any]] = None,
+    detail: dict[str, Any] | None = None,
 ) -> NoReturn:
     _audit(
         store,
@@ -310,7 +301,7 @@ def _deny(
     raise ReviewForbiddenError(message, reason_code)
 
 
-def _resolve_actor_id(principal: Principal, reviewer: Optional[str] = None) -> str:
+def _resolve_actor_id(principal: Principal, reviewer: str | None = None) -> str:
     if principal.auth_mode == "strict":
         return (principal.actor_id or "").strip().lower()
     return (principal.actor_id or reviewer or "").strip().lower()
@@ -322,7 +313,7 @@ def _is_integrity_error(exc: BaseException) -> bool:
 
 
 def _now_utc() -> datetime:
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 def waiver_snapshot(state: dict) -> str:
@@ -338,9 +329,9 @@ def waiver_snapshot(state: dict) -> str:
 def rule_waivable(policy: ApprovalPolicyConfig, rule_id: Any) -> bool:
     """S2 allowlist (V1 codes) and S4 catalog agree, compared by canonical Rule ID: V1 ``DOC-011`` and
     canonical ``RULE-004`` are the same rule. The catalog must also allow W and the rule be below Critical."""
-    from app.schemas.transaction import Severity  # noqa: PLC0415
     from app.policies import catalog  # noqa: PLC0415
     from app.policies.waivers import canonical_rule_id  # noqa: PLC0415
+    from app.schemas.transaction import Severity  # noqa: PLC0415
 
     canon = canonical_rule_id(rule_id)
     allowed = {canonical_rule_id(x) for x in policy.waiver.waivable_rule_ids} - {None}
@@ -401,7 +392,7 @@ def reverify(store: RunStore, state: dict, policy: ApprovalPolicyConfig, *, pers
 
 
 def _commit_status(store: RunStore, run_id: str, tenant_id: str, status: str, current_hash: str,
-                   principal: Optional[Principal]) -> None:
+                   principal: Principal | None) -> None:
     """Conditional status write (S2-05): lands only if the run is still on the snapshot every check above read.
     Otherwise the approval steps of the old snapshot are voided and the caller gets 409 stale_snapshot."""
     if store.set_status(run_id, status, expected_context_hash=current_hash):
@@ -427,7 +418,7 @@ def _add_step_once(store: RunStore, run_id: str, **kw: Any) -> dict[str, Any]:
 
 def approval_gate(
     store: RunStore, state: dict, policy: ApprovalPolicyConfig, *, require_waivers: bool
-) -> Optional[tuple[str, str]]:
+) -> tuple[str, str] | None:
     """The one server-side approval gate; submit_review and approval_view both read it.
 
     Returns (message, code) when approval must be refused, else None. With require_waivers
@@ -464,8 +455,8 @@ def submit_review(
     reviewer: str,
     note: str | None = None,
     acknowledged: list[str] | None = None,
-    principal: Optional[Principal] = None,
-    policy: Optional[ApprovalPolicyConfig] = None,
+    principal: Principal | None = None,
+    policy: ApprovalPolicyConfig | None = None,
 ) -> dict[str, Any]:
     if principal is not None and principal.principal_type != "human":
         _deny(
@@ -490,7 +481,7 @@ def submit_review(
     acknowledged = acknowledged or []
 
     enforce_s2 = principal is not None and not principal.legacy_bypass
-    role: Optional[str] = None
+    role: str | None = None
     role_policy = None
     actor_id = reviewer.lower()
 
@@ -866,12 +857,12 @@ def confirm_trusted_data(
     principal: Principal,
     field_name: str,
     reason: str,
-    evidence_ref: Optional[str] = None,
-    policy: Optional[ApprovalPolicyConfig] = None,
+    evidence_ref: str | None = None,
+    policy: ApprovalPolicyConfig | None = None,
     *,
-    evidence: Optional[dict[str, Any]] = None,
-    reviewer: Optional[str] = None,
-    supplier_id: Optional[str] = None,
+    evidence: dict[str, Any] | None = None,
+    reviewer: str | None = None,
+    supplier_id: str | None = None,
 ) -> dict[str, Any]:
     """Record a controller-only confirmation of trusted supplier/payment data."""
     if principal is None or principal.principal_type != "human":
@@ -973,7 +964,7 @@ def confirm_trusted_data(
     return rec
 
 
-def _remember_feedback(store: RunStore, state: dict, rec: dict[str, Any], lesson: Optional[str]) -> dict[str, Any]:
+def _remember_feedback(store: RunStore, state: dict, rec: dict[str, Any], lesson: str | None) -> dict[str, Any]:
     """REL-H2: turn a recorded feedback into an L1 lesson when its provenance is complete.
 
     Best effort: the feedback record stands either way, and the caller is told why nothing was remembered."""
@@ -998,10 +989,10 @@ def submit_feedback(
     principal: Principal,
     finding_id: str,
     verdict: str,
-    note: Optional[str] = None,
+    note: str | None = None,
     *,
-    policy: Optional[ApprovalPolicyConfig] = None,
-    reviewer: Optional[str] = None,
+    policy: ApprovalPolicyConfig | None = None,
+    reviewer: str | None = None,
 ) -> dict[str, Any]:
     """Record human feedback on a finding (forbidden for AI Agent principals)."""
     if principal is None or principal.principal_type != "human":
@@ -1100,8 +1091,8 @@ def grant_waiver(
     reason: str,
     evidence_ref: str,
     *,
-    expires_at: Optional[str] = None,
-    policy: Optional[ApprovalPolicyConfig] = None,
+    expires_at: str | None = None,
+    policy: ApprovalPolicyConfig | None = None,
 ) -> dict[str, Any]:
     """S2-04: waive one open, waivable finding. Separate action from approval, bound to the
     current snapshot (context_hash) and expiring; a snapshot change voids it automatically."""
@@ -1152,7 +1143,7 @@ def grant_waiver(
         except ValueError as exc:
             raise ReviewError("expires_at must be an ISO-8601 datetime", "bad_expiry") from exc
         if exp.tzinfo is None:
-            exp = exp.replace(tzinfo=timezone.utc)
+            exp = exp.replace(tzinfo=UTC)
         if exp <= now_ or exp > latest:
             raise ReviewError(f"expires_at must be in the next {policy.waiver.max_days} days", "bad_expiry")
     else:
@@ -1161,7 +1152,7 @@ def grant_waiver(
     rec = store.add_waiver(run_id, tenant_id=tenant_id, finding_key=finding_key_, rule_id=finding["rule_id"],
                            actor_id=actor_id, role=role, reason=clean_reason, evidence_ref=clean_ref,
                            context_hash=snapshot,
-                           expires_at=exp.astimezone(timezone.utc).isoformat())
+                           expires_at=exp.astimezone(UTC).isoformat())
     _audit(store, run_id, tenant_id, principal=principal, event_type="waiver_granted", allowed=True,
            reason_code="waived", detail={**detail, "rule_id": finding["rule_id"], "expires_at": rec["expires_at"],
                                          "context_hash": rec["context_hash"]})
@@ -1178,8 +1169,8 @@ def grant_waiver(
 def approval_view(
     store: RunStore,
     state: dict,
-    principal: Optional[Principal] = None,
-    policy: Optional[ApprovalPolicyConfig] = None,
+    principal: Principal | None = None,
+    policy: ApprovalPolicyConfig | None = None,
 ) -> dict[str, Any]:
     """Read-only view for UI to decide which buttons and separated statuses to show."""
     run_id = state["run_id"]
@@ -1221,7 +1212,7 @@ def approval_view(
     require_waivers = principal is not None and not principal.legacy_bypass
     gate = approval_gate(store, state, effective_policy, require_waivers=require_waivers)
     can_approve = open_ and gate is None
-    block_reason: Optional[str] = None
+    block_reason: str | None = None
     if not open_:
         block_reason = "superseded" if state["status"] == "superseded" else "not_reviewable"
     elif gate is not None:
