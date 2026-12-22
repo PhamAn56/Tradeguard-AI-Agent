@@ -25,7 +25,7 @@ from typing import Any, Optional
 from app.documents.normalization.assemble import load_master
 from app.domain.trust_boundary import ClientTransactionSubmission
 from app.engines.normalize import name_similarity, norm_code
-from app.repositories.store import RunStore
+from app.domain.ports import PaymentRepositoryProtocol as RunStore
 from app.schemas.v2_contracts import (
     PaymentHistoryEntry,
     PaymentHistorySnapshot,

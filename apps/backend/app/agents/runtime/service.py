@@ -117,7 +117,7 @@ def _skill_results(ws, ec: ExecutionContext, stop: StopReason) -> list[dict]:
 
 def evaluate(state: dict, store: Any = None, provider: Optional[ModelProvider] = None, variant: str = "v2",
              limits: Optional[Limits] = None, emails: Optional[list[dict]] = None, save: bool = True,
-             harness: Optional[AgentHarness] = None) -> dict:
+             harness: Optional[AgentHarness] = None, memory_enabled: bool = True) -> dict:
     t0 = time.time()
     previous = state.get("agent_v2") if isinstance(state.get("agent_v2"), dict) and state["agent_v2"].get("ran") else None
     state, verification = _verify_first(state, store)
@@ -125,6 +125,7 @@ def evaluate(state: dict, store: Any = None, provider: Optional[ModelProvider] =
     view = obligations_view(state)
     result: dict[str, Any] = {"run_id": state.get("run_id"), "gate_before": gate, "gate_after": gate,
                               "requested_variant": variant, "planned_variant": variant, "ran": False,
+                              "memory_enabled": memory_enabled,
                               "verification": verification,
                               "round": (previous.get("round", 1) + 1) if previous else 1}
     if gate == "READY":
@@ -138,7 +139,7 @@ def evaluate(state: dict, store: Any = None, provider: Optional[ModelProvider] =
                        "open_obligations": opens, "template_fallback_tasks": build_resolution(state)["tasks"]})
         return result
 
-    ws = build_workspace(state, store, extra_emails=emails)
+    ws = build_workspace(state, store, extra_emails=emails, memory_enabled=memory_enabled)
     ec = ExecutionContext(tenant_id=state.get("tenant_id"), run_id=state.get("run_id"),
                           transaction_id=state.get("transaction_id"), snapshot=state.get("context_hash"),
                           open_obligations=opens, eligible=eligible)

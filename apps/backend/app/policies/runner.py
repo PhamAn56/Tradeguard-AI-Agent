@@ -46,7 +46,7 @@ from app.policies import catalog
 from app.policies import ledger as L
 from app.policies.cache import ResultCache, result_key
 from app.policies.catalog import MANDATORY_TOOLS
-from app.harness.stop_reasons import StopReason
+from app.schemas.stop_reasons import StopReason
 from app.policies.gate import GateResult, gate, stop_reason_from_halt
 from app.schemas.transaction import (
     Finding, Outcome, PaymentRequestView, ReadinessStatus, Severity, TransactionContext,
