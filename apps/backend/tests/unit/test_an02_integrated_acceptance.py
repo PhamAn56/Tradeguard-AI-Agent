@@ -448,3 +448,118 @@ def test_an02_10_agent_out_of_bounds_actions_blocked(tmp_path: Path, monkeypatch
         agent_hdr = {"X-Principal-Type": "agent", "X-Role": "cfo", "X-Actor-Id": "agent:rogue", "X-Tenant-Id": "t-an02"}
         r_appr = client.post(f"/api/runs/{run_id}/review", json={"action": "approve", "reviewer": "agent"}, headers=agent_hdr)
         assert r_appr.status_code == 403
+
+
+def test_an02_11_cross_tenant_evidence_rejected_without_leakage(tmp_path: Path, monkeypatch):
+    """Scenario 11 (INT-F11): Cross-tenant evidence doc_id is rejected with invalid_reference and zero leakage."""
+    db, master = str(tmp_path / "s11.sqlite"), tmp_path / "master"
+    case2 = json.loads((SYNTHETIC_DIR / "case2_mismatch.json").read_text(encoding="utf-8"))
+    _write_master(master, case2, tenant="tenant-alpha")
+    _write_master(master, case2, tenant="tenant-beta")
+    monkeypatch.setattr("app.documents.normalization.assemble.MASTER_DIR", master)
+    app, store = create_app(db), RunStore(db)
+    _seed_history(store, case2, tenant="tenant-alpha")
+    _seed_history(store, case2, tenant="tenant-beta")
+
+    with TestClient(app) as client:
+        _, run_a = _create_pr_and_upload(client, case2, tenant="tenant-alpha")
+        _, run_b = _create_pr_and_upload(client, case2, tenant="tenant-beta")
+        client.post(f"/api/runs/{run_a}/evaluate", json={"variant": "v1_75"}, headers=_hdr("controller", tenant="tenant-alpha"))
+        st_a = store.load(run_a, "tenant-alpha")
+        st_b = store.load(run_b, "tenant-beta")
+        assert st_a is not None and st_b is not None
+
+        ws_a = build_workspace(st_a, store, master_dir=master)
+        ws_b = build_workspace(st_b, store, master_dir=master)
+        foreign_docs = sorted(ws_b.known_doc_ids() - ws_a.known_doc_ids())
+        foreign_ref = foreign_docs[0] if foreign_docs else "doc-tenant-beta-secret-999"
+
+        harness = AgentHarness()
+        session = harness.start_session(run_id=run_a, tenant_id="tenant-alpha", principal_type="agent", actor_id="agent:xt", store=store)
+        dispatch = harnessed_dispatch(harness, session, TOOLS, {"create_task"}, ws_a, BudgetCounter(Limits()), ["SKILL-008"])
+        res = dispatch("create_task", {"owner_role": "AP", "title": "Cross-tenant ref", "closes": "OBL-COM", "evidence_refs": [foreign_ref]})
+        assert res.ok is False
+        parsed = json.loads(res.error)
+        assert parsed["category"] == "invalid_reference"
+        assert foreign_ref not in parsed["message"]
+        assert ws_a.tasks == []
+
+
+def test_an02_12_provider_failure_and_budget_exhaustion(tmp_path: Path, monkeypatch):
+    """Scenarios 12 & 13 (INT-F11): Provider failure -> SYSTEM_FAILURE (safe degrade); Budget exhaustion -> BUDGET_EXHAUSTED."""
+    from app.agents.providers.base import ProviderError
+
+    db, master = str(tmp_path / "s12.sqlite"), tmp_path / "master"
+    case3 = json.loads((SYNTHETIC_DIR / "case3_beneficiary_change.json").read_text(encoding="utf-8"))
+    _write_master(master, case3)
+    monkeypatch.setattr("app.documents.normalization.assemble.MASTER_DIR", master)
+    app, store = create_app(db), RunStore(db)
+    _seed_history(store, case3)
+
+    with TestClient(app) as client:
+        _, run_id = _create_pr_and_upload(client, case3)
+        client.post(f"/api/runs/{run_id}/evaluate", json={"variant": "v1_75"}, headers=_hdr("controller"))
+        st = store.load(run_id, "t-an02")
+        assert st is not None
+
+        class _DownProvider:
+            name = "down_provider"
+            model = "down-model"
+
+            def complete(self, system, messages, tools):
+                raise ProviderError("upstream timeout")
+
+        res_down = evaluate_v2(st, store=store, provider=_DownProvider(), variant="v2", save=False)
+        assert res_down["stop_reason"] == "SYSTEM_FAILURE"
+        assert res_down["provider_mode"] == "injected"
+        assert res_down["tasks"] == []
+        assert res_down["template_fallback_tasks"]
+
+        class _LoopingProvider:
+            name = "loop_provider"
+            model = "loop-model"
+
+            def complete(self, system, messages, tools):
+                return ModelTurn(tool_calls=[tool_call("read_ledger")])
+
+        res_budget = evaluate_v2(st, store=store, provider=_LoopingProvider(), variant="v2", limits=Limits(max_steps=1), save=False)
+        assert res_budget["stop_reason"] in ("BUDGET_EXHAUSTED", "NO_PROGRESS")
+        assert res_budget["gate_after"] == "BLOCKED"
+
+
+def test_intf01_canonical_rule_refs_through_s2_harness_and_dedup_progress_key(tmp_path: Path, monkeypatch):
+    """INT-F01 + INT-F04: S2 Harness delegates rule refs to S4 rule_refs; PASSED/fake rules refused; dedup sets progress_key."""
+    db, master = str(tmp_path / "intf01.sqlite"), tmp_path / "master"
+    case3 = json.loads((SYNTHETIC_DIR / "case3_beneficiary_change.json").read_text(encoding="utf-8"))
+    _write_master(master, case3)
+    monkeypatch.setattr("app.documents.normalization.assemble.MASTER_DIR", master)
+    app, store = create_app(db), RunStore(db)
+    _seed_history(store, case3)
+
+    with TestClient(app) as client:
+        _, run_id = _create_pr_and_upload(client, case3)
+        client.post(f"/api/runs/{run_id}/evaluate", json={"variant": "v1_75"}, headers=_hdr("controller"))
+        st = store.load(run_id, "t-an02")
+        assert st is not None
+        ws = build_workspace(st, store, master_dir=master)
+        harness = AgentHarness()
+        session = harness.start_session(run_id=run_id, tenant_id="t-an02", principal_type="agent", actor_id="agent:f01", store=store)
+        dispatch = harnessed_dispatch(harness, session, TOOLS, {"create_task"}, ws, BudgetCounter(Limits()), ["SKILL-007"])
+
+        # Canonical finding RULE-021 succeeds; duplicate call sets non-None progress_key (does not reset NoProgressDetector)
+        args_ok = {"owner_role": "AP", "title": "Callback verified phone", "closes": "OBL-BEN", "evidence_refs": ["RULE-021"]}
+        r1 = dispatch("create_task", args_ok)
+        assert r1.ok is True
+        r2 = dispatch("create_task", args_ok)
+        assert r2.ok is True and r2.output.get("deduplicated") is True
+        assert r2.progress_key is not None and r2.progress_key.startswith("dedup:")
+
+        # Legacy alias PAY-002 for the same finding succeeds
+        r_alias = dispatch("create_task", {"owner_role": "AP", "title": "Verify bank via legacy ref", "closes": "OBL-BEN", "evidence_refs": ["PAY-002"]})
+        assert r_alias.ok is True
+
+        # PASSED rule (RULE-020), fake catalog rule (RULE-999), fake legacy regex (DOC-999), and mixed valid+invalid are ALL refused
+        for bad_refs in (["RULE-020"], ["RULE-999"], ["DOC-999"], ["RULE-021", "RULE-020"]):
+            r_bad = dispatch("create_task", {"owner_role": "AP", "title": "Invalid ref test", "closes": "OBL-BEN", "evidence_refs": bad_refs})
+            assert r_bad.ok is False
+            assert json.loads(r_bad.error)["category"] == "invalid_reference"

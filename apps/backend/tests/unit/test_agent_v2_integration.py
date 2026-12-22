@@ -204,16 +204,18 @@ def test_provider_failure_does_not_claim_v2(env):
     assert r["investigation"]["skill_results"] == [] and r["template_fallback_tasks"]
 
 
-# ------------------------------------------------------------- evidence refs follow the live ledger (NO_PROGRESS fix)
+# ------------------------------------------------------------- evidence refs follow the live ledger (INT-F01)
 def test_rule_ids_from_the_s4_ledger_are_valid_evidence_but_invented_ones_are_not(env):
     from app.tools.registry.case_tools import ToolDenied, _refs_ok, build_workspace
-    st = run(env, "case3_beneficiary_change")
-    st = copy.deepcopy(st)
+    st = copy.deepcopy(run(env, "case3_beneficiary_change"))
     ws = build_workspace(st, env[0])
-    ws.known_rule_ids = lambda: {"RULE-020", "RULE-021"}  # what an S4 ledger lists for OBL-BEN
-    assert _refs_ok(ws, ["RULE-020"]) == ["RULE-020"]
-    with pytest.raises(ToolDenied):
-        _refs_ok(ws, ["RULE-099"])
+    # Real finding in this run (canonical RULE-021 and its V1 alias PAY-002) are valid
+    assert _refs_ok(ws, ["RULE-021"]) == ["RULE-021"]
+    assert _refs_ok(ws, ["PAY-002"]) == ["PAY-002"]
+    # PASSED rule (RULE-020), invented rule (RULE-099), and fake legacy regex (DOC-999) are refused
+    for bad_ref in ("RULE-020", "RULE-099", "DOC-999"):
+        with pytest.raises(ToolDenied):
+            _refs_ok(ws, [bad_ref])
 
 
 def test_v1_75_finishes_inside_the_budget_when_every_obligation_is_open(env):
