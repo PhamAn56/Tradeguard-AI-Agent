@@ -76,6 +76,9 @@ def main(argv: list[str] | None = None) -> int:
     rl = sub.add_parser("rules", help="S4-01: export Rule Catalog v2 (level, closure, obligation) for review")
     rl.add_argument("--format", choices=["md", "csv"], default="md")
     rl.add_argument("--out", help="write to this file instead of stdout")
+    ls = sub.add_parser("ledger-sample", help="S4-A: masked Obligation Ledger of a demo case run as a V2 Payment Request")
+    ls.add_argument("--case", choices=["case1", "case2", "case3", "case4", "all"], default="all")
+    ls.add_argument("--out", help="directory: write <case>.json there instead of printing")
     ag = sub.add_parser("agent", help="S3-03: run a case, then the V2 agent (or V1.75) on it")
     ag.add_argument("file")
     ag.add_argument("--variant", choices=["v2", "v1_75"], default="v2")
@@ -91,6 +94,28 @@ def main(argv: list[str] | None = None) -> int:
             Path(a.out).write_text(text, encoding="utf-8")
         else:
             sys.stdout.write(text)
+        return 0
+
+    if a.cmd == "ledger-sample":
+        from pathlib import Path
+
+        from app.policies.ledger_view import ledger_from_state, ledger_sample
+        from app.policies.sample_runs import CASES, load_case, v2_run
+        from app.schemas.transaction import TransactionContext
+        names = list(CASES) if a.case == "all" else [a.case]
+        for name in names:
+            payload = load_case(name)
+            state, store = v2_run(payload)
+            raw = state["policy_gate"]
+            led = ledger_from_state(state)
+            sample = ledger_sample(led, TransactionContext.model_validate(payload), gate=raw["gate"], label=name)
+            text = json.dumps(sample, indent=2, ensure_ascii=False) + "\n"
+            if a.out:
+                out = Path(a.out)
+                out.mkdir(parents=True, exist_ok=True)
+                (out / f"{name}.json").write_text(text, encoding="utf-8")
+            else:
+                sys.stdout.write(text)
         return 0
 
     if a.cmd == "agent":

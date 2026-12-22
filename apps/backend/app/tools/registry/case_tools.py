@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Any, Optional
 
 from app.core.paths import MASTER_DIR, SYNTHETIC_DIR
+from app.policies.rule_refs import RuleRefError, looks_like_rule_code, resolve_citation
 from app.tools.registry.registry import ToolDenied, ToolRegistry, ToolSpec
 
 EMAIL_DIR = SYNTHETIC_DIR / "emails"
@@ -262,11 +263,19 @@ def compare_po_revisions(ws: CaseWorkspace) -> dict:
 # --------------------------------------------------------------------------- control tools
 def _refs_ok(ws: CaseWorkspace, refs: list[str]) -> list[str]:
     known = ws.known_doc_ids()
-    bad = [r for r in refs if r not in known and not re.fullmatch(r"(DOC|SHP|PAY|SYS)-\d{3}", r)]
+    # A rule code (V1 or RULE-xxx) names a rule; it is evidence only if THIS run reported a finding for it.
+    # S4-A: policies.rule_refs resolves it to the canonical id and refuses a catalog rule the run never reported.
+    bad = [r for r in refs if r not in known and not looks_like_rule_code(r)]
     if bad:
         raise ToolDenied(f"unknown evidence reference(s) {bad}; cite a doc_id, email:<id> or rule id")
     if not refs:
         raise ToolDenied("at least one evidence reference is required")
+    for r in refs:
+        if r not in known:
+            try:
+                resolve_citation(r, ws.state)
+            except RuleRefError as err:
+                raise ToolDenied(f"evidence reference {r!r} refused: {err}") from err
     return refs
 
 
