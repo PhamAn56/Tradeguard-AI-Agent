@@ -123,16 +123,8 @@
     return "badge-neutral";
   };
 
-  const isFallbackMode = (agent) => {
-    if (!agent || typeof agent !== "object") return false;
-    return Boolean(
-      agent.fallback_used === true ||
-      agent.provider_mode === "deterministic_fallback" ||
-      agent.provider_mode === "injected" ||
-      agent.actual_variant === "v1_75_rule_scheduler" ||
-      (Array.isArray(agent.template_fallback_tasks) && agent.template_fallback_tasks.length > 0)
-    );
-  };
+  // Server-computed: the requested V2 agent did not run live. Template tasks alone do not make a run a fallback.
+  const isFallbackMode = (agent) => agent?.fallback_used === true;
 
   const collectBlockingReasons = (d, a) => {
     const items = [];
@@ -241,7 +233,7 @@
   };
 
   window.renderPayment = async function (root, id) {
-    const { request, esc, toast, state } = window.NC_API;
+    const { request, esc, toast, state, badgeAgentMode } = window.NC_API;
     const page = document.createElement("section");
     page.className = "payment-workspace";
     root.replaceChildren(page);
@@ -349,8 +341,7 @@
         ? `<div class="notice notice-warn pay-fallback-notice" role="status">
             <div class="notice-body">
               <span class="notice-title">
-                <span class="badge badge-warn">Chế độ dự phòng</span>
-                Chế độ dự phòng — dùng quy tắc xác định
+                Chế độ dự phòng — kết quả không phải từ Agent V2 trực tiếp
               </span>
               <span class="pay-fallback-desc">
                 Nguồn chạy: <b>${esc(providerLabel)}</b> · Phiên bản: <b>${esc(variantLabel)}</b>${agent.note ? ` · ${esc(agent.note)}` : ""}
@@ -376,7 +367,7 @@
         <article class="pay-tasks-section">
           <div class="pay-section-head">
             <h2>Việc cần làm (${tasks.length})</h2>
-            ${fallbackActive ? `<span class="badge badge-warn">Có mục từ chế độ dự phòng</span>` : ""}
+            ${agent.template_fallback_tasks?.length ? `<span class="badge badge-warn">Có mục từ mẫu dự phòng</span>` : ""}
           </div>
           ${tasks.length
             ? `<div class="pay-task-list">
@@ -401,7 +392,7 @@
           <a class="btn btn-sm" href="${runHref}">Xem chứng từ & phê duyệt →</a>
         </div>
 
-        <h1>Kiểm tra thanh toán V2</h1>
+        <h1>Kiểm tra thanh toán V2 ${badgeAgentMode(agent)}</h1>
 
         ${fallbackNoticeHtml}
 
@@ -494,7 +485,7 @@
         <article class="pay-agent-card">
           <div class="pay-section-head">
             <h2>Điều tra tự động</h2>
-            ${fallbackActive ? `<span class="badge badge-warn">Chế độ dự phòng</span>` : `<span class="badge badge-neutral">${esc(providerLabel)}</span>`}
+            ${badgeAgentMode(agent)}
           </div>
           <div class="pay-agent-meta">
             <span><b>Chế độ:</b> ${esc(variantLabel)}</span>

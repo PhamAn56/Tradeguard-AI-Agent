@@ -197,6 +197,11 @@
       fbNotePlaceholder: "Nhận xét ngắn...",
       submitFeedbackBtn: "Lưu góp ý",
       feedbackSaved: "Đã lưu góp ý.",
+      modeLive: "Live V2 (AI trực tiếp)",
+      modeFallback: "Deterministic fallback (V1.75) · không dùng AI",
+      modeRule: "Deterministic V1.75 · không dùng AI",
+      modeMock: "Mô phỏng · không phải Live V2",
+      modeNone: "Agent chưa chạy",
 
       /* Toasts & Validation */
       needReviewer: "Vui lòng nhập tên người duyệt ở thanh trên.",
@@ -431,6 +436,11 @@
       fbNotePlaceholder: "Short note...",
       submitFeedbackBtn: "Save feedback",
       feedbackSaved: "Feedback saved.",
+      modeLive: "Live V2 (LLM)",
+      modeFallback: "Deterministic fallback (V1.75) · no LLM",
+      modeRule: "Deterministic V1.75 · no LLM",
+      modeMock: "Mock provider · not Live V2",
+      modeNone: "Agent not run",
 
       /* Toasts & Validation */
       needReviewer: "Enter reviewer name in the top bar first.",

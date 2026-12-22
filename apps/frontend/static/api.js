@@ -186,6 +186,21 @@
     return `<span class="badge badge-neutral" data-approval="${esc(s)}">${esc(t("statusPending") + suffix)}</span>`;
   }
 
+  /* REL-H6: who actually investigated. Anything not proven live is never labelled "Live V2". */
+  function badgeAgentMode(agent) {
+    const { provider_mode: mode, actual_variant: variant } = agent || {};
+    const [key, cls] = !mode && !variant
+      ? ["modeNone", "badge-neutral"]
+      : mode === "live" && variant === "v2"
+        ? ["modeLive", "badge-ok"]
+        : mode === "injected"
+          ? ["modeMock", "badge-warn"]
+          : mode === "deterministic"
+            ? ["modeRule", "badge-neutral"]
+            : ["modeFallback", "badge-warn"];
+    return `<span class="badge ${cls}" data-agent-mode="${key}">${esc(window.NC_I18N.t(key))}</span>`;
+  }
+
   let pendingRevision = null;
   function pickFiles(revisionOf = null) {
     const pick = document.getElementById("filepick");
@@ -254,6 +269,7 @@
     badgeReadiness,
     badgeExecution,
     badgeApproval,
+    badgeAgentMode,
     pickFiles,
     uploadFiles,
     initFilePicker
