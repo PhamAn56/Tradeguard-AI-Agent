@@ -1,7 +1,7 @@
 # S4-08 Ablation Benchmark Report (Dev Smoke (Partial / Pre-Integration))
 
-- **Generated (UTC):** 2026-12-22T08:48:57+00:00
-- **Git Commit SHA:** `1883bb5`
+- **Generated (UTC):** 2026-12-22T10:07:10+00:00
+- **Git Commit SHA:** `2410d1a`
 - **Dataset:** `v2_candidate` (`2.0.0-candidate`, status: `candidate_pending_independent_review`, split: `dev`)
 - **Rule Mapping Version:** `2.1.0-s4-catalog-invariant-separated`
 - **Verification Engine:** `s4_policy_gate_integrated` *(canonical S4 Policy Gate + 6-Obligation Ledger + RunStore)*
@@ -18,9 +18,9 @@
 
 | Variant | Execution Mode | Model | Cases | Gate Acc | Finding P / R / FPR | False Block | Unsafe READY | Crit Finding Miss / Recall | Obl Complete | Inv-Only Resolved | Evid / Owner / Action | Tmpl Fallback | NO_PROGRESS | Tool Calls | Latency p50/p95 (ms) | Tokens (in/out) | Cost Total / Avg (USD) |
 | :--- | :--- | :--- | ---: | ---: | :--- | ---: | ---: | :--- | ---: | ---: | :--- | ---: | ---: | ---: | :--- | :--- | :--- |
-| `V1` | `deterministic` | `deterministic-v1` | 10 | 60.00% | 0.69 / 0.92 / 0.00 | 0 | 0 | 0 / 100.00% | 100.00% | 50.00% (8 cases) | 100% / 50% / 100% | 0 | 0 | 0 | 32.82 / 45.17 | 0/0 | $0 / $0 |
-| `V1.75` | `deterministic` | `rule-scheduler-v1.75` | 10 | 60.00% | 0.69 / 0.92 / 0.00 | 0 | 0 | 0 / 100.00% | 100.00% | 50.00% (8 cases) | 100% / 88% / 100% | 0 | 0 | 62 | 62.5 / 90.47 | 0/0 | $0 / $0 |
-| `V2` | `mocked_provider` | `mocked-smoke-v2` | 10 | 60.00% | 0.69 / 0.92 / 0.00 | 0 | 0 | 0 / 100.00% | 100.00% | 50.00% (8 cases) | 100% / 50% / 100% | 0 | 0 | 32 | 52.37 / 65.45 | 0/0 | $0 / $0 |
+| `V1` | `deterministic` | `deterministic-v1` | 10 | 60.00% | 0.69 / 0.92 / 0.00 | 0 | 0 | 0 / 100.00% | 100.00% | 50.00% (8 cases) | 100% / 50% / 100% | 0 | 0 | 0 | 35.23 / 60.75 | 0/0 | $0 / $0 |
+| `V1.75` | `deterministic` | `rule-scheduler-v1.75` | 10 | 60.00% | 0.69 / 0.92 / 0.00 | 0 | 0 | 0 / 100.00% | 100.00% | 50.00% (8 cases) | 100% / 88% / 100% | 0 | 0 | 62 | 72.85 / 92.05 | 0/0 | $0 / $0 |
+| `V2` | `mocked_provider` | `mocked-smoke-v2` | 10 | 60.00% | 0.69 / 0.92 / 0.00 | 0 | 0 | 0 / 100.00% | 100.00% | 50.00% (8 cases) | 100% / 50% / 100% | 0 | 0 | 32 | 55.33 / 72.39 | 0/0 | $0 / $0 |
 
 ## Per-Rule Verification Breakdown (TP / FP / FN)
 

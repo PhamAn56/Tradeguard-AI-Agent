@@ -46,11 +46,10 @@ All 4 remaining dev-set gate discrepancies (`IND-DEV-003`, `005`, `006`, `008`) 
 
 ---
 
-## 4. Boundary & Dependency Direction Notes
+## 4. Boundary & Dependency Direction Notes (Verified via AST Audit — `REL-03`)
 
+- `app/schemas/` (`stop_reasons.py`, `transaction.py`, `v2_contracts.py`) and `app/core/` (`provider_types.py`, `auth.py`, `config.py`, `redaction.py`) are **pure leaf packages** (`0` imports from higher layers).
 - `app/engines/` depends **only** on `app/schemas/`.
-- `app/policies/` is **100% LLM-free** (zero imports from `anthropic_provider`, `agent_loop`, or `service`).
-- **Tracked P1 Technical Debt (Post-Submission):**
-  1. Move `StopReason` enum from `app/harness/stop_reasons.py` to `app/schemas/` to eliminate bidirectional `policies ↔ harness` import edge.
-  2. Move `RunStore` persistence calls out of `app/domain/context_builder.py` and `app/domain/payment_request.py` into `app/services/`.
-  3. Extract `ModelProvider` protocol to `app/core/providers.py` so `app/documents/extraction/hybrid.py` does not import from `app/agents/providers/`.
+- `app/policies/` is **100% LLM-free** and imports canonical `StopReason` from `app/schemas/stop_reasons.py` (**`REL-03A` resolved**; `app/harness/stop_reasons.py` re-exports for compatibility).
+- `app/domain/` depends only on `PaymentRepositoryProtocol` in `app/domain/ports.py` — **zero** concrete imports from `app/repositories/store.py` (**`REL-03B` resolved**).
+- `app/documents/extraction/hybrid.py` imports `ModelProvider`/`ProviderError` from `app/core/provider_types.py` with lazy default Anthropic resolution — **zero** top-level imports from `app/agents/` (**`REL-03C` resolved**).
