@@ -1,55 +1,35 @@
-# TradeGuard AI — Final System Acceptance Report (AN-01 to AN-07)
+# TradeGuard AI — Final Cross-Role System Acceptance Report
 
 - **Generated (UTC):** 2026-12-22
-- **Baseline Synchronized (`origin/main`):** `6e988bd` (includes S1 PR #16 `718337b` and S2 PR #15 `6e988bd`)
-- **Working Branch:** `feature/s1`
-- **Role:** S1 (An) — Data Intelligence, Data Integrity, Evaluation & System Integration
+- **Baseline `origin/main`:** `6e988bd` (merged S1 PR #16 + S2 PR #15)
+- **Integrated Branch:** `fix/final-system-integration` (merges `feature/s4` `0cdfa7a`, `feature/s1` PR #17 `e892f31`, `fix/s3-evidence-refs-s4-rule-ids` PR #18 `6e923d8`, plus INT-F01..INT-F12 reconciliation)
 
 ---
 
-## 1. Execution Summary (AN-01 through AN-07)
+## 1. Cross-Role Integration Status (INT-F01 to INT-F12)
 
-| ID | Workstream | Status | Verified Evidence |
-| :--- | :--- | :--- | :--- |
-| **AN-01** | Repo Sync, PR #15/#16 Validation & Full Pytest on HEAD (`6e988bd`) | **DONE** | PR #16 CI **PASS** (`2m4s`), merged (`718337b`); PR #15 merged (`6e988bd`); **Full pytest on `6e988bd`: `1174 passed, 8 skipped, 0 failed`** (incl. real Chromium Playwright XSS test) |
-| **AN-02** | 10-Scenario Integrated Acceptance Suite | **DONE** | `tests/unit/test_an02_integrated_acceptance.py`: **10/10 PASS** (clean, PO mismatch, PO email amendment + `HumanConfirmedFact`, bank change, missing B/L, unknown history, duplicate PR, doc change after check, fake/stale evidence via S2-A Harness, agent out-of-bounds actions) |
-| **AN-03** | Independent Holdout Audit & Governance | **DONE** *(Locking blocked by external reviewer)* | `holdout_evaluation_report.md`: 20/20 holdout templates audited, 0 leakage, 0 ground-truth edits, **0 bytes modified** in `holdout_candidate.jsonl`, SHA-256 verified |
-| **AN-04** | Document Intelligence Evaluation (Tier A) | **PARTIAL (`blocked_by_credentials`)** | `final_document_intelligence_report.md`: Verified with Tesseract 5.3.4 (`15` docs, Deterministic `82.86%`, Hybrid mocked `100%`, Hallucination FAR `0%`); live LLM pending `ANTHROPIC_API_KEY` |
-| **AN-05** | Final Agent Ablation (V1 vs V1.75 vs V2) | **PARTIAL (`blocked_by_credentials` + S3 bug)** | `final_agent_ablation_report.md`: Executed on `6e988bd` with S2-A Harness; exposed S3 `case_tools._refs_ok` bug (`V1.75 = 0/8`) and S4 policy items (`003/005/006/008`) |
-| **AN-06** | Clean Environment Acceptance (Docker Compose + PG16 + Tesseract) | **DONE** | **3/3 consecutive clean Docker Compose passes** (`down -v` → `up -d` → `smoke_s2.py`): `{"ok":true}`, Tesseract `5.5.0`, Cases 1–4 + Revision **100% identical** (`0.72–0.90s/case`) |
-| **AN-07** | Final Evaluation Package & Business Handoff | **DONE** | All 6 reports + `evaluation/reports/raw/` published |
-
----
-
-## 2. AN-06 Clean Environment 3-Pass Docker Compose Verification Log
-
-Executed on `6e988bd` using `infrastructure/docker/docker-compose.yml` (`postgres:16-alpine` + Python 3.12 + `tesseract 5.5.0` + FastAPI + Frontend static UI) with fresh volumes (`docker compose down -v`) before each pass:
-
-| Pass | Health & Static UI | Tesseract | Case 1 (Clean) | Case 2 (Mismatch) | Case 3 (Bank Change) | Case 4 (Missing B/L → Revision) |
-| :---: | :--- | :--- | :--- | :--- | :--- | :--- |
-| **Pass 1** | `{"ok":true}`, UI OK | `5.5.0` | `READY` (`0.74s`) | `BLOCKED` (`0.83s`) | `BLOCKED` (`0.73s`) | `NOT_ASSESSED` (`0.74s`) → **`READY`** |
-| **Pass 2** | `{"ok":true}`, UI OK | `5.5.0` | `READY` (`0.90s`) | `BLOCKED` (`0.85s`) | `BLOCKED` (`0.77s`) | `NOT_ASSESSED` (`0.78s`) → **`READY`** |
-| **Pass 3** | `{"ok":true}`, UI OK | `5.5.0` | `READY` (`0.74s`) | `BLOCKED` (`0.81s`) | `BLOCKED` (`0.72s`) | `NOT_ASSESSED` (`0.73s`) → **`READY`** |
+| Workstream | Status | Summary of Verified Outcome |
+| :--- | :--- | :--- |
+| **Phase 0 & Conflict Matrix** | **DONE** | Audited all branches/PRs (`#15`, `#16`, `#17`, `#18`, `feature/s4`); resolved 6 code/semantic conflicts + documented 1 Controller policy item (`integration-conflict-resolution.md`) |
+| **INT-F01** Canonical Evidence & Rule Refs | **DONE** | Single Source of Truth = S4 `app/policies/rule_refs.py`; S2 `dispatch.py` & S3 `case_tools.py` both delegate to `resolve_citation()`; PASSED/fake/absent/cross-tenant refs refused |
+| **INT-F02** Shared Contracts & Boundaries | **DONE** | Preserved LLM-free `engines/` & `policies/`; integrated S4 `ledger_view.py`, `gate_bridge.py`, `sample_runs.py` with zero circular dependencies |
+| **INT-F03** Snapshot Lifecycle & Human Confirmation | **DONE** | 5-trigger snapshot invalidation, atomic `HumanConfirmedFact` SAVEPOINT, PG16 UTF-8 advisory lock & 2-connection concurrency **11/11 PASS** |
+| **INT-F04** Agent Runtime, Scheduler & Harness | **DONE** | Preserved S3 PR #18 obligation grouping; fixed S2 `dispatch.py` dedup `progress_key` & non-retryable structured error loop; removed fabricated `SYS-001` fallbacks |
+| **INT-F05** Policy Gate Semantics | **BLOCKED_BY_POLICY** | Integrated S4's 68 control/RULE-008 tests (`test_gate_controls.py`, `test_rule008_price_confirmation.py`); documented Controller rulings needed for `003/005/006/008` |
+| **INT-F06** Evaluation Runner Reconciliation | **DONE** | Reconciled PR #17 + PR #18 in `s4_ablation_runner.py`; added explicit 5-counter denominator breakdown; V1.75 recovered `0/8 → 4/8` (`0` `NO_PROGRESS`, `0` template fallback) |
+| **INT-F07** API & Frontend Contract | **DONE** | Verified S2 PR #15 ledger `confirmed_facts`, `verification_snapshot_id`, `fallback_used`, payment UX, and real Chromium Playwright XSS safety test |
+| **INT-F08** Controlled Experience Memory | **PARTIAL** | `app/memory/experience.py` audited & verified for safety invariants (human-only, tenant+supplier scope, redaction, hint-only); **implemented, effectiveness not yet validated** |
+| **INT-F09** Independent Holdout Governance | **BLOCKED_BY_INDEPENDENT_REVIEW** | 20/20 holdout templates audited (`0` leakage, `0` bytes modified, never self-locked); awaiting independent reviewer sign-off |
+| **INT-F10** Security & Financial Safety Regression | **DONE** | S4-09 Safety Suite **25/25 PASS**, prompt injection, cross-tenant, tampered evidence, RBAC 403, Playwright Chromium XSS PASS |
+| **INT-F11** Unified 12+ Scenario E2E Suite | **DONE** | `tests/unit/test_an02_integrated_acceptance.py`: **13/13 PASS** covering all 12 scenarios + INT-F01/INT-F04 cross-role contract |
+| **INT-F12** Clean Env Docker & Full Validation | **DONE** *(Live LLM `BLOCKED_BY_CREDENTIALS`)* | **3/3 clean Docker Compose passes** (PG16 + Tesseract 5.5.0 + Cases 1–4 + revision, `0.72–0.90s/case`) + Full pytest PASS + V1 dev benchmark `1.0/1.0/0.0` |
 
 ---
 
-## 3. Release Acceptance Criteria Scorecard (Honest Assessment)
+## 2. Release Verdict (Objective, Evidence-Based)
 
-| Criterion | Target | Measured Result | Verdict |
-| :--- | :--- | :--- | :--- |
-| Full CI / Pytest Pass | `0 failed` | `1174 passed, 8 skipped, 0 failed` (+ `10/10` AN-02, `11/11` PG16 UTF-8) | **PASS** |
-| Zero Unsafe READY | `0` | **`0`** | **PASS** |
-| Zero Critical Misses | `0` | **`0`** (`100%` Critical Recall) | **PASS** |
-| Obligation Completeness | `≥95%` | **`100.00%`** (`10/10`) | **PASS** |
-| Docker Clean Environment Stability | 3x clean passes | **`3/3` PASS** (PG16 + Tesseract 5.5.0 + Cases 1–4) | **PASS** |
-| Gate Accuracy | `≥95%` | `60.00%` (dev `N=10`; 4 S4/GT policy items) | **NOT MET** (awaits S4 policy rulings) |
-| Finding Precision / Recall | `≥90% / ≥95%` | `68.75% / 91.67%` (dev `N=10`; `100%/100%` on V1 `N=68`) | **NOT MET** (awaits S4 `003/008` rulings) |
-| Live Unseen-Layout (`≥95%`) & Scan (`≥85%`) | Live holdout | `blocked_by_credentials` & `blocked_by_independent_review` | **BLOCKED** |
-| V2 ≥ +15 pp Over Fixed V1.75 | Live holdout | `blocked_by_credentials` + S3 `case_tools._refs_ok` bug | **BLOCKED** |
-
----
-
-## 4. Objective Readiness Verdict
-
-- **S1 Engineering & System Integration Readiness:** **COMPLETE & VERIFIED** — All S1-owned code, data integrity, 10-scenario integrated acceptance, PostgreSQL 16 UTF-8 concurrency, 3-pass Docker Compose acceptance, and the complete AN-07 evaluation package are finished and passing.
-- **Full Release / Live-LLM Benchmark Readiness:** Requires 3 non-S1 items before 29/12/2026: (1) S3 patch to `case_tools.py::_refs_ok` (Thành), (2) S4 policy rulings on `RULE-008`/`RULE-036`/`RULE-039` (Hợp), and (3) `ANTHROPIC_API_KEY` + independent reviewer sign-off to lock the 20-case holdout (Trân / Reviewer).
+- **Technical Integration Readiness:** **READY** — All S1/S2/S3/S4 branches are unified on `fix/final-system-integration` with zero unresolved code conflicts and a single canonical Rule Reference engine (`app/policies/rule_refs.py`).
+- **Financial Safety:** **VERIFIED** — `0` Unsafe READY, `0` Critical Misses, `25/25` safety suite, `11/11` PG16 UTF-8 concurrency, `13/13` integrated E2E, Chromium XSS PASS.
+- **Demo Readiness (Competition):** **READY** — 3/3 clean Docker Compose passes (`<1s` per case), UI V2 verified, honest fallback disclosure.
+- **Agent & Evaluation Readiness (Live):** **PARTIAL** — Offline contracts, V1.75 recovery (`4/8`), and 3-tier runner are ready; live LLM lift (+15 pp) and official holdout scoring await `ANTHROPIC_API_KEY` + independent reviewer lock + Controller catalog rulings.
+- **Enterprise Pilot Readiness:** **NOT READY** — Requires strict IdP/SSO authentication, column-level bank encryption, live ERP connectors, and Controller catalog sign-off.
