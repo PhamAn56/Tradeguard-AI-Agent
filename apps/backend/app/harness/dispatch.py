@@ -38,6 +38,7 @@ from app.harness.protocols import (
     format_structured_error,
 )
 from app.policies.readiness import OBLIGATIONS
+from app.policies.rule_refs import RuleRefError, looks_like_rule_code, reported_rules, resolve_citation
 from app.tools.registry.registry import ToolRegistry, ToolResult
 
 _SIDE_EFFECT = {"read": "read", "control": "draft"}  # S3 control tools only record facts/tasks/drafts
@@ -213,11 +214,23 @@ def _validate_control_references(
     """Validate evidence_refs, source_ref, and closes against this run's server-read workspace & ledger."""
     if ctx is None or not hasattr(ctx, "known_doc_ids"):
         return
+    auth_state = authoritative_state or getattr(ctx, "state", None)
     known_docs: set[str] = set(ctx.known_doc_ids() or set())
-    known_rules, known_obligations = _collect_ledger_refs(authoritative_state or getattr(ctx, "state", None))
+    known_rules, known_obligations = _collect_ledger_refs(auth_state)
     execution = getattr(ctx, "exec_ctx", None)
     if execution is not None and getattr(execution, "open_obligations", None):
         known_obligations.update(str(o) for o in execution.open_obligations)
+
+    def _is_valid_evidence_ref(ref: str) -> bool:
+        if ref in known_docs:
+            return True
+        if looks_like_rule_code(ref) and isinstance(auth_state, dict):
+            try:
+                resolve_citation(ref, auth_state)
+                return True
+            except RuleRefError:
+                return False
+        return False
 
     if name in ("create_task", "draft_request", "finish") and "evidence_refs" in call_args:
         refs = call_args.get("evidence_refs")
@@ -235,30 +248,31 @@ def _validate_control_references(
                     "Evidence reference cannot be empty",
                     detail={"category": ERROR_CATEGORY_INVALID_REFERENCE, "tool": name},
                 )
-            if ref in known_docs or ref in known_rules:
+            if _is_valid_evidence_ref(ref):
                 continue
             # Do not echo unknown/foreign ref values so cross-tenant IDs are never confirmed or leaked
             raise InvalidReferenceError(
                 "invalid_reference",
-                "One or more evidence references do not exist in the current run's documents, emails, or ledger",
+                "One or more evidence references do not exist as valid findings, documents, or emails in this run",
                 detail={"category": ERROR_CATEGORY_INVALID_REFERENCE, "tool": name},
             )
 
     if name == "propose_fact" and "source_ref" in call_args:
         ref = str(call_args.get("source_ref") or "").strip()
-        if not ref or (ref not in known_docs and ref not in known_rules):
+        if not ref or not _is_valid_evidence_ref(ref):
             raise InvalidReferenceError(
                 "invalid_reference",
-                "Fact 'source_ref' must reference an existing document, email, or rule from this run's ledger",
+                "Fact 'source_ref' must reference an existing document, email, or finding rule from this run's ledger",
                 detail={"category": ERROR_CATEGORY_INVALID_REFERENCE, "tool": name},
             )
 
     if name == "create_task" and "closes" in call_args and (known_obligations or known_rules):
         closes = str(call_args.get("closes") or "").strip()
-        if not closes or (closes not in known_obligations and closes not in known_rules):
+        closes_ok = bool(closes) and (closes in known_obligations or _is_valid_evidence_ref(closes))
+        if not closes_ok:
             raise InvalidReferenceError(
                 "invalid_reference",
-                "Task target 'closes' must reference a known obligation or rule from this run's ledger",
+                "Task target 'closes' must reference a known obligation or finding rule from this run's ledger",
                 detail={"category": ERROR_CATEGORY_INVALID_REFERENCE, "tool": name},
             )
 
@@ -355,7 +369,7 @@ def harnessed_dispatch(
                 dedup_key = _task_dedup_key(call_args)
                 if dedup_key in seen_tasks:
                     dup_out = {**seen_tasks[dedup_key], "deduplicated": True}
-                    holder["res"] = ToolResult(True, output=dup_out, ms=0)
+                    holder["res"] = ToolResult(True, output=dup_out, ms=0, progress_key=f"dedup:{dedup_key}")
                     session.audit.record(
                         event_type="tool_deduplicated",
                         principal_type=session.principal_type,
@@ -419,6 +433,27 @@ def harnessed_dispatch(
             harness.scan_untrusted(session, out, source_type="document")
         return res
 
+    def _is_non_retryable_harness_error(err_str: str | None) -> bool:
+        if not err_str:
+            return False
+        if "timeout" in err_str.lower():
+            return True
+        try:
+            parsed = json.loads(err_str)
+            if isinstance(parsed, dict):
+                if parsed.get("retryable") is False:
+                    return True
+                if parsed.get("category") in (
+                    ERROR_CATEGORY_STALE_SNAPSHOT,
+                    ERROR_CATEGORY_INVALID_REFERENCE,
+                    ERROR_CATEGORY_PERMISSION_DENIED,
+                    ERROR_CATEGORY_BUDGET_EXCEEDED,
+                ):
+                    return True
+        except Exception:  # noqa: BLE001
+            pass
+        return False
+
     def dispatch(name: str, args: dict) -> ToolResult:
         tool = registry.tools.get(name)
         retries = max(0, budget.limits.read_retries) if tool and tool.kind == "read" and tool.retry_safe else 0
@@ -436,7 +471,7 @@ def harnessed_dispatch(
                     ),
                 )
             result = attempt(name, args)
-            if result.ok or result.denied or budget.forced or result.error and "timeout" in result.error.lower():
+            if result.ok or result.denied or budget.forced or _is_non_retryable_harness_error(result.error):
                 return result
         return result
 

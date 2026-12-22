@@ -96,17 +96,15 @@ class CaseWorkspace:
         return {i for i in ids if i}
 
     def known_rule_ids(self) -> set[str]:
-        """Rule ids present in this run's ledger (S4 canonical RULE-0xx or V1 DOC/SHP/PAY/SYS)."""
-        from app.agents.runtime.gate_bridge import obligations_view  # noqa: PLC0415 - avoid import cycle
-        try:
-            view = obligations_view(self.state)
-        except Exception:  # noqa: BLE001
-            return set()
+        """Finding rule ids reported by this run via canonical S4 policies.rule_refs."""
+        from app.policies.rule_refs import reported_rules  # noqa: PLC0415
+        rep = reported_rules(self.state)
         ids: set[str] = set()
-        for o in (view.get("obligations") or {}).values():
-            for key in ("open", "closed", "findings"):
-                ids |= {f.get("rule_id") for f in o.get(key) or [] if isinstance(f, dict)}
-        return {i for i in ids if i}
+        for rid, rr in rep.items():
+            if rr.finding:
+                ids.add(rid)
+                ids.update(rr.codes)
+        return ids
 
     def master_phone(self) -> Optional[str]:
         return (self.supplier.get("callback_contact") or {}).get("phone")
