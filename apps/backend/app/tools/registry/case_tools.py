@@ -95,6 +95,19 @@ class CaseWorkspace:
         ids |= {d.get("doc_id") for d in self.ctx.get("supporting_docs") or []}
         return {i for i in ids if i}
 
+    def known_rule_ids(self) -> set[str]:
+        """Rule ids present in this run's ledger (S4 canonical RULE-0xx or V1 DOC/SHP/PAY/SYS)."""
+        from app.agents.runtime.gate_bridge import obligations_view  # noqa: PLC0415 - avoid import cycle
+        try:
+            view = obligations_view(self.state)
+        except Exception:  # noqa: BLE001
+            return set()
+        ids: set[str] = set()
+        for o in (view.get("obligations") or {}).values():
+            for key in ("open", "closed", "findings"):
+                ids |= {f.get("rule_id") for f in o.get(key) or [] if isinstance(f, dict)}
+        return {i for i in ids if i}
+
     def master_phone(self) -> Optional[str]:
         return (self.supplier.get("callback_contact") or {}).get("phone")
 
@@ -264,7 +277,7 @@ def compare_po_revisions(ws: CaseWorkspace) -> dict:
 def _refs_ok(ws: CaseWorkspace, refs: list[str]) -> list[str]:
     known = ws.known_doc_ids()
     # A rule code (V1 or RULE-xxx) names a rule; it is evidence only if THIS run reported a finding for it.
-    # S4-A: policies.rule_refs resolves it to the canonical id and refuses a catalog rule the run never reported.
+    # Single source of truth: app.policies.rule_refs.resolve_citation (never raw regex bypass).
     bad = [r for r in refs if r not in known and not looks_like_rule_code(r)]
     if bad:
         raise ToolDenied(f"unknown evidence reference(s) {bad}; cite a doc_id, email:<id> or rule id")

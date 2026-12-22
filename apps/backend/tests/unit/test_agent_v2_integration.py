@@ -202,3 +202,25 @@ def test_provider_failure_does_not_claim_v2(env):
     r = evaluate(run(env, "case3_beneficiary_change"), env[0], provider=Down())
     assert r["stop_reason"] == "SYSTEM_FAILURE" and r["provider_mode"] == "injected"
     assert r["investigation"]["skill_results"] == [] and r["template_fallback_tasks"]
+
+
+# ------------------------------------------------------------- evidence refs follow the live ledger (NO_PROGRESS fix)
+def test_rule_ids_from_the_s4_ledger_are_valid_evidence_but_invented_ones_are_not(env):
+    from app.tools.registry.case_tools import ToolDenied, _refs_ok, build_workspace
+    st = run(env, "case3_beneficiary_change")
+    st = copy.deepcopy(st)
+    ws = build_workspace(st, env[0])
+    ws.known_rule_ids = lambda: {"RULE-020", "RULE-021"}  # what an S4 ledger lists for OBL-BEN
+    assert _refs_ok(ws, ["RULE-020"]) == ["RULE-020"]
+    with pytest.raises(ToolDenied):
+        _refs_ok(ws, ["RULE-099"])
+
+
+def test_v1_75_finishes_inside_the_budget_when_every_obligation_is_open(env):
+    """Regression: one task per finding used to exhaust max_steps on wide ledgers."""
+    def wreck(p):
+        p["invoice"]["lines"][0]["unit_price"]["value"] = "9.99"
+        p.pop("bill_of_lading")
+    r = evaluate(run(env, "case3_beneficiary_change", wreck), env[0], variant="v1_75")
+    assert r["stop_reason"] in ("WAITING_HUMAN", "WAITING_EXTERNAL")
+    assert not [e for e in r["trace"] if e["kind"] == "tool" and not e["ok"]]

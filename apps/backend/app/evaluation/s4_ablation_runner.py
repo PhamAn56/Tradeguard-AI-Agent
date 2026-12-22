@@ -707,8 +707,8 @@ class _ActiveSkillMockedV2Provider:
         eligible = _re.findall(r"SKILL-\d{3}", brief_text)
         open_obls = _re.findall(r"(OBL-[A-Z]+)\s+(?:OPEN|FAILED|NEEDS_REVIEW|BLOCKED|PENDING)", brief_text)
         doc_refs = _re.findall(r"\b(ind-(?:dev|hld)-\d{3}-[a-z]+)\b", brief_text, flags=_re.IGNORECASE)
-        rule_refs = _re.findall(r"(?:DOC|SHP|PAY|SYS)-\d{3}", brief_text)
-        ref = rule_refs[0] if rule_refs else (doc_refs[0] if doc_refs else "ind-dev-001-inv")
+        rule_refs = _re.findall(r"(?:RULE|DOC|SHP|PAY|SYS)-\d{3}", brief_text)
+        ref = rule_refs[0] if rule_refs else (doc_refs[0] if doc_refs else None)
         obl = open_obls[0] if open_obls else "OBL-COM"
 
         self._step += 1
@@ -724,6 +724,8 @@ class _ActiveSkillMockedV2Provider:
                     )
                 ]
             )
+        if ref is None:
+            return ModelTurn(text="Insufficient verified evidence references in ledger; human review required.")
         if self._step <= 3 and "create_task" in allowed:
             return ModelTurn(
                 tool_calls=[
