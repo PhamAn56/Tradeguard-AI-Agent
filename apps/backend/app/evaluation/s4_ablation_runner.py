@@ -706,7 +706,7 @@ class _ActiveSkillMockedV2Provider:
         )
         eligible = _re.findall(r"SKILL-\d{3}", brief_text)
         open_obls = _re.findall(r"(OBL-[A-Z]+)\s+(?:OPEN|FAILED|NEEDS_REVIEW|BLOCKED|PENDING)", brief_text)
-        rule_refs = _re.findall(r"(?:DOC|SHP|PAY|SYS)-\d{3}", brief_text)
+        rule_refs = _re.findall(r"(?:RULE|DOC|SHP|PAY|SYS)-\d{3}", brief_text)  # S4 canonical RULE-0xx first-class
         ref = rule_refs[0] if rule_refs else "SYS-001"
         obl = open_obls[0] if open_obls else "OBL-COM"
 
