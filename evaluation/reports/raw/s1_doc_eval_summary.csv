@@ -1,0 +1,4 @@
+mode,provider_mode,docs,cls_acc,field_acc,critical_acc,hallucination_far,abstention_rate,fallback_rate,cache_hit_rate,p50_ms,p95_ms,tokens_in,tokens_out,est_cost_usd_per_doc,est_cost_usd_per_pr_5docs
+deterministic,mocked_offline_dev,15,1.0,0.8286,0.8,0.0,0.0,0.0,0.0,12.93,596.03,0,0,0.000000,0.000000
+hybrid_cold_cache,mocked_offline_dev,15,1.0,1.0,1.0,0.0,0.022,0.2667,0.0,23.0,898.0,1810,400,0.000254,0.001270
+hybrid_warm_cache,mocked_offline_dev,15,1.0,1.0,1.0,0.0,0.022,0.2667,1.0,0.0,0.0,0,0,0.000000,0.000000
