@@ -17,10 +17,14 @@ from app.harness.protocols import (
     CircuitBreakerError,
     GuardrailError,
     HarnessError,
+    InvalidReferenceError,
     PermissionDeniedError,
+    StaleSnapshotError,
     ToolSpec,
     VerificationResult,
     VerificationRunner,
+    format_structured_error,
+    structured_error_payload,
 )
 from app.harness.v1_adapter import V1VerificationAdapter
 
@@ -35,14 +39,18 @@ __all__ = [
     "HarnessAuditLogger",
     "HarnessError",
     "HarnessSession",
+    "InvalidReferenceError",
     "PermissionDeniedError",
     "PromptInjectionGuard",
+    "StaleSnapshotError",
     "ToolPermissionPolicy",
     "ToolSpec",
     "V1VerificationAdapter",
     "VerificationResult",
     "VerificationRunner",
     "canonical_call_signature",
+    "format_structured_error",
+    "structured_error_payload",
     "validate_evidence_sources",
     "validate_tool_output",
 ]

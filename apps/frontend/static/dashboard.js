@@ -9,7 +9,8 @@
     chevron: '<svg class="icon row-chevron" viewBox="0 0 24 24" stroke-width="2" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>',
     grid: '<svg class="icon" viewBox="0 0 24 24" stroke-width="2" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>',
     list: '<svg class="icon" viewBox="0 0 24 24" stroke-width="2" aria-hidden="true"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>',
-    folder: '<svg class="icon" viewBox="0 0 24 24" stroke-width="2" aria-hidden="true"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>'
+    folder: '<svg class="icon" viewBox="0 0 24 24" stroke-width="2" aria-hidden="true"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>',
+    plus: '<svg class="icon" viewBox="0 0 24 24" stroke-width="2" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>'
   };
 
   const VIEW_KEY = "nc.view";
@@ -113,7 +114,10 @@
           </div>
           <div class="tx-folder-foot">
             <span class="tx-folder-tier">${esc(amtSub)}</span>
-            ${badgeApproval(ap, ap === "pending_second_approval" ? 1 : 0, Boolean(tx.requires_two_level))}
+            <div class="tx-folder-foot-right">
+              ${badgeApproval(ap, ap === "pending_second_approval" ? 1 : 0, Boolean(tx.requires_two_level))}
+              ${tx.is_v2 ? `<span class="btn btn-xs tx-v2-btn" role="button" tabindex="0" data-v2-run="${esc(tx.run_id)}">${esc(t("openV2Btn"))}</span>` : ""}
+            </div>
           </div>
         </a>`;
     }).join("");
@@ -154,6 +158,7 @@
           <td data-label="${esc(t("colApproval"))}">
             <div class="approval-cell">
               ${badgeApproval(ap, ap === "pending_second_approval" ? 1 : 0, Boolean(tx.requires_two_level))}
+              ${tx.is_v2 ? `<a class="btn btn-xs tx-v2-btn" href="#/payment/${encodeURIComponent(tx.run_id)}">${esc(t("openV2Btn"))}</a>` : ""}
               ${ICON.chevron}
             </div>
           </td>
@@ -201,8 +206,9 @@
       <div class="page-head">
         <h1>${esc(t("dashTitle"))}</h1>
         <div class="page-actions">
-          <button id="seedBtn" class="btn" type="button">${ICON.demo}<span>${esc(t("loadDemoBtn"))}</span></button>
-          <button id="uploadBtn" class="btn btn-primary" type="button">${ICON.upload}<span>${esc(t("uploadBtn"))}</span></button>
+          <a id="newPaymentV2Btn" class="btn btn-primary" href="#/payment">${ICON.plus}<span>${esc(t("newPaymentV2Btn"))}</span></a>
+          <button id="uploadBtn" class="btn" type="button">${ICON.upload}<span>${esc(t("uploadBtn"))}</span></button>
+          <button id="seedBtn" class="btn btn-ghost" type="button">${ICON.demo}<span>${esc(t("loadDemoBtn"))}</span></button>
         </div>
       </div>
 
@@ -271,6 +277,18 @@
         tr.addEventListener("click", (e) => {
           if (e.target.closest("a,button")) return;
           location.hash = `#/run/${encodeURIComponent(tr.dataset.run)}`;
+        });
+      });
+      app.querySelectorAll("[data-v2-run]").forEach((btn) => {
+        const goV2 = (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          const rid = btn.dataset.v2Run;
+          if (rid) location.hash = `#/payment/${encodeURIComponent(rid)}`;
+        };
+        btn.addEventListener("click", goV2);
+        btn.addEventListener("keydown", (e) => {
+          if (e.key === "Enter" || e.key === " ") goV2(e);
         });
       });
       const se = document.getElementById("seedEmptyBtn");

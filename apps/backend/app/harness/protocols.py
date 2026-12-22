@@ -3,7 +3,14 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+import json
 from typing import Any, Callable, Optional, Protocol, runtime_checkable
+
+ERROR_CATEGORY_PERMISSION_DENIED = "permission_denied"
+ERROR_CATEGORY_INVALID_REFERENCE = "invalid_reference"
+ERROR_CATEGORY_STALE_SNAPSHOT = "stale_snapshot"
+ERROR_CATEGORY_BUDGET_EXCEEDED = "budget_exceeded"
+ERROR_CATEGORY_TOOL_ERROR = "tool_error"
 
 
 class HarnessError(Exception):
@@ -36,6 +43,53 @@ class CircuitBreakerError(HarnessError):
 
 class GuardrailError(HarnessError):
     """Raised when input/output guardrails or evidence-source invariants are violated."""
+
+
+class InvalidReferenceError(HarnessError):
+    """Raised when evidence, rule, obligation references or tool arguments are invalid or out of scope."""
+
+
+class StaleSnapshotError(HarnessError):
+    """Raised when the execution snapshot no longer matches the latest server-read ledger snapshot."""
+
+
+def structured_error_payload(
+    *,
+    error_code: str,
+    category: str,
+    message: str,
+    remediation: str,
+    retryable: bool,
+) -> dict[str, Any]:
+    """Build a structured, agent-actionable error object without leaking cross-tenant data."""
+    return {
+        "error_code": error_code,
+        "category": category,
+        "message": message,
+        "remediation": remediation,
+        "retryable": bool(retryable),
+    }
+
+
+def format_structured_error(
+    *,
+    error_code: str,
+    category: str,
+    message: str,
+    remediation: str,
+    retryable: bool,
+) -> str:
+    """Serialize a structured error payload to JSON for ToolResult.error compatibility."""
+    return json.dumps(
+        structured_error_payload(
+            error_code=error_code,
+            category=category,
+            message=message,
+            remediation=remediation,
+            retryable=retryable,
+        ),
+        ensure_ascii=False,
+    )
 
 
 @dataclass(frozen=True)

@@ -90,7 +90,10 @@
   function route() {
     if (!$app) return;
     if (location.hash.startsWith("#/payment")) {
-      window.renderPayment($app, location.hash.split("/")[2]);
+      const rawId = location.hash.split("/")[2] || "";
+      let payRunId = rawId;
+      try { payRunId = decodeURIComponent(rawId); } catch { /* keep raw */ }
+      window.renderPayment($app, payRunId || undefined);
       return;
     }
     const m = location.hash.match(/^#\/run\/([^/?#]+)/);

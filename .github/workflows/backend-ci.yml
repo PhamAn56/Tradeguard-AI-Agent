@@ -29,11 +29,22 @@ jobs:
       - name: Install backend
         working-directory: apps/backend
         run: pip install -e ".[dev,postgres]"
+      - name: Install Playwright and Chromium
+        working-directory: apps/backend
+        run: |
+          pip install playwright
+          python -m playwright install --with-deps chromium
       - name: Tests (SQLite + PostgreSQL)
         working-directory: apps/backend
         env:
           TG_PG_URL: postgresql://tg:tg@localhost:5432/tg
+          TG_REQUIRE_BROWSER: "1"
         run: pytest -q
+      - name: Playwright UI XSS safety test (browser required)
+        working-directory: apps/backend
+        env:
+          TG_REQUIRE_BROWSER: "1"
+        run: pytest tests/smoke/test_safety.py -k test_ui_does_not_execute_injected_markup -v
       - name: Benchmark gate (dev split, must have zero critical misses)
         working-directory: apps/backend
         run: python -m app benchmark --split dev

@@ -1,6 +1,6 @@
 # TradeGuard AI — Tài liệu khởi động và bàn giao của nhóm NovaCore
 
-Cập nhật: 2026-12-19. Tài liệu này cung cấp bối cảnh cuộc thi, hiện trạng triển khai từng phân hệ S1-S5, cách chạy nhanh và các ràng buộc bắt buộc để mọi phiên AI mới mở repo `Tradeguard-AI-Agent` có thể tiếp tục công việc ngay mà không làm hỏng phần đã hoàn thành.
+Cập nhật: 2026-12-21. Tài liệu này cung cấp bối cảnh cuộc thi, hiện trạng triển khai từng phân hệ S1-S5, cách chạy nhanh và các ràng buộc bắt buộc để mọi phiên AI mới mở repo `Tradeguard-AI-Agent` có thể tiếp tục công việc ngay mà không làm hỏng phần đã hoàn thành.
 
 ## 1. Định vị sản phẩm và mục tiêu cuộc thi
 
@@ -11,27 +11,29 @@ Cập nhật: 2026-12-19. Tài liệu này cung cấp bối cảnh cuộc thi, h
 - Kiến trúc V2: Modular Monolith trong monorepo (`apps/backend/`, `apps/frontend/`), vận hành theo nguyên tắc "Harness verifies, Agent investigates, Human decides".
 - **TradeGuard AI** là tên sản phẩm. **NovaCore** là tên nhóm phát triển. Dùng cách gọi này trên giao diện, slide và video demo.
 
-## 2. Phân công S1-S5 và tiến độ hiện tại (2026-12-19)
+## 2. Phân công S1-S5 và tiến độ hiện tại (2026-12-21)
 
-Phân công theo audit 18/12/2026 (`TradeGuard_AI_Repository_Audit_2026-12-18.md`). Bản trước ghi sai owner S1/S4 và trạng thái S3; đã sửa.
+Toàn bộ bốn phân hệ kỹ thuật S1–S4 đã tích hợp trên `main` (`f9c7797`, gồm PR #12 S3, PR #13 S2 `addbf5c` và PR #14 S1+S2+S4 `f9c7797`). Bộ kiểm thử backend đạt **1140+ tests PASS**, trong đó `tests/smoke/test_safety_suite_s4_09.py` đạt **25/25 PASS, 0 skipped**.
 
 | Scope | Phụ trách | Phạm vi chính | Trạng thái hiện tại |
 | :--- | :--- | :--- | :--- |
-| S1 + S4-07..09 | An | Dữ liệu, Payment Request, trích xuất/grounding, PO reconstruction (`app/domain/`, `app/documents/`); đánh giá độc lập & safety (`evaluation/`) | Đã merge vào `main` (PR #5, #6, #8). Còn: thống nhất contract/store với S4, live OCR/LLM, khóa holdout độc lập, 20/20 safety. |
-| S2 | Hiệp | Harness (`app/harness/`), Human Control & Approval (`app/core/`, `app/services/review.py`, route auth/review/waiver trong `web.py`), `configs/`, Review UI (`apps/frontend/`), Docker | Đã đồng bộ `main` và merge vào `main` qua PR (19/12), kèm các sửa P0-A theo audit (xem mục 2.1). Còn: S3 nối `harnessed_dispatch` vào `service.py`, nối Gate S4 khi S4 merge, test PostgreSQL thật. |
-| S3 | Thành | Agent Runtime (`app/agents/runtime`, `providers`, `prompts`), Skills, Tool Registry V2 (`app/tools/registry/`), Memory (`app/memory/`) | Vòng tool-use, 5 Skill registry đã merge (PR #3, #4). Chưa nối Harness S2 & Ledger/Gate S4; Memory L1–L2 mới là placeholder. |
-| S4-01..06 | Hợp | Rule catalog, Obligation Ledger, Policy Gate (`app/policies/`), amount/duplicate checks | Trên `feature/s4`, **chưa merge**. Trên `main` chỉ có `gate_bridge.py` tạm. |
-| S5 | Trân | Kinh doanh, Proposal PPT, Demo Video (`docs/business/`, `docs/competition/`) | Cần xác minh ngoài repo. |
+| S1 + S4-07..09 | An | Dữ liệu, Payment Request, trích xuất/grounding, PO reconstruction (`app/domain/`, `app/documents/`); đánh giá độc lập & safety (`evaluation/`) | **ĐÃ TÍCH HỢP trên `main`** (`f9c7797`, PR #5/#6/#8/#14): `refresh_snapshot`, `HumanConfirmedFact`, PG per-invoice advisory lock, 25/25 safety acceptance tests PASS. Còn ngoài code: `ANTHROPIC_API_KEY` cho live eval và khóa holdout độc lập. |
+| S2 | Hiệp | Harness (`app/harness/`), Human Control & Approval (`app/core/`, `app/services/review.py`, `s2_actions.py`, route auth/review/waiver/ledger trong `web.py`), `configs/`, Review UI V2 (`apps/frontend/`), Docker | **ĐÃ TÍCH HỢP trên `main`** (`addbf5c` PR #13, `f9c7797` PR #14): `review_transaction`, CAS `set_status`, `waiver_revocations`, gỡ 3 bypass `payment_history_changed`, UI `#/payment`. Đã bổ sung 3 điểm hoàn thiện trên nhánh `fix/s2-post-pr14-sync` (mục 2.1). |
+| S3 | Thành | Agent Runtime (`app/agents/runtime`, `providers`, `prompts`), Skills, Tool Registry V2 (`app/tools/registry/`), Memory (`app/memory/`) | **ĐÃ TÍCH HỢP trên `main`** (PR #12, `f9c7797`): active-skill dispatch (`select_skill`), nối `harnessed_dispatch` của S2 và đọc S4 Policy Gate. |
+| S4-01..06 | Hợp | Rule catalog, Obligation Ledger 6 nghĩa vụ, Policy Gate (`app/policies/`), amount/duplicate checks | **ĐÃ TÍCH HỢP trên `main`** (`f9c7797`): `evaluate_run()`, `PolicyGateRunner`, `readiness_of()`, `regate()`, `waivers_rejected`. Còn quyết định chính sách `RULE-008` (`blocked_by_policy_review`). |
+| S5 | Trân | Kinh doanh, Proposal PPT, Demo Video (`docs/business/`, `docs/competition/`) | Cần xác minh ngoài repo trước hạn 03/01/2027. |
 
-### 2.1. S2 sau đợt sửa theo audit (19/12)
+### 2.1. S2 sau PR #13/#14 và nhánh `fix/s2-post-pr14-sync` (21/12)
 
-- **READY-only + waiver riêng (P0-A, S2-04):** một hàm `approval_gate()` duy nhất cho cả API (`submit_review`) và UI (`approval_view`). `NOT_ASSESSED`/`BLOCKED`/critical/PR V2 chưa READY → không duyệt. `NEEDS_REVIEW` chỉ duyệt được khi **mỗi** phát hiện mở có waiver hợp lệ; ack + note không còn đủ (RULE-031).
-- **Waiver:** `POST /api/runs/{id}/waivers` — chỉ role `can_waive` (Controller; role duyệt không được waive), chỉ rule có closure W (`configs/approval_policy.json → waiver.waivable_rule_ids`, mirror catalog S4), không bao giờ critical, bắt buộc lý do + evidence, gắn `context_hash`, hết hạn ≤ `max_days`. Snapshot đổi → waiver tự mất hiệu lực.
-- **Re-verify trước approve (S2-05):** với run gắn Payment Request, server tính lại master/policy/history/documents hash ngay lúc duyệt; lệch → 409 `stale_context`.
-- **Concurrent approval (S2-05):** ghi bước duyệt trùng snapshot → người thua nhận 409 `concurrent_approval` (không 500).
-- **Harness trên đường dispatch thật (S2-02/03/06):** `app/harness/dispatch.py::harnessed_dispatch` bọc mọi tool call của vòng S3 qua `AgentHarness.execute_tool` (allowlist skill → forbidden action/side-effect → budget tool-call + circuit breaker → timeout → output guardrail → audit có tenant/run/tool). Một nguồn limit: `configs/harness.json`. **Việc của S3:** thay `_dispatcher(...)` trong `agents/runtime/service.py` bằng `harnessed_dispatch(...)`.
-- **Auth** cho các route S1/S3 mới (`/api/payment-requests*`, `/evaluate`, `/agent`, `/explain`) dùng cùng principal/tenant check S2.
-- Đường legacy (demo, không header role) chỉ còn cho run V1; PR V2 luôn qua guard V2.
+Các cơ chế cốt lõi đã chạy ổn định trên `main` (`f9c7797`):
+- **READY-only + waiver & thu hồi (P0-A, S2-04):** một hàm `approval_gate()` duy nhất đọc kết quả S4 Policy Gate cho cả API (`submit_review`) và UI (`approval_view`). `POST /api/runs/{id}/waivers` và `POST /api/runs/{id}/waivers/{seq}/revoke` chỉ cho role `can_waive` (Controller), gắn `context_hash`, lưu `waiver_revocations` và chạy lại S4 `regate`.
+- **Snapshot lifecycle & concurrent approval (S2-05):** `refresh_snapshot()` chạy khi upload/evaluate; toàn bộ 3 bypass `payment_history_changed` đã xóa. Lúc duyệt, `review_transaction()` chạy `reverify()` trên dữ liệu live và ghi trạng thái qua CAS `set_status(expected_context_hash=...)`, kết hợp PG per-invoice advisory lock; lệch snapshot trả `409 stale_context`, duyệt trùng trả `409 concurrent_approval`.
+- **Harness & HumanConfirmedFact (S2-02/03/06):** `harnessed_dispatch` bọc mọi tool call của S3 theo một nguồn ngân sách `configs/harness.json`. `confirm_proposal()` lưu `HumanConfirmedFact` (`human_confirmed_supporting`), làm mới snapshot, thu hồi waiver/bước duyệt cũ và chấm lại S4 mà không sửa PO gốc.
+
+Ba điểm hoàn thiện bổ sung trên nhánh `fix/s2-post-pr14-sync`:
+1. **Cập nhật selector UI V2 trong `apps/backend/tests/smoke/test_safety.py`**: đồng bộ `test_ui_does_not_execute_injected_markup` theo DOM thực tế của NovaCore UI V2 (`dashboard.js`).
+2. **Đồng bộ `confirmed_facts` và `verification_snapshot_id` ra `ledger_view` và `payment.js`**: `GET /api/runs/{run_id}/ledger` trả đầy đủ hai trường này và màn hình `#/payment` hiển thị trực tiếp từ payload server (được kiểm chứng trong `tests/smoke/test_s2_journey.py`).
+3. **Đồng bộ tài liệu Scope S2 và bàn giao**: cập nhật `docs/s2-remaining-tasks.md`, `docs/s2-harness-human-control.md` và `docs/PROJECT_HANDOVER_STATUS.md` khớp trạng thái sau PR #14.
 
 Chi tiết giao diện ghép nối giữa các phân hệ xem tại [docs/architecture/module-ownership.md](architecture/module-ownership.md) và tài liệu bàn giao S2 tại [docs/s2-harness-human-control.md](s2-harness-human-control.md).
 
@@ -86,11 +88,10 @@ Mọi phiên AI làm việc trên repo phải tuân thủ các ràng buộc tron
 4. Tôn trọng ranh giới thư mục S1-S5: chỉ chỉnh sửa các thư mục thuộc scope đang phụ trách; mọi thay đổi trên giao diện dùng chung (`app/schemas/`, `app/api/`, `app/repositories/`, `app/tools/registry/`, `configs/`) cần phối hợp chủ sở hữu tương ứng.
 5. Không gắn nhãn đã hoàn thành cho thư mục scaffold (`.gitkeep`, bản nháp `SKILL.md`); không commit `.env`, secret, token hay chứng từ doanh nghiệp thật; không ghi nguyên văn số tài khoản ngân hàng hoặc IBAN vào log.
 
-## 5. Việc cần làm tiếp theo
+## 5. Việc cần làm tiếp theo (hạng mục ngoài code)
 
-1. Hợp (S4): cập nhật `feature/s4` theo `main` mới (đã có S2: `approval_gate`, bảng `waivers`, `harness/budget.py` hợp nhất) trước khi mở PR; xem bảng điểm ghép trong `docs/architecture/module-ownership.md`.
-2. Thành (S3): thay `_dispatcher` trong `agents/runtime/service.py` bằng `app.harness.dispatch.harnessed_dispatch`, truyền `store`/`tenant_id` để audit lưu được.
-3. Hợp (S4) + Hiệp: khi S4 merge, `approval_gate()` đọc Gate S4 thay cho `compute_readiness_status` + `_v2_approval_blocker`; `waivable_rule_ids` đọc từ `WAIVABLE_RULES` của catalog; waiver ghi vào Ledger (`waiver_id`).
-4. An (S4-09): 4 test stub đang skip chờ S2 (BUG-04, BUG-05, invalid waiver, concurrent approval) có thể bật — logic đã có test trong `tests/unit/test_review_s2.py`, `tests/smoke/test_web_api_s2.py`.
-5. Chạy test PostgreSQL thật (`TG_PG_URL`) cho bảng `waivers` và race approval; Docker compose sạch 3 lượt.
-6. Kiểm tra tên sản phẩm TradeGuard AI và tên nhóm NovaCore trên slide và video.
+1. Mở PR gộp nhánh `fix/s2-post-pr14-sync` vào `main` sau khi CI xanh.
+2. **Khóa holdout độc lập (`blocked_by_independent_review`, S4-07):** người rà soát độc lập duyệt và khóa `datasets/evaluation/v2_candidate/` (20 hồ sơ) trước khi chấm điểm chính thức.
+3. **Chạy đánh giá LLM live (`blocked_by_credentials`, S1-07 / S4-08):** cấp `ANTHROPIC_API_KEY` và chạy bộ lệnh trong `evaluation/reports/live_evaluation_readiness.md`, kèm 3 lượt kiểm thử live qua Docker Compose.
+4. **Chốt chính sách `RULE-008` (`blocked_by_policy_review`, Hợp / S4):** quyết định liệu `HumanConfirmedFact` cho `unit_price`/`qty` có được đóng `RULE-008` khi chưa có PO sửa đổi hay tiếp tục giữ fail-closed.
+5. **Chuẩn bị nộp vòng Đăng ký (03/01/2027) & pilot:** kiểm tra tên sản phẩm TradeGuard AI và nhóm NovaCore trên Proposal PPT, Demo Video; khi chuyển sang pilot thì bật `TG_AUTH_MODE=strict`, tích hợp SSO/IdP và chạy đủ suite PostgreSQL với `TG_PG_URL`.

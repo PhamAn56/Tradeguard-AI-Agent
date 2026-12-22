@@ -107,6 +107,7 @@ def test_dashboard_apis_return_v2_config_and_separated_statuses(_ac, client):
         assert tx["approval_status"]
         assert "requires_two_level" in tx
         assert "snapshot_changed" in tx
+        assert isinstance(tx.get("is_v2"), bool)
 
 
 # ---------------------------------------------------------------------------
@@ -198,3 +199,36 @@ def test_v1_playwright_safety_selectors_preserved(_ac, client):
     assert 'id="viewer"' in detail_js
     assert 'class="paper' in detail_js
     assert 'class="doc-tabs"' in detail_js
+
+
+def test_s2_c_dashboard_v2_entry_and_payment_ux_strings(client):
+    dash_js = client.get("/dashboard.js").text
+    i18n_js = client.get("/i18n.js").text
+    pay_js = client.get("/payment.js").text
+
+    # Dashboard surfaces Payment Request V2 entry and clearly marks legacy V1 upload
+    assert "#/payment" in dash_js
+    assert "newPaymentV2Btn" in dash_js
+    assert "V1 cũ" in i18n_js
+    assert "Legacy V1" in i18n_js
+
+    # payment.js translates technical codes, labels fallback mode, renders tasks/blocking/next action, keeps JSON in details
+    for token in (
+        "VERDICT_VI",
+        "OBLIGATION_VI",
+        "STALE_VI",
+        "AGENT_MODE_VI",
+        "Chế độ dự phòng",
+        "fallback_used",
+        "template_fallback_tasks",
+        "Lý do đang chặn",
+        "Bước tiếp theo",
+        "Người xử lý",
+        "Bằng chứng",
+        "Agent đề xuất",
+        "Mẫu dự phòng",
+        "Nghĩa vụ S4",
+        "Dữ liệu kỹ thuật (JSON)",
+        "esc(",
+    ):
+        assert token in pay_js, f"Missing expected S2-C UI token in payment.js: {token}"

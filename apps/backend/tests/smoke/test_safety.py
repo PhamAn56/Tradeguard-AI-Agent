@@ -6,8 +6,10 @@ macro/oversize/zip-bomb/non-PDF uploads (test_extraction), holdout tampering (te
 """
 
 import copy
+import importlib
 import io
 import json
+import os
 from pathlib import Path
 
 import pytest
@@ -90,9 +92,70 @@ def test_report_escapes_html(client):
     assert "<img src=x" not in html and "&lt;img" in html
 
 
+def _is_browser_required() -> bool:
+    ci = (os.getenv("CI") or "").strip().lower()
+    ci_truthy = ci not in ("", "0", "false", "no")
+    return ci_truthy or (os.getenv("TG_REQUIRE_BROWSER") or "").strip() == "1"
+
+
+def _load_playwright_sync_api():
+    try:
+        return importlib.import_module("playwright.sync_api")
+    except ImportError:
+        if _is_browser_required():
+            pytest.fail("Playwright is required in CI for test_ui_does_not_execute_injected_markup")
+        pytest.skip("playwright.sync_api is not installed")
+
+
+def _launch_chromium(play):
+    try:
+        return play.chromium.launch()
+    except Exception as exc:  # noqa: BLE001
+        if _is_browser_required():
+            pytest.fail(f"Chromium browser is required in CI for Playwright safety test: {exc}")
+        pytest.skip("no browser installed for Playwright")
+
+
+def test_browser_safety_fails_fast_when_required(monkeypatch):
+    """CI or TG_REQUIRE_BROWSER=1 must fail (not skip) if Playwright or Chromium is unavailable."""
+    class _BrokenChromium:
+        def launch(self):
+            raise RuntimeError("Executable doesn't exist")
+
+    class _FakePlay:
+        chromium = _BrokenChromium()
+
+    def _missing_import(name, *args, **kwargs):
+        raise ImportError(f"No module named '{name}'")
+
+    # Local mode (neither CI nor TG_REQUIRE_BROWSER): polite skip
+    monkeypatch.delenv("CI", raising=False)
+    monkeypatch.delenv("TG_REQUIRE_BROWSER", raising=False)
+    monkeypatch.setattr(importlib, "import_module", _missing_import)
+    with pytest.raises(pytest.skip.Exception):
+        _load_playwright_sync_api()
+    with pytest.raises(pytest.skip.Exception):
+        _launch_chromium(_FakePlay())
+
+    # Required via TG_REQUIRE_BROWSER=1: must fail
+    monkeypatch.setenv("TG_REQUIRE_BROWSER", "1")
+    with pytest.raises(pytest.fail.Exception, match="Playwright is required in CI"):
+        _load_playwright_sync_api()
+    with pytest.raises(pytest.fail.Exception, match="Chromium browser is required in CI"):
+        _launch_chromium(_FakePlay())
+
+    # Required via CI=true: must fail
+    monkeypatch.delenv("TG_REQUIRE_BROWSER", raising=False)
+    monkeypatch.setenv("CI", "true")
+    with pytest.raises(pytest.fail.Exception, match="Playwright is required in CI"):
+        _load_playwright_sync_api()
+    with pytest.raises(pytest.fail.Exception, match="Chromium browser is required in CI"):
+        _launch_chromium(_FakePlay())
+
+
 def test_ui_does_not_execute_injected_markup(tmp_path):
     """Real browser: hostile strings in every displayed field must render as text."""
-    pw = pytest.importorskip("playwright.sync_api")
+    pw = _load_playwright_sync_api()
     import socket
     import threading
     import time
@@ -107,6 +170,7 @@ def test_ui_does_not_execute_injected_markup(tmp_path):
     p["payment_instruction"]["beneficiary_name"]["value"] = payload
     p["invoice"]["lines"][0]["description"] = payload
     p["supplier_id"] = payload
+    bl_doc_id = p["bill_of_lading"].get("doc_id")
     TestClient(app).post("/api/runs/json", json=p)
     sock = socket.socket(); sock.bind(("127.0.0.1", 0)); port = sock.getsockname()[1]; sock.close()
     server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="error"))
@@ -117,25 +181,37 @@ def test_ui_does_not_execute_injected_markup(tmp_path):
         time.sleep(0.1)
     try:
         with pw.sync_playwright() as play:
-            try:
-                browser = play.chromium.launch()
-            except Exception:  # noqa: BLE001
-                pytest.skip("no browser installed for Playwright")
+            browser = _launch_chromium(play)
             page = browser.new_page()
             dialogs = []
             page.on("dialog", lambda d: (dialogs.append(d.message), d.dismiss()))
             page.goto(f"http://127.0.0.1:{port}/")
-            page.wait_for_selector("table.tx")
-            page.click("text=TX-XSS-UI")
+            # UI V2 opens Dashboard in grid mode (.tx-folder) by default; list mode renders table.tx
+            page.wait_for_selector(".tx-folder, table.tx tbody tr")
+            assert page.evaluate("window.__pwned") is None
+            assert page.query_selector("img[src='x']") is None
+            list_toggle = page.locator(".view-switch-btn[data-view='list']")
+            assert list_toggle.count() > 0
+            list_toggle.first.click()
+            page.wait_for_selector("table.tx tbody tr")
+            assert page.evaluate("window.__pwned") is None
+            assert page.query_selector("img[src='x']") is None
+            page.locator(".tx-folder, table.tx tbody tr").filter(has_text="TX-XSS-UI").first.click()
             page.wait_for_selector("#viewer .paper")
             tabs = page.locator(".doc-tabs button")
+            assert tabs.count() > 0
             for i in range(tabs.count()):
                 tabs.nth(i).click()
                 assert page.evaluate("window.__pwned") is None
             page.wait_for_timeout(300)
             assert page.evaluate("window.__pwned") is None
             assert page.query_selector("img[src='x']") is None
-            page.locator(".doc-tabs button").nth(3).click()  # B/L shows the hostile consignee as text
+            if bl_doc_id:
+                bl_tab = page.locator(f".doc-tabs button[data-doc='{bl_doc_id}']")
+                assert bl_tab.count() > 0
+                bl_tab.first.click()
+            else:
+                page.locator(".doc-tabs button").nth(3).click()  # B/L shows the hostile consignee as text
             assert payload in page.inner_text("#viewer")
             assert dialogs == []
             browser.close()
