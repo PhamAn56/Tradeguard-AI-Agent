@@ -4,6 +4,7 @@ datasets/synthetic/pdf/case1_clean/*.pdf               -> ready
 datasets/synthetic/pdf/case2_mismatch/*.pdf            -> blocked
 datasets/synthetic/pdf/case2_revision/*.pdf            -> corrected invoice, B/L and payment instruction; upload as revision -> ready
 datasets/synthetic/pdf/case3_beneficiary_change/*.pdf  -> blocked (BEC)
+datasets/synthetic/eml/case{2,3}_*/*.eml                -> emails to upload together with the PDFs of that case
 datasets/synthetic/pdf/scanned_invoice_case1.png       -> OCR path
 datasets/synthetic/master/t-harbourline.json           -> verified beneficiaries, PO approval register, terms
 
@@ -15,6 +16,8 @@ from __future__ import annotations
 import copy
 import json
 import sys
+from datetime import datetime
+from email.message import EmailMessage
 from pathlib import Path
 
 HERE = Path(__file__).parent
@@ -52,7 +55,23 @@ def write(folder: Path, files: dict[str, bytes], only: tuple[str, ...] = ()) -> 
             (folder / name).write_bytes(data)
 
 
+def write_emails() -> None:
+    for k, case in ((2, "case2_mismatch"), (3, "case3_beneficiary_change")):
+        folder = HERE / "eml" / case
+        folder.mkdir(parents=True, exist_ok=True)
+        text = (HERE / "emails" / f"TX-2026-000{k}.json").read_text(encoding="utf-8")
+        text = text.replace("PO-HL-2026-118", f"PO-HL-2026-{117 + k}").replace("INV-APG-2611", f"INV-APG-{2610 + k}")
+        for m in json.loads(text)["emails"]:
+            msg = EmailMessage()
+            for h in ("from", "to", "subject"):
+                msg[h.capitalize()] = m[h]
+            msg["Date"] = datetime.fromisoformat(m["date"])
+            msg.set_content(m["body"])
+            (folder / f"{m['email_id']}.eml").write_bytes(msg.as_bytes())
+
+
 def main() -> None:
+    write_emails()
     out = HERE / "pdf"
     c1 = renumber(make_fixtures.clean_case(), 1)
     c2 = renumber(make_fixtures.mismatch_case(), 2)

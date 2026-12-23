@@ -122,7 +122,7 @@ def build_workspace(state: dict, store: Any = None, master_dir: Path = MASTER_DI
     ep = Path(email_dir) / f"{state.get('transaction_id')}.json"
     if ep.exists():
         emails = json.loads(ep.read_text(encoding="utf-8")).get("emails", [])
-    emails += list(extra_emails or []) + list((state.get("inputs") or {}).get("emails") or [])
+    emails += list(extra_emails or []) + list((state.get("payload") or {}).get("_emails") or [])
     history, register = [], {}
     if store is not None and tenant:
         for r in store.list_runs(tenant):

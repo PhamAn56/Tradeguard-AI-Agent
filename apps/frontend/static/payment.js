@@ -59,6 +59,7 @@
     WAITING_EXTERNAL: "Chờ phản hồi bên ngoài",
     COMPLETED: "Hoàn tất điều tra",
     NO_PROGRESS: "Dừng — không có tiến triển mới",
+    SYSTEM_FAILURE: "Dừng — lỗi gọi mô hình AI",
     BUDGET_EXCEEDED: "Dừng — chạm giới hạn ngân sách",
     MAX_STEPS: "Dừng — chạm số bước tối đa"
   };
@@ -259,7 +260,7 @@
             ${field("amount", "Số tiền")}
             ${field("currency", "Tiền tệ", "USD")}
             ${field("due_basis", "Điều kiện thanh toán", "against_copy_bl")}
-            <label>Chứng từ đính kèm<input type="file" name="files" multiple required></label>
+            <label>Chứng từ và email liên quan (.eml)<input type="file" name="files" multiple required></label>
           </div>
           <div class="pay-form-actions">
             <button class="btn btn-primary" type="submit">Tạo yêu cầu và tải chứng từ</button>
@@ -306,6 +307,8 @@
       const factsList = Array.isArray(d.facts) ? d.facts : [];
       const waiversList = Array.isArray(d.waivers) ? d.waivers : [];
       const fallbackActive = isFallbackMode(agent);
+      const liveFailed = agent.provider_mode === "live" && agent.stop_reason === "SYSTEM_FAILURE";
+      const historyUnknown = d.payment_history_status === "UNKNOWN";
       const blockingReasons = collectBlockingReasons(d, a);
       const tasks = collectTasks(d, agent);
       const runHref = `#/run/${encodeURIComponent(id)}`;
@@ -326,6 +329,12 @@
       } else if (missingDocs.length > 0) {
         nextHint = `Còn thiếu ${missingDocs.length} chứng từ bắt buộc trong hồ sơ.`;
         nextPrimaryHtml = button("Bổ sung chứng từ", "jump-revision", "btn btn-primary");
+      } else if (readinessCode === "NOT_ASSESSED") {
+        nextHint = "Chứng từ đã nhận nhưng chưa được kiểm tra đầy đủ.";
+        nextPrimaryHtml = button("Kiểm tra ngay", "v2", "btn btn-primary");
+      } else if (historyUnknown) {
+        nextHint = "Chưa có lịch sử thanh toán của hóa đơn này. Kiểm soát viên (Controller) cần đối chiếu sổ và xác nhận.";
+        nextPrimaryHtml = button("Xác nhận lịch sử thanh toán", "jump-history", "btn btn-primary");
       } else if (readinessCode === "READY") {
         nextHint = "Hồ sơ đã đạt mọi nghĩa vụ kiểm tra và sẵn sàng phê duyệt thanh toán.";
         nextPrimaryHtml = `<a class="btn btn-primary" href="${runHref}">Phê duyệt thanh toán →</a>`;
@@ -341,7 +350,9 @@
         ? `<div class="notice notice-warn pay-fallback-notice" role="status">
             <div class="notice-body">
               <span class="notice-title">
-                Chế độ dự phòng — kết quả không phải từ Agent V2 trực tiếp
+                ${liveFailed
+                  ? "Gọi AI không thành công — việc cần làm bên dưới lấy từ mẫu quy tắc. Kiểm tra API key và tên model rồi chạy lại."
+                  : "Chế độ dự phòng — kết quả không phải từ Agent V2 trực tiếp"}
               </span>
               <span class="pay-fallback-desc">
                 Nguồn chạy: <b>${esc(providerLabel)}</b> · Phiên bản: <b>${esc(variantLabel)}</b>${agent.note ? ` · ${esc(agent.note)}` : ""}
@@ -450,7 +461,7 @@
           <summary>Bổ sung chứng từ và kiểm tra lại${missingDocs.length ? ` (thiếu ${missingDocs.length})` : ""}</summary>
           <div class="pay-revision-body">
             <p><b>Chứng từ chưa có trong hồ sơ:</b> ${missingDocs.length ? missingDocs.map((k) => esc(tr(DOC_VI, k))).join(", ") : "Đầy đủ"}</p>
-            <label>Tải lại đầy đủ chứng từ<input id="pay-revision" type="file" multiple></label>
+            <label>Tải lại đầy đủ chứng từ và email (.eml)<input id="pay-revision" type="file" multiple></label>
             ${button("Gửi bản cập nhật", "revision", "btn btn-primary")}
           </div>
         </details>
@@ -498,6 +509,16 @@
           </details>
         </article>
 
+        ${historyUnknown ? `
+        <article id="pay-history">
+          <h2>Lịch sử thanh toán</h2>
+          <p>Hệ thống chưa biết hóa đơn này đã được trả lần nào chưa, nên không thể kết luận đủ điều kiện.</p>
+          ${d.can_confirm
+            ? `<label>Nguồn đã đối chiếu<input id="pay-history-source" placeholder="VD: sổ công nợ ERP xuất ngày 23/12"></label>
+               ${button("Xác nhận chưa thanh toán lần nào", "history", "btn btn-primary")}`
+            : '<p class="muted">Chỉ Kiểm soát viên (Controller) mới được xác nhận.</p>'}
+        </article>` : ""}
+
         <article id="pay-exceptions">
           <h2>Xử lý ngoại lệ & Dữ liệu tin cậy</h2>
           ${d.can_confirm || d.can_waive
@@ -535,8 +556,8 @@
           }
           return;
         }
-        if (action === "jump-exceptions") {
-          const box = page.querySelector("#pay-exceptions");
+        if (action === "jump-exceptions" || action === "jump-history") {
+          const box = page.querySelector(action === "jump-history" ? "#pay-history" : "#pay-exceptions");
           if (box) box.scrollIntoView({ behavior: "smooth", block: "center" });
           return;
         }
@@ -571,6 +592,12 @@
             });
           } else if (kind === "revoke") {
             await post(base + "/waivers/" + waiversList[i].seq + "/revoke", body);
+          } else if (kind === "history") {
+            await post(base + "/payment-history/confirm-none", {
+              reviewer: state.reviewer,
+              source: page.querySelector("#pay-history-source").value
+            });
+            await post(base + "/evaluate", { variant: "v2" });
           } else if (kind === "fact") {
             await post(base + "/confirm-trusted-data", {
               ...body,

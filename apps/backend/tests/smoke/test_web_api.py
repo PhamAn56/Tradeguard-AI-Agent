@@ -85,6 +85,12 @@ def test_needs_review_requires_ack_and_note(client):
     d = client.get(f"/api/runs/{rid}").json()
     assert d["decision"]["status"] == "needs_review"
     keys = d["approval"]["requires_ack"]
+    # acknowledging is not waiving: without a controller waiver nobody approves, role header or not
+    r = client.post(f"/api/runs/{rid}/review", json={"action": "approve", "reviewer": "a", "acknowledged": keys, "note": "ok"})
+    assert r.status_code == 409 and r.json()["code"] == "needs_waiver"
+    for k in keys:
+        assert client.post(f"/api/runs/{rid}/waivers", headers={"X-Role": "controller"}, json={
+            "finding_key": k, "reason": "contract allows draft B/L", "evidence_ref": "contract:7", "reviewer": "ctl"}).status_code == 200
     assert client.post(f"/api/runs/{rid}/review", json={"action": "approve", "reviewer": "a"}).json()["code"] == "unacknowledged"
     assert client.post(f"/api/runs/{rid}/review", json={"action": "approve", "reviewer": "a",
                                                          "acknowledged": keys}).json()["code"] == "missing_note"
@@ -93,7 +99,8 @@ def test_needs_review_requires_ack_and_note(client):
     assert r.status_code == 200
 
 
-def test_checklist_must_be_done_before_approval(client):
+def test_checklist_does_not_replace_a_waiver(client):
+    """The checklist_open refusal itself is covered in test_review_s2 (AC-05)."""
     p = _client_fixture("case1_clean.json")
     p["transaction_id"] = "TX-NAME"
     p["payment_instruction"]["beneficiary_name"]["value"] = "An Phu Garments"  # similar, not identical
@@ -101,11 +108,13 @@ def test_checklist_must_be_done_before_approval(client):
     d = client.get(f"/api/runs/{rid}").json()
     assert d["decision"]["status"] == "needs_review" and d["checklist"]
     body = {"action": "approve", "reviewer": "a", "acknowledged": d["approval"]["requires_ack"], "note": "ok"}
-    assert client.post(f"/api/runs/{rid}/review", json=body).json()["code"] == "checklist_open"
+    assert client.post(f"/api/runs/{rid}/review", json=body).json()["code"] == "needs_waiver"
     assert client.post(f"/api/runs/{rid}/checklist/0", json={"done": True}).status_code == 400  # who?
     for i in range(len(d["checklist"])):
         assert client.post(f"/api/runs/{rid}/checklist/{i}", json={"done": True, "by": "Thanh"}).status_code == 200
-    assert client.post(f"/api/runs/{rid}/review", json=body).status_code == 200
+    # PAY-003 (similar beneficiary name) is not waivable: a corrected document is the only way forward
+    r = client.post(f"/api/runs/{rid}/review", json=body)
+    assert r.status_code == 409 and r.json()["code"] == "needs_waiver"
 
 
 def test_request_fix_then_revision_supersedes_and_voids(client):
