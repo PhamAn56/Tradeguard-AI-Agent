@@ -899,13 +899,14 @@
     const isCleanCollapsed = open.length === 0 && !ui.showAll;
     if (isCleanCollapsed) {
       const totalRules = findings.length;
-      const cleanMsg = t("cleanStripMsg").replace("{n}", String(totalRules));
+      const ready = d.readiness_status === "READY"; // no open V1 finding is not a V2 verdict
+      const cleanMsg = t(ready ? "cleanStripMsg" : "pendingStripMsg").replace("{n}", String(totalRules));
       const viewAllLabel = t("viewAllRules").replace("{n}", String(totalRules));
       panel.innerHTML = `
         <div class="split-pane split-findings is-clean">
-          <div class="clean-strip" role="status">
+          <div class="clean-strip${ready ? "" : " is-pending"}" role="status">
             <div class="clean-strip-text">
-              <span class="clean-strip-icon" aria-hidden="true">${ICON.check}</span>
+              <span class="clean-strip-icon" aria-hidden="true">${ready ? ICON.check : ICON.warn}</span>
               <span>${esc(cleanMsg)}</span>
             </div>
             ${totalRules ? `<button id="cleanExpandBtn" class="btn btn-sm clean-strip-btn" type="button">${esc(viewAllLabel)}</button>` : ""}

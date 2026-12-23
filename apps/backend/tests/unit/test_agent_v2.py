@@ -308,7 +308,19 @@ def test_anthropic_provider_parses_tool_use_blocks():
     p = AnthropicProvider(model="claude-sonnet-5-5", client=NS(messages=Msgs()))
     turn = p.complete("sys", [{"role": "user", "content": "hi"}], [TOOLS.tools["read_master"].as_model_tool()])
     assert turn.tool_calls[0].name == "read_master" and turn.tokens_in == 1234
-    assert sent["model"] == "claude-sonnet-5-5" and sent["temperature"] == 0 and sent["tools"][0]["name"] == "read_master"
+    assert sent["model"] == "claude-sonnet-5-5" and sent["tools"][0]["name"] == "read_master"
+    assert not {"temperature", "top_p", "top_k"} & set(sent)  # the current models answer 400 to these
+
+
+def test_anthropic_provider_replays_thinking_blocks_unchanged():
+    from types import SimpleNamespace as NS
+
+    from app.agents.providers.anthropic_provider import AnthropicProvider
+    content = [NS(type="thinking", thinking="", signature="sig"),
+               NS(type="tool_use", id="toolu_1", name="read_ledger", input={})]
+    msgs = NS(create=lambda **_kw: NS(usage=NS(input_tokens=1, output_tokens=1), stop_reason="tool_use", content=content))
+    turn = AnthropicProvider(client=NS(messages=msgs)).complete("sys", [], [])
+    assert turn.assistant_blocks() == content
 
 
 def test_evaluate_endpoint(monkeypatch):

@@ -24,8 +24,11 @@ class ModelTurn:
     tokens_in: int = 0
     tokens_out: int = 0
     stop: str = "end_turn"  # end_turn | tool_use | max_tokens
+    raw_blocks: list = field(default_factory=list)  # content as the provider returned it, when it must be replayed
 
     def assistant_blocks(self) -> list[dict]:
+        if self.raw_blocks:
+            return self.raw_blocks
         blocks: list[dict] = [{"type": "text", "text": self.text}] if self.text else []
         blocks += [{"type": "tool_use", "id": c.id, "name": c.name, "input": c.input} for c in self.tool_calls]
         return blocks
