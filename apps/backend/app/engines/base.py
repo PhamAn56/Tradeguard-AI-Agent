@@ -2,13 +2,20 @@
 
 from __future__ import annotations
 
-from typing import Iterable, Optional
+from collections.abc import Iterable
 
 from app.engines import rules
-from app.schemas.transaction import CheckConfig, Evidence, Finding, Outcome, Severity, Sourced
+from app.schemas.transaction import (
+    CheckConfig,
+    Evidence,
+    Finding,
+    Outcome,
+    Severity,
+    Sourced,
+)
 
 
-def _fmt(v: object) -> Optional[str]:
+def _fmt(v: object) -> str | None:
     if v is None:
         return None
     if isinstance(v, Sourced):
@@ -39,13 +46,13 @@ class Emitter:
         outcome: Outcome,
         message: str,
         *,
-        subject: Optional[str] = None,
+        subject: str | None = None,
         expected: object = None,
         actual: object = None,
-        sources: Iterable[Optional[Sourced]] = (),
+        sources: Iterable[Sourced | None] = (),
         extra_evidence: Iterable[Evidence] = (),
-        reason_code: Optional[str] = None,
-        severity: Optional[Severity] = None,
+        reason_code: str | None = None,
+        severity: Severity | None = None,
     ) -> Finding:
         rule = self._rule(rule_id)
         srcs = [s for s in sources if s is not None]
@@ -82,7 +89,7 @@ class Emitter:
         return self.emit(rule_id, Outcome.ABSTAIN, message, **kw)
 
     # ------------------------------------------------------------------ #
-    def require(self, rule_id: str, subject: Optional[str] = None, **fields: Optional[Sourced]) -> bool:
+    def require(self, rule_id: str, subject: str | None = None, **fields: Sourced | None) -> bool:
         """True if every field is present and confident enough.
 
         Otherwise emits ABSTAIN (missing_field / low_confidence) and returns

@@ -14,7 +14,14 @@ from collections import Counter
 
 from app.engines.payment_risk.payment_check import callback_checklist
 from app.engines.rules import CATALOG_VERSION
-from app.schemas.transaction import Decision, Finding, Outcome, ReadinessStatus, Severity, TransactionContext
+from app.schemas.transaction import (
+    Decision,
+    Finding,
+    Outcome,
+    ReadinessStatus,
+    Severity,
+    TransactionContext,
+)
 
 _SEV_RANK = {Severity.CRITICAL: 3, Severity.MAJOR: 2, Severity.MINOR: 1, Severity.INFO: 0}
 _OUT_RANK = {Outcome.FAIL: 2, Outcome.ABSTAIN: 1, Outcome.PASS: 0}

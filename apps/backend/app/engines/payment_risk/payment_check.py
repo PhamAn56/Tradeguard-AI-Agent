@@ -10,9 +10,16 @@ from __future__ import annotations
 
 from decimal import Decimal
 from difflib import SequenceMatcher
-from typing import Optional
 
-from app.engines.normalize import email_domain, money, name_similarity, norm_account, norm_code, norm_swift
+from app.engines.base import Emitter
+from app.engines.normalize import (
+    email_domain,
+    money,
+    name_similarity,
+    norm_account,
+    norm_code,
+    norm_swift,
+)
 from app.schemas.transaction import (
     BeneficiaryChange,
     CallbackChecklistItem,
@@ -22,12 +29,11 @@ from app.schemas.transaction import (
     Severity,
     TransactionContext,
 )
-from app.engines.base import Emitter
 
 CALLBACK_RULES = {"PAY-001", "PAY-002", "PAY-003", "PAY-004", "PAY-007"}
 
 
-def _matching_change(ctx: TransactionContext, account: str) -> Optional[BeneficiaryChange]:
+def _matching_change(ctx: TransactionContext, account: str) -> BeneficiaryChange | None:
     sid = ctx.supplier_id or (ctx.verified_beneficiary.supplier_id if ctx.verified_beneficiary else None)
     for ch in ctx.beneficiary_changes:
         if (sid is None or ch.supplier_id == sid) and norm_account(ch.new_account_number) == account:

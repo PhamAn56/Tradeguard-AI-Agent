@@ -13,7 +13,7 @@ In memory only: persistence belongs to the store (S2) and is not done here.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import NamedTuple, Optional
+from typing import NamedTuple
 
 from app.policies import ledger as L
 from app.schemas.transaction import Finding
@@ -25,8 +25,8 @@ class ResultKey(NamedTuple):
     policy_version: str
 
 
-def result_key(context_hash: Optional[str], catalog_version: Optional[str],
-               policy_version: Optional[str]) -> Optional[ResultKey]:
+def result_key(context_hash: str | None, catalog_version: str | None,
+               policy_version: str | None) -> ResultKey | None:
     """None unless all three parts are present: an unknown part never matches anything."""
     parts = (context_hash, catalog_version, policy_version)
     if any(p is None or not str(p).strip() for p in parts):
@@ -51,16 +51,16 @@ class ResultCache:
     def __len__(self) -> int:
         return len(self._items)
 
-    def get(self, key: Optional[ResultKey]) -> Optional[CachedChecks]:
+    def get(self, key: ResultKey | None) -> CachedChecks | None:
         hit = self._items.get(key) if key is not None else None
         return CachedChecks(_copy(hit.findings), _copy(hit.superseded)) if hit else None
 
-    def put(self, key: Optional[ResultKey], findings: list[Finding], superseded: list[Finding]) -> None:
+    def put(self, key: ResultKey | None, findings: list[Finding], superseded: list[Finding]) -> None:
         if key is not None:
             self._items[key] = CachedChecks(_copy(findings), _copy(superseded))
 
 
-def reuse_ledger(ledger: L.Ledger, cached_key: Optional[ResultKey], current_key: Optional[ResultKey]) -> L.Ledger:
+def reuse_ledger(ledger: L.Ledger, cached_key: ResultKey | None, current_key: ResultKey | None) -> L.Ledger:
     """The ledger itself if it was produced under the current key, else the same ledger marked STALE."""
     if cached_key is not None and cached_key == current_key:
         return ledger

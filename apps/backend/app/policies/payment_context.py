@@ -25,14 +25,22 @@ assessed", never as "nothing found".
 
 from __future__ import annotations
 
-from typing import Any, Mapping, Optional, Protocol, Union
+from collections.abc import Mapping
+from typing import Any, Protocol
 
 from app.domain.context_builder import load_payment_history_snapshot
 from app.schemas.transaction import (
-    PaidItem, PaidKind, PaymentHistoryView, PaymentRequestView, TransactionContext,
+    PaidItem,
+    PaidKind,
+    PaymentHistoryView,
+    PaymentRequestView,
+    TransactionContext,
 )
 from app.schemas.v2_contracts import (
-    PaymentHistorySnapshot, PaymentHistoryStatus, PaymentRequest, TrustLevel,
+    PaymentHistorySnapshot,
+    PaymentHistoryStatus,
+    PaymentRequest,
+    TrustLevel,
 )
 
 _KINDS = {"deposit": PaidKind.DEPOSIT, "payment": PaidKind.PAYMENT}
@@ -49,19 +57,19 @@ class PaymentStore(Protocol):
                               invoice_ref_norm: str) -> list[dict[str, Any]]: ...
 
     def get_payment_history_record(self, tenant_id: str, supplier_id: str, invoice_ref: str,
-                                   currency: str) -> Optional[dict[str, Any]]: ...
+                                   currency: str) -> dict[str, Any] | None: ...
 
 
-def _canonical(pr: Union[PaymentRequest, Mapping[str, Any]]) -> PaymentRequest:
+def _canonical(pr: PaymentRequest | Mapping[str, Any]) -> PaymentRequest:
     if isinstance(pr, PaymentRequest):
         return pr
     try:
         return PaymentRequest.model_validate(dict(pr))
-    except Exception as exc:  # noqa: BLE001 - pydantic ValidationError or a non-mapping
+    except Exception as exc:
         raise PaymentContextError(f"payment request is not a valid canonical PaymentRequest ({type(exc).__name__})") from exc
 
 
-def request_view(pr: Union[PaymentRequest, Mapping[str, Any]]) -> PaymentRequestView:
+def request_view(pr: PaymentRequest | Mapping[str, Any]) -> PaymentRequestView:
     """Canonical S1 Payment Request -> engine view (same values, no defaults added)."""
     c = _canonical(pr)
     return PaymentRequestView(
@@ -69,11 +77,11 @@ def request_view(pr: Union[PaymentRequest, Mapping[str, Any]]) -> PaymentRequest
         currency=c.currency, due_basis=c.due_basis, beneficiary_ref=c.beneficiary_ref, created_by=c.created_by)
 
 
-def _blank(v: Optional[str]) -> bool:
+def _blank(v: str | None) -> bool:
     return v is None or not str(v).strip()
 
 
-def history_view(snap: Optional[PaymentHistorySnapshot]) -> Optional[PaymentHistoryView]:
+def history_view(snap: PaymentHistorySnapshot | None) -> PaymentHistoryView | None:
     """Canonical S1 snapshot -> engine view; ``None`` when the history is unknown or not trusted."""
     if snap is None or snap.status == PaymentHistoryStatus.UNKNOWN or snap.trust_level != TrustLevel.TRUSTED:
         return None
@@ -110,15 +118,15 @@ class StorePaymentLookups:
             out.append(request_view(c))
         return out
 
-    def payment_history(self, tenant_id: str, supplier_id: Optional[str], invoice_ref: Optional[str],
-                        currency: Optional[str]) -> Optional[PaymentHistoryView]:
+    def payment_history(self, tenant_id: str, supplier_id: str | None, invoice_ref: str | None,
+                        currency: str | None) -> PaymentHistoryView | None:
         """History for (tenant, supplier, invoice, currency); ``None`` when unknown. Never 0 paid."""
         # The store query is tenant-scoped; the snapshot is built for exactly this tenant.
         snap = load_payment_history_snapshot(self._store, tenant_id, supplier_id, invoice_ref, currency)  # type: ignore[arg-type]
         return history_view(snap)
 
 
-def with_payment_context(ctx: TransactionContext, pr: Union[PaymentRequest, Mapping[str, Any], None],
+def with_payment_context(ctx: TransactionContext, pr: PaymentRequest | Mapping[str, Any] | None,
                          lookups: StorePaymentLookups) -> TransactionContext:
     """Fill ``payment_request`` and ``payment_history`` from server-side data.
 

@@ -2,6 +2,8 @@
 
 Người viết: Hợp (S4-Rules) · 21/12/2026 · Catalog `v2-draft-2026-12-18` (vẫn là bản nháp, chờ Controller duyệt mức và cách đóng) · Dựa trên `origin/main` tại `f9c7797`.
 
+> **Cập nhật 24/12/2026** · [Bảng nghiệm thu](s4-acceptance-tables.md) và [hồ sơ INT-C07](s4-policy-decisions.md) dùng dữ liệu dev sau PR #25. Các nhận xét về dữ liệu thiếu và kết quả 8/10 ở mục 4, 6 và 7 dưới đây thuộc lần chạy ngày 21/12. Gate hiện khớp 6/10 ca.
+
 Dành cho: **Thành (S3)** và **Hiệp (S2)** ở phần 1 đến 3, **An (S1, S4-Eval)** ở phần 4, **Controller / nghiệp vụ** ở phần 5. Nguồn chuẩn của mã quy tắc là `app/policies/catalog.py`. Tài liệu này không có bảng quy tắc thứ hai để sửa tay: bảng ở mục 1 sinh từ catalog, lệnh sinh lại ghi ngay dưới bảng.
 
 ## 1. Mã quy tắc áp dụng cho từng nghĩa vụ
@@ -56,7 +58,7 @@ Cả bốn mẫu: đủ 6 nghĩa vụ, mỗi nghĩa vụ đủ các rule của c
 
 ## 4. S4-B: IND-DEV-003 và IND-DEV-008
 
-Bảng từng sai lệch (đầu vào, mong đợi, thực tế, nguyên nhân, test, quyết định), cảnh báo thừa theo rule, kiểm 6 nghĩa vụ và giải thích mọi NOT_APPLICABLE: **[s4-acceptance-tables.md](s4-acceptance-tables.md)**, sinh bởi `scripts/s4_acceptance_report.py` (chỉ split dev; holdout không đọc).
+Bảng sai lệch theo ca, cảnh báo thừa theo rule, kiểm 6 nghĩa vụ và giải thích mọi NOT_APPLICABLE — **[s4-acceptance-tables.md](s4-acceptance-tables.md)**, sinh bởi `scripts/s4_acceptance_report.py` (chỉ split dev; holdout không đọc).
 
 Kết luận, đo bằng ca đối chứng ở `tests/unit/test_gate_controls.py`:
 

@@ -34,15 +34,15 @@
 
 ## 3. FINAL-02 Controller Policy Sign-Off Register (`INT-C07`)
 
-All 4 remaining dev-set gate discrepancies (`IND-DEV-003`, `005`, `006`, `008`) have been verified by S4 (`docs/architecture/s4-policy-gate-handoff.md`) as **fail-closed policy design choices**, not code bugs. Ground-truth labels are preserved untouched pending formal Controller sign-off:
+The [dev acceptance tables](s4-acceptance-tables.md) show four Gate differences and two obligation differences on `40bf990`. The [INT-C07 review record](s4-policy-decisions.md) tracks the four decisions awaiting Controller approval. Dev labels and policy behavior remain unchanged.
 
 | Case / Rule | Expected Label (Dev) | Actual Gate / Findings | Root Cause Classification | Current Safe Default | Decision Required From Controller |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | **`IND-DEV-003`** (Low-confidence scan total) | `NEEDS_REVIEW` + `RULE-039` | `BLOCKED` (`RULE-011`, `RULE-025` Critical ABSTAIN) | **Policy + Tier A/B boundary:** `RULE-039` is `RuleKind.SYSTEM` (Tier A); unreadable invoice total feeds Critical rules (`RULE-011`, `025`) | Keep `BLOCKED` (fail-closed) | Confirm whether unreadable invoice total must stay `BLOCKED` or downgrade to `NEEDS_REVIEW` |
-| **`IND-DEV-005`** (PO/Invoice unit price mismatch + email) | `BLOCKED` | `NEEDS_REVIEW` (`RULE-008` `MAJOR`, `RULE-010` `MAJOR`) | **Policy severity:** `RULE-008` is `MAJOR` in `catalog.py` (when total matches or `RULE-011` not triggered) | Keep `NEEDS_REVIEW`; `RULE-008` closure = `S` (source fix only) | Confirm if `RULE-008` should remain `MAJOR` or upgrade to `CRITICAL`, and whether buyer email can close `RULE-008` (`S` vs `S+X`) |
-| **`IND-DEV-006`** (Quantity discrepancy) | `BLOCKED` | `NEEDS_REVIEW` (`RULE-007` `MAJOR`) | **Policy severity:** line quantity mismatch without critical total/bank breach is `MAJOR` | Keep `NEEDS_REVIEW` | Confirm whether quantity mismatch without amount breach should remain `NEEDS_REVIEW` or escalate to `BLOCKED` |
+| **`IND-DEV-005`** (unit price and invoice arithmetic) | `BLOCKED` | `NEEDS_REVIEW` (`RULE-008`, `RULE-010`) | Both findings are `MAJOR`. The invoice total stays within the PO value. | Correct the source and rerun | Confirm the severity of each rule independently. |
+| **`IND-DEV-006`** (supplier price amendment by email) | `BLOCKED`, `OBL-BASE FAILED` | `NEEDS_REVIEW`, `OBL-BASE PASSED`, `RULE-008 FAILED` | The approved PO remains the baseline. Its price differs from the invoice. | `RULE-008` is `MAJOR` with `Closure.FIX` only. | Confirm severity and whether a separate buyer confirmation may affect the finding. |
 | **`IND-DEV-008`** (`UNKNOWN` payment history) | `NOT_ASSESSED` | `BLOCKED` (`RULE-025`, `RULE-036` Critical ABSTAIN) | **Policy precedence (BRD §7–8):** Critical ABSTAIN stops at Gate step 2 before `PENDING` step 3 | Keep `BLOCKED` (fail-closed) | Confirm whether unverified/unknown payment history must stay `BLOCKED` (`ABSTAIN [C]`) or map to `NOT_ASSESSED` |
-| **`RULE-012`–`017`** (Shipment docs on non-shipment terms) | Applicable | `PENDING` when PL/B/L absent | **Policy applicability (`applicability.py:48`)** | Always required unless `applies_when` updated | Confirm explicit `final_bl_required` / Incoterms policy profile |
+| **`RULE-012`–`017`** (Shipment docs on non-shipment terms) | Applicable | `PENDING` when PL/B/L absent | **Policy applicability** in `catalog.py` | Always required unless `applies_when` updated | Specify applicability per rule and due basis, including optional documents provided for review. |
 
 ---
 

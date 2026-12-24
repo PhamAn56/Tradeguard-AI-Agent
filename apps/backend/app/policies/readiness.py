@@ -24,8 +24,9 @@ here never means "pay".
 from __future__ import annotations
 
 import copy
+from collections.abc import Mapping
 from dataclasses import asdict, dataclass, is_dataclass
-from typing import Any, Mapping, Optional
+from typing import Any
 
 READY, NEEDS_REVIEW, NOT_ASSESSED, BLOCKED = "READY", "NEEDS_REVIEW", "NOT_ASSESSED", "BLOCKED"
 VALID = (READY, NEEDS_REVIEW, NOT_ASSESSED, BLOCKED)
@@ -70,7 +71,7 @@ def _v1_status(state: dict) -> str:
     return _V1_STATUS.get(str(effective_decision_status(state)).strip().lower(), NOT_ASSESSED)
 
 
-def stored_gate(state: Mapping[str, Any]) -> Optional[dict[str, Any]]:
+def stored_gate(state: Mapping[str, Any]) -> dict[str, Any] | None:
     """The S4 verdict recorded on this run, or None if absent, malformed or bound to another snapshot."""
     pg = state.get("policy_gate")
     if not isinstance(pg, dict) or pg.get("readiness") not in VALID or not isinstance(pg.get("complete"), bool):
@@ -99,7 +100,7 @@ def readiness_of(state: dict) -> Readiness:
     return Readiness(_most_restrictive(gate, v1), "policy_gate", reasons)
 
 
-def obligations_of(state: dict) -> Optional[dict[str, Any]]:
+def obligations_of(state: dict) -> dict[str, Any] | None:
     """Per-obligation view from the stored Gate ledger (None when there is none to show)."""
     pg = stored_gate(state)
     if pg is None or not isinstance(pg.get("obligations"), dict):

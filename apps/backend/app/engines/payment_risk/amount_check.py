@@ -31,12 +31,17 @@ from __future__ import annotations
 from dataclasses import dataclass
 from decimal import Decimal
 from types import SimpleNamespace
-from typing import Optional
 
 from app.engines.base import RuleTableEmitter
 from app.engines.normalize import dec_str, money, norm_code
 from app.schemas.transaction import (
-    Evidence, Finding, Outcome, PaidKind, PaymentRequestView, Severity, TransactionContext,
+    Evidence,
+    Finding,
+    Outcome,
+    PaidKind,
+    PaymentRequestView,
+    Severity,
+    TransactionContext,
 )
 
 C, M = Severity.CRITICAL, Severity.MAJOR
@@ -70,11 +75,11 @@ def _abstain(reason: str, message: str) -> Problem:
     return Problem(Outcome.ABSTAIN, reason, message)
 
 
-def _blank(v: Optional[str]) -> bool:
+def _blank(v: str | None) -> bool:
     return v is None or not v.strip()
 
 
-def _ev(pr: Optional[PaymentRequestView]) -> list[Evidence]:
+def _ev(pr: PaymentRequestView | None) -> list[Evidence]:
     return [Evidence(doc_id=f"payment_request:{pr.id}", field="payment_request")] if pr and pr.id else []
 
 
@@ -85,8 +90,8 @@ def _emit(e: _AmountEmitter, rule_id: str, p: Problem, **kw) -> None:
 # ---- supplier --------------------------------------------------------------------------------- #
 @dataclass(frozen=True)
 class SupplierResolution:
-    supplier: Optional[str]
-    problem: Optional[Problem]
+    supplier: str | None
+    problem: Problem | None
 
 
 def resolve_supplier(ctx: TransactionContext) -> SupplierResolution:
@@ -121,14 +126,14 @@ def _target_ref(ctx: TransactionContext) -> str:
     return ""
 
 
-def _deposit_pct_problem(ctx: TransactionContext) -> Optional[Problem]:
+def _deposit_pct_problem(ctx: TransactionContext) -> Problem | None:
     pct = ctx.payment_terms.deposit_pct
     if not (Decimal(0) <= pct <= Decimal(100)):
         return _abstain("invalid_deposit_pct", f"Deposit percentage {dec_str(pct)} in the payment terms is outside 0..100")
     return None
 
 
-def history_problem(ctx: TransactionContext) -> Optional[Problem]:
+def history_problem(ctx: TransactionContext) -> Problem | None:
     """None if the payment history is a usable, consistent record for this invoice."""
     hist = ctx.payment_history
     if hist is None:
@@ -163,7 +168,7 @@ def history_problem(ctx: TransactionContext) -> Optional[Problem]:
     return None
 
 
-def _invoice_currency(ctx: TransactionContext) -> Optional[str]:
+def _invoice_currency(ctx: TransactionContext) -> str | None:
     inv, vb = ctx.invoice, ctx.verified_beneficiary
     if inv is not None and not inv.currency.missing:
         return inv.currency.value
@@ -174,9 +179,9 @@ def _invoice_currency(ctx: TransactionContext) -> Optional[str]:
 
 @dataclass(frozen=True)
 class AmountDue:
-    value: Optional[Decimal]
-    currency: Optional[str]
-    problem: Optional[Problem]
+    value: Decimal | None
+    currency: str | None
+    problem: Problem | None
     deposit_pct: Decimal = Decimal(0)
     paid: Decimal = Decimal(0)  # earlier non-deposit payments
 

@@ -18,13 +18,14 @@ Pure functions, no LLM, no I/O. Expiry and role checks stay with S2: pass only t
 
 from __future__ import annotations
 
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
-from typing import Any, Iterable, Mapping, Optional, Union
+from typing import Any
 
-from app.schemas.stop_reasons import StopReason
 from app.policies import catalog
 from app.policies.gate import GateResult, gate
 from app.policies.ledger import Ledger, WaiverNotAllowedError, waive
+from app.schemas.stop_reasons import StopReason
 
 
 @dataclass(frozen=True)
@@ -34,7 +35,7 @@ class WaiverRef:
     waiver_id: str    # stable id for the audit trail: "<run_id>:<seq>" unless the record has its own
 
 
-def canonical_rule_id(code: Any) -> Optional[str]:
+def canonical_rule_id(code: Any) -> str | None:
     """V1 code or canonical id -> canonical RULE-xxx; None if the catalog does not know it."""
     if not isinstance(code, str):
         return None
@@ -42,7 +43,7 @@ def canonical_rule_id(code: Any) -> Optional[str]:
     return rid if rid in catalog.RULES else None
 
 
-def waiver_refs(records: Iterable[Mapping[str, Any]], *, context_hash: Optional[str] = None
+def waiver_refs(records: Iterable[Mapping[str, Any]], *, context_hash: str | None = None
                 ) -> tuple[list[WaiverRef], list[str]]:
     """S2 waiver rows -> refs, plus the reasons of the rows that cannot be used."""
     refs: list[WaiverRef] = []
@@ -83,8 +84,8 @@ def apply_waivers(ledger: Ledger, records: Iterable[Mapping[str, Any]], *, check
     return ledger, rejected
 
 
-def regate(ledger: Union[Ledger, Mapping[str, Any]], records: Iterable[Mapping[str, Any]],
-           stop_reason: Union[StopReason, str, None] = None) -> tuple[Ledger, GateResult, list[str]]:
+def regate(ledger: Ledger | Mapping[str, Any], records: Iterable[Mapping[str, Any]],
+           stop_reason: StopReason | str | None = None) -> tuple[Ledger, GateResult, list[str]]:
     """Waivers on a ledger (or its dict from ``PolicyGateRunner.verify``), then the Gate again."""
     base = ledger if isinstance(ledger, Ledger) else Ledger.model_validate(ledger)
     waived, rejected = apply_waivers(base, records)
