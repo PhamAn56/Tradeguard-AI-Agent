@@ -61,6 +61,42 @@ def revoke_memory(store, run_id, tenant, principal, mem_id, reason, reviewer=Non
     return mem
 
 
+def confirm_no_prior_payments(store, state, principal, source, reviewer=None):
+    """Controller attests, naming the source checked, that nothing was paid on this invoice yet (RULE-025 / 036).
+
+    Only fills a gap: a history already on file is never overwritten. The run must be evaluated again after it."""
+    from app.domain.payment_request import PaymentRequestService
+    from app.schemas.v2_contracts import PaymentHistoryStatus
+
+    rid, tenant = state["run_id"], state["tenant_id"]
+    if principal.principal_type != "human" or principal.role != "controller":
+        _deny(store, rid, tenant, principal=principal, event_type="payment_history_confirm",
+              reason_code="controller_role_required", message="Controller required to confirm payment history")
+    if state["status"] not in _OPEN_REVIEW_STATUSES:
+        raise ReviewError("Run closed", "not_reviewable")
+    actor, source = _resolve_actor_id(principal, reviewer), redact_text(str(source or "").strip())
+    if not actor or not source:
+        raise ReviewError("Reviewer and source required", "missing_source")
+    svc = PaymentRequestService(store)
+    pr = svc.get(tenant, ((state.get("payload") or {}).get("_payment_request") or {}).get("id") or "")
+    if pr is None:
+        raise ReviewError("Run has no Payment Request", "not_found")
+    key = (tenant, pr.supplier_id, pr.invoice_ref, pr.currency)
+    try:
+        svc.confirm_no_prior_payments(*key, confirmed_by=actor, source=source, only_if_unknown=True)
+    except ValueError as exc:
+        raise ReviewError("Payment history is already on file", "history_on_file") from exc
+    # Payment history changed: invalidate any prior approval steps & stale verdicts so re-verification is mandatory
+    store.invalidate_approval_steps(rid, tenant)
+    state.pop("policy_gate", None)
+    state.pop("agent_v2", None)
+    if state.get("status") == "pending_second_approval":
+        state["status"] = "awaiting_review"
+    store.save(state)
+    _audit(store, rid, tenant, principal=principal, event_type="payment_history_confirm", allowed=True,
+           reason_code="confirmed_none", detail={"payment_request": pr.id, "actor_id": actor, "source": source})
+
+
 def _extract_server_registries(state: dict, store) -> tuple[dict[str, int], set[str], set[str], dict[str, str]]:
     """Resolve document revisions, known SKUs, and server-side evidence refs + content (docs + emails)."""
     from app.tools.registry.case_tools import build_workspace
@@ -82,10 +118,7 @@ def _extract_server_registries(state: dict, store) -> tuple[dict[str, int], set[
             if isinstance(line, dict) and isinstance(line.get("sku"), str) and line["sku"].strip():
                 subjects.add(line["sku"].strip())
     ws = build_workspace(state, store)
-    server_emails = list(ws.emails or [])
-    if isinstance(payload.get("_emails"), list):
-        server_emails.extend(e for e in payload["_emails"] if isinstance(e, dict))
-    for e in server_emails:
+    for e in ws.emails:
         eid = e.get("email_id")
         if eid:
             ref = f"email:{eid}"

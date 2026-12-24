@@ -20,8 +20,8 @@ Hard financial safety invariants:
 from __future__ import annotations
 
 import copy
-from datetime import datetime, timezone
-from typing import Any, Literal, Optional
+from datetime import UTC, datetime
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -102,22 +102,22 @@ class HumanConfirmedFact(BaseModel):
     fact_id: str = Field(min_length=1, max_length=120)
     tenant_id: str = Field(min_length=1, max_length=120)
     transaction_id: str = Field(min_length=1, max_length=120)
-    run_id: Optional[str] = Field(default=None, max_length=120)
+    run_id: str | None = Field(default=None, max_length=120)
     field: str = Field(min_length=1, max_length=80)
-    subject: Optional[str] = Field(default=None, max_length=120)  # e.g. SKU / line-item key
+    subject: str | None = Field(default=None, max_length=120)  # e.g. SKU / line-item key
     proposed_value: Any
-    previous_value: Optional[Any] = None
+    previous_value: Any | None = None
     source_ref: str = Field(min_length=1, max_length=240)
     confirmed_by: str = Field(min_length=1, max_length=120)
     confirmed_role: str = Field(min_length=1, max_length=40)
-    confirmed_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    confirmed_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
     snapshot_hash: str = Field(min_length=8, max_length=128)
-    doc_id: Optional[str] = Field(default=None, max_length=120)
-    doc_revision: Optional[int] = None
+    doc_id: str | None = Field(default=None, max_length=120)
+    doc_revision: int | None = None
     fact_layer: Literal["human_confirmed_supporting"] = "human_confirmed_supporting"
     status: Literal["active", "revoked"] = "active"
-    revoked_by: Optional[str] = None
-    revoked_reason: Optional[str] = None
+    revoked_by: str | None = None
+    revoked_reason: str | None = None
 
     @field_validator("field")
     @classmethod
@@ -147,7 +147,7 @@ def _value_variants(value: Any) -> list[str]:
         return []
     variants = {raw.lower()}
     try:
-        from decimal import Decimal, InvalidOperation  # noqa: PLC0415
+        from decimal import Decimal, InvalidOperation
 
         dec = Decimal(raw.replace(",", ""))
         norm = format(dec.normalize(), "f")
@@ -168,10 +168,10 @@ def validate_confirmed_fact_for_context(
     tenant_id: str,
     transaction_id: str,
     current_snapshot_hash: str,
-    expected_doc_revisions: Optional[dict[str, int]] = None,
-    known_subjects: Optional[set[str]] = None,
-    known_evidence_refs: Optional[set[str]] = None,
-    evidence_contents: Optional[dict[str, str]] = None,
+    expected_doc_revisions: dict[str, int] | None = None,
+    known_subjects: set[str] | None = None,
+    known_evidence_refs: set[str] | None = None,
+    evidence_contents: dict[str, str] | None = None,
     require_strict_bindings: bool = True,
 ) -> None:
     """Validate tenant, transaction, snapshot, document registry, revision, subject, and evidence relevance."""
@@ -259,10 +259,10 @@ def attach_confirmed_facts_to_context(
     tenant_id: str,
     transaction_id: str,
     current_snapshot_hash: str,
-    expected_doc_revisions: Optional[dict[str, int]] = None,
-    known_subjects: Optional[set[str]] = None,
-    known_evidence_refs: Optional[set[str]] = None,
-    evidence_contents: Optional[dict[str, str]] = None,
+    expected_doc_revisions: dict[str, int] | None = None,
+    known_subjects: set[str] | None = None,
+    known_evidence_refs: set[str] | None = None,
+    evidence_contents: dict[str, str] | None = None,
     require_strict_bindings: bool = True,
 ) -> dict[str, Any]:
     """Attach validated human-confirmed supporting facts without mutating source documents or PO approval.

@@ -20,12 +20,12 @@ import hashlib
 import json
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any
 
 from app.documents.normalization.assemble import load_master
+from app.domain.ports import PaymentRepositoryProtocol as RunStore
 from app.domain.trust_boundary import ClientTransactionSubmission
 from app.engines.normalize import name_similarity, norm_code
-from app.domain.ports import PaymentRepositoryProtocol as RunStore
 from app.schemas.v2_contracts import (
     PaymentHistoryEntry,
     PaymentHistorySnapshot,
@@ -41,7 +41,7 @@ def _canonical_hash(data: Any) -> str:
     return hashlib.sha256(raw).hexdigest()
 
 
-def compute_documents_hash(ctx: Optional[dict[str, Any]]) -> Optional[str]:
+def compute_documents_hash(ctx: dict[str, Any] | None) -> str | None:
     if not ctx:
         return None
     doc_slice = {
@@ -49,10 +49,17 @@ def compute_documents_hash(ctx: Optional[dict[str, Any]]) -> Optional[str]:
         for k in ("po", "invoice", "packing_list", "bill_of_lading", "payment_instruction", "supporting_docs")
         if ctx.get(k) is not None
     }
+    emails = ctx.get("_emails")
+    if isinstance(emails, list) and emails:
+        doc_slice["_emails_hashes"] = sorted(
+            str(e.get("content_sha256") or _canonical_hash(e))
+            for e in emails
+            if isinstance(e, dict)
+        )
     return _canonical_hash(doc_slice) if doc_slice else None
 
 
-def compute_master_hash(master: dict[str, Any], supplier_id: Optional[str]) -> str:
+def compute_master_hash(master: dict[str, Any], supplier_id: str | None) -> str:
     sup = next((s for s in master.get("suppliers", []) if s.get("supplier_id") == supplier_id), None)
     approved_pos = [
         p for p in master.get("approved_pos", []) if not supplier_id or p.get("supplier_id") == supplier_id
@@ -70,9 +77,9 @@ def compute_policy_hash(master: dict[str, Any]) -> str:
 def load_payment_history_snapshot(
     store: RunStore,
     tenant_id: str,
-    supplier_id: Optional[str],
-    invoice_ref: Optional[str],
-    currency: Optional[str],
+    supplier_id: str | None,
+    invoice_ref: str | None,
+    currency: str | None,
 ) -> PaymentHistorySnapshot:
     """Load server-side payment history; missing record explicitly returns UNKNOWN (never 0)."""
     sup = (supplier_id or "").strip()
@@ -119,10 +126,10 @@ def compute_history_hash(snapshot: PaymentHistorySnapshot) -> str:
 def compute_duplicate_context_hash(
     store: RunStore,
     tenant_id: str,
-    supplier_id: Optional[str],
-    invoice_ref: Optional[str],
+    supplier_id: str | None,
+    invoice_ref: str | None,
     *,
-    exclude_pr_id: Optional[str] = None,
+    exclude_pr_id: str | None = None,
 ) -> str:
     """Canonical hash of competing Payment Requests for (tenant, supplier, norm(invoice_ref))."""
     sup = (supplier_id or "").strip()
@@ -147,7 +154,7 @@ def compute_duplicate_context_hash(
     return _canonical_hash(summary)
 
 
-def compute_pr_financial_hash(pr: Optional[PaymentRequest]) -> Optional[str]:
+def compute_pr_financial_hash(pr: PaymentRequest | None) -> str | None:
     if pr is None:
         return None
     return _canonical_hash(
@@ -163,7 +170,7 @@ def compute_pr_financial_hash(pr: Optional[PaymentRequest]) -> Optional[str]:
     )
 
 
-def compute_confirmed_facts_hash(confirmed_facts: Optional[list[dict[str, Any]]]) -> str:
+def compute_confirmed_facts_hash(confirmed_facts: list[dict[str, Any]] | None) -> str:
     active = sorted(
         [
             {
@@ -185,14 +192,14 @@ def compute_confirmed_facts_hash(confirmed_facts: Optional[list[dict[str, Any]]]
 
 
 def detect_stale_reasons(
-    pr: Optional[PaymentRequest],
+    pr: PaymentRequest | None,
     *,
     master_hash: str,
     policy_hash: str,
     history_hash: str,
-    documents_hash: Optional[str] = None,
-    duplicate_context_hash: Optional[str] = None,
-    confirmed_facts_hash: Optional[str] = None,
+    documents_hash: str | None = None,
+    duplicate_context_hash: str | None = None,
+    confirmed_facts_hash: str | None = None,
 ) -> list[str]:
     if pr is None:
         return []
@@ -212,7 +219,7 @@ def detect_stale_reasons(
     return reasons
 
 
-def _extract_sourced(doc: Optional[dict[str, Any]], key: str) -> Any:
+def _extract_sourced(doc: dict[str, Any] | None, key: str) -> Any:
     if not isinstance(doc, dict):
         return None
     raw = doc.get(key)
@@ -221,7 +228,7 @@ def _extract_sourced(doc: Optional[dict[str, Any]], key: str) -> Any:
     return raw
 
 
-def _to_decimal(val: Any) -> Optional[Decimal]:
+def _to_decimal(val: Any) -> Decimal | None:
     if val is None or val == "":
         return None
     try:
@@ -232,7 +239,7 @@ def _to_decimal(val: Any) -> Optional[Decimal]:
 
 def assess_payment_request_alignment(
     pr: PaymentRequest,
-    ctx: Optional[dict[str, Any]],
+    ctx: dict[str, Any] | None,
     history: PaymentHistorySnapshot,
 ) -> PaymentRequestAlignment:
     """Compute deterministic alignment facts between PaymentRequest, docs, and Payment History.
@@ -287,7 +294,7 @@ def assess_payment_request_alignment(
 class ServerContextBuilder:
     """Hydrates untrusted client submissions with server-side trusted data."""
 
-    def __init__(self, store: RunStore, master_dir: Optional[Path] = None) -> None:
+    def __init__(self, store: RunStore, master_dir: Path | None = None) -> None:
         self.store = store
         self.master_dir = master_dir
 
@@ -296,7 +303,7 @@ class ServerContextBuilder:
         tenant_id: str,
         submission: ClientTransactionSubmission,
         *,
-        payment_request: Optional[PaymentRequest] = None,
+        payment_request: PaymentRequest | None = None,
     ) -> tuple[dict[str, Any], ServerContextMetadata]:
         """Return (V1/V2-compatible context dict, ServerContextMetadata)."""
         master = load_master(tenant_id, self.master_dir)
@@ -413,8 +420,8 @@ class ServerContextBuilder:
         tenant_id: str,
         pr: PaymentRequest,
         *,
-        run_context: Optional[dict[str, Any]] = None,
-        confirmed_facts: Optional[list[dict[str, Any]]] = None,
+        run_context: dict[str, Any] | None = None,
+        confirmed_facts: list[dict[str, Any]] | None = None,
     ) -> ServerContextMetadata:
         """Compute live server metadata, canonical VerificationSnapshot ID, and stale state."""
         master = load_master(tenant_id, self.master_dir)

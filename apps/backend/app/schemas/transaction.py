@@ -14,7 +14,7 @@ from __future__ import annotations
 from datetime import datetime
 from decimal import Decimal
 from enum import Enum
-from typing import Any, Generic, Optional, TypeVar
+from typing import Any, Generic, TypeVar
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -31,9 +31,9 @@ class Evidence(BaseModel):
 
     doc_id: str
     doc_version: int = 1
-    page: Optional[int] = None
-    field: Optional[str] = None
-    snippet: Optional[str] = None
+    page: int | None = None
+    field: str | None = None
+    snippet: str | None = None
 
 
 class Sourced(BaseModel, Generic[T]):
@@ -43,11 +43,11 @@ class Sourced(BaseModel, Generic[T]):
     ``Sourced(value=100)``.
     """
 
-    value: Optional[T] = None
-    source: Optional[Evidence] = None
-    confidence: Optional[float] = None  # None = not reported by extractor
-    grounded: Optional[bool] = None  # S1-05 RULE-039 verbatim grounding status
-    abstained: Optional[bool] = None  # True when grounding failed -> human review
+    value: T | None = None
+    source: Evidence | None = None
+    confidence: float | None = None  # None = not reported by extractor
+    grounded: bool | None = None  # S1-05 RULE-039 verbatim grounding status
+    abstained: bool | None = None  # True when grounding failed -> human review
 
     @model_validator(mode="before")
     @classmethod
@@ -79,10 +79,10 @@ class DocType(str, Enum):
 
 
 class LineItem(BaseModel):
-    line_id: Optional[str] = None
-    sku: Optional[str] = None
+    line_id: str | None = None
+    sku: str | None = None
     aliases: list[str] = Field(default_factory=list)  # other codes for the same item
-    description: Optional[str] = None
+    description: str | None = None
     qty: Sourced[Decimal] = Field(default_factory=Sourced)
     unit: Sourced[str] = Field(default_factory=Sourced)
     unit_price: Sourced[Decimal] = Field(default_factory=Sourced)
@@ -100,8 +100,8 @@ class PurchaseOrder(BaseDoc):
     doc_type: DocType = DocType.PO
     po_number: Sourced[str] = Field(default_factory=Sourced)
     approved: bool = False  # set by D02 from approval record, never inferred from "latest"
-    approved_by: Optional[str] = None
-    supplier_id: Optional[str] = None
+    approved_by: str | None = None
+    supplier_id: str | None = None
     currency: Sourced[str] = Field(default_factory=Sourced)
     incoterms: Sourced[str] = Field(default_factory=Sourced)
     lines: list[LineItem] = Field(default_factory=list)
@@ -152,9 +152,9 @@ class PaymentInstruction(BaseDoc):
     swift: Sourced[str] = Field(default_factory=Sourced)
     currency: Sourced[str] = Field(default_factory=Sourced)
     amount: Sourced[Decimal] = Field(default_factory=Sourced)
-    channel: Optional[str] = None  # email | portal | letter | chat
-    sender_email: Optional[str] = None
-    received_at: Optional[datetime] = None
+    channel: str | None = None  # email | portal | letter | chat
+    sender_email: str | None = None
+    received_at: datetime | None = None
 
 
 # --------------------------------------------------------------------------- #
@@ -164,13 +164,13 @@ class VerifiedBeneficiary(BaseModel):
     supplier_id: str
     beneficiary_name: str
     account_number: str
-    swift: Optional[str] = None
-    bank_name: Optional[str] = None
-    currency: Optional[str] = None
+    swift: str | None = None
+    bank_name: str | None = None
+    currency: str | None = None
     allowed_email_domains: list[str] = Field(default_factory=list)
-    verified_at: Optional[datetime] = None
-    verified_by: Optional[str] = None
-    method: Optional[str] = None  # e.g. "callback to number on file"
+    verified_at: datetime | None = None
+    verified_by: str | None = None
+    method: str | None = None  # e.g. "callback to number on file"
 
 
 class BeneficiaryChange(BaseModel):
@@ -178,12 +178,12 @@ class BeneficiaryChange(BaseModel):
 
     supplier_id: str
     new_account_number: str
-    new_swift: Optional[str] = None
-    new_beneficiary_name: Optional[str] = None
+    new_swift: str | None = None
+    new_beneficiary_name: str | None = None
     callback_done: bool = False
-    callback_phone_source: Optional[str] = None  # must be from master, not from the email
-    approved_by: Optional[str] = None
-    approved_at: Optional[datetime] = None
+    callback_phone_source: str | None = None  # must be from master, not from the email
+    approved_by: str | None = None
+    approved_at: datetime | None = None
 
     @property
     def verified(self) -> bool:
@@ -192,9 +192,9 @@ class BeneficiaryChange(BaseModel):
 
 class PaymentTerms(BaseModel):
     method: str = "TT"
-    deposit_pct: Decimal = Decimal("0")
-    deposit_received: Optional[bool] = None
-    balance_condition: Optional[str] = None  # e.g. "against copy B/L"
+    deposit_pct: Decimal = Decimal(0)
+    deposit_received: bool | None = None
+    balance_condition: str | None = None  # e.g. "against copy B/L"
 
 
 class PaidKind(str, Enum):
@@ -207,8 +207,8 @@ class PaidItem(BaseModel):
     kind: PaidKind = PaidKind.PAYMENT
     amount: Decimal
     currency: str
-    paid_at: Optional[datetime] = None
-    reference: Optional[str] = None
+    paid_at: datetime | None = None
+    reference: str | None = None
 
 
 class PaymentRequestView(BaseModel):
@@ -217,14 +217,14 @@ class PaymentRequestView(BaseModel):
     Every field is Optional so an incomplete request can be represented and failed by RULE-035;
     a missing value is None, never 0. Server-side data."""
 
-    id: Optional[str] = None
-    supplier_id: Optional[str] = None
-    invoice_ref: Optional[str] = None
-    amount: Optional[Decimal] = None
-    currency: Optional[str] = None
-    due_basis: Optional[str] = None
-    beneficiary_ref: Optional[str] = None
-    created_by: Optional[str] = None
+    id: str | None = None
+    supplier_id: str | None = None
+    invoice_ref: str | None = None
+    amount: Decimal | None = None
+    currency: str | None = None
+    due_basis: str | None = None
+    beneficiary_ref: str | None = None
+    created_by: str | None = None
 
 
 class PaymentHistoryView(BaseModel):
@@ -236,17 +236,17 @@ class PaymentHistoryView(BaseModel):
     invoice_ref: str
     paid_items: list[PaidItem] = Field(default_factory=list)
     confirmed_none_paid: bool = False
-    source: Optional[str] = None
-    confirmed_by: Optional[str] = None
-    confirmed_at: Optional[datetime] = None
+    source: str | None = None
+    confirmed_by: str | None = None
+    confirmed_at: datetime | None = None
 
 
 # --------------------------------------------------------------------------- #
 # Transaction context (output of D02, input of all checks)
 # --------------------------------------------------------------------------- #
 class CheckConfig(BaseModel):
-    qty_tolerance_pct: Decimal = Decimal("0")
-    price_tolerance_pct: Decimal = Decimal("0")
+    qty_tolerance_pct: Decimal = Decimal(0)
+    price_tolerance_pct: Decimal = Decimal(0)
     amount_abs_tolerance: Decimal = Decimal("0.01")
     weight_tolerance_pct: Decimal = Decimal("0.5")
     partial_shipment_allowed: bool = True
@@ -261,26 +261,26 @@ class CheckConfig(BaseModel):
 class TransactionContext(BaseModel):
     tenant_id: str
     transaction_id: str
-    supplier_id: Optional[str] = None
-    po: Optional[PurchaseOrder] = None  # the APPROVED PO version
+    supplier_id: str | None = None
+    po: PurchaseOrder | None = None  # the APPROVED PO version
     prior_invoiced_qty: dict[str, Decimal] = Field(default_factory=dict)  # PO line key -> qty already billed
-    prior_invoiced_amount: Decimal = Decimal("0")
-    invoice: Optional[Invoice] = None
-    packing_list: Optional[PackingList] = None
-    bill_of_lading: Optional[BillOfLading] = None
+    prior_invoiced_amount: Decimal = Decimal(0)
+    invoice: Invoice | None = None
+    packing_list: PackingList | None = None
+    bill_of_lading: BillOfLading | None = None
     supporting_docs: list[SupportingDoc] = Field(default_factory=list)
-    payment_instruction: Optional[PaymentInstruction] = None
-    verified_beneficiary: Optional[VerifiedBeneficiary] = None
+    payment_instruction: PaymentInstruction | None = None
+    verified_beneficiary: VerifiedBeneficiary | None = None
     beneficiary_changes: list[BeneficiaryChange] = Field(default_factory=list)
     payment_terms: PaymentTerms = Field(default_factory=PaymentTerms)
     # S4-04, server-side data (never trusted from a client): None means "not provided", not "none".
-    payment_request: Optional[PaymentRequestView] = None
-    payment_history: Optional[PaymentHistoryView] = None
-    other_payment_requests: Optional[list[PaymentRequestView]] = None  # lookup result; None = not looked up
+    payment_request: PaymentRequestView | None = None
+    payment_history: PaymentHistoryView | None = None
+    other_payment_requests: list[PaymentRequestView] | None = None  # lookup result; None = not looked up
     config: CheckConfig = Field(default_factory=CheckConfig)
 
     def all_docs(self) -> list[BaseDoc]:
-        docs: list[Optional[BaseDoc]] = [
+        docs: list[BaseDoc | None] = [
             self.po, self.invoice, self.packing_list, self.bill_of_lading, self.payment_instruction,
         ]
         return [d for d in docs if d is not None] + list(self.supporting_docs)
@@ -309,12 +309,12 @@ class Finding(BaseModel):
     outcome: Outcome
     severity: Severity
     message: str
-    subject: Optional[str] = None  # e.g. line key, field name
-    expected: Optional[str] = None
-    actual: Optional[str] = None
+    subject: str | None = None  # e.g. line key, field name
+    expected: str | None = None
+    actual: str | None = None
     evidence: list[Evidence] = Field(default_factory=list)
-    confidence: Optional[float] = None
-    reason_code: Optional[str] = None  # missing_field | low_confidence | ambiguous | mismatch | ...
+    confidence: float | None = None
+    reason_code: str | None = None  # missing_field | low_confidence | ambiguous | mismatch | ...
 
     @property
     def key(self) -> tuple:

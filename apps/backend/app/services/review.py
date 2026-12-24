@@ -481,6 +481,8 @@ def submit_review(
     acknowledged = acknowledged or []
 
     enforce_s2 = principal is not None and not principal.legacy_bypass
+    # A caller without a role (demo compatibility) gets no more than a role would: same waiver gate, V1 only.
+    require_waivers = principal is not None
     role: str | None = None
     role_policy = None
     actor_id = reviewer.lower()
@@ -600,14 +602,16 @@ def submit_review(
         # waivers still valid) must both pass. Re-verifying can only make it stricter: a run nobody evaluated
         # is never approved on a READY the reviewer did not see. Read-only: the approval is the only write.
         eff_policy = policy or load_approval_policy()
-        blocked = approval_gate(store, state, eff_policy, require_waivers=enforce_s2)
+        if principal is not None and not enforce_s2 and is_v2_run(state):
+            raise ReviewForbiddenError("a V2 Payment Request needs an approver role; send X-Role", "role_required")
+        blocked = approval_gate(store, state, eff_policy, require_waivers=require_waivers)
         if blocked is None:
             seen = waiver_snapshot(state)
             state = reverify(store, state, eff_policy, persist=False)
             if is_v2_run(state) and seen != waiver_snapshot(state):
                 raise ReviewError("Ledger changed, evaluate again", "stale_snapshot")
             readiness = compute_readiness_status(state)
-            blocked = approval_gate(store, state, eff_policy, require_waivers=enforce_s2)
+            blocked = approval_gate(store, state, eff_policy, require_waivers=require_waivers)
         if blocked is not None:
             raise ReviewError(*blocked)
         opens = open_findings(state)
@@ -1209,7 +1213,7 @@ def approval_view(
         snapshot_changed and state["status"] == "approved"
     )
     effective_policy = policy or load_approval_policy()
-    require_waivers = principal is not None and not principal.legacy_bypass
+    require_waivers = principal is not None
     gate = approval_gate(store, state, effective_policy, require_waivers=require_waivers)
     can_approve = open_ and gate is None
     block_reason: str | None = None
@@ -1226,6 +1230,9 @@ def approval_view(
         if principal.principal_type != "human":
             can_approve = False
             block_reason = "agent_forbidden"
+        elif principal.legacy_bypass and is_v2_run(state):
+            can_approve = False
+            block_reason = "role_required"
         elif not principal.legacy_bypass:
             role = (principal.role or "").strip().lower()
             rp = effective_policy.roles.get(role)

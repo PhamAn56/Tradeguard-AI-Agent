@@ -13,9 +13,9 @@ Wraps ``RunStore`` to provide:
 from __future__ import annotations
 
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any
 
 from app.documents.normalization.assemble import load_master
 from app.domain.context_builder import (
@@ -39,7 +39,7 @@ from app.schemas.v2_contracts import (
 
 
 def _utc_now() -> datetime:
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 class IdempotencyConflictError(ValueError):
@@ -51,7 +51,7 @@ class IdempotencyConflictError(ValueError):
         self.message = message
 
 
-def _request_fingerprint(req: PaymentRequestCreate) -> tuple[str, str, str, str, str, Optional[str]]:
+def _request_fingerprint(req: PaymentRequestCreate) -> tuple[str, str, str, str, str, str | None]:
     return (
         req.supplier_id.strip(),
         req.invoice_ref.strip(),
@@ -62,7 +62,7 @@ def _request_fingerprint(req: PaymentRequestCreate) -> tuple[str, str, str, str,
     )
 
 
-def _pr_fingerprint(pr: PaymentRequest) -> tuple[str, str, str, str, str, Optional[str]]:
+def _pr_fingerprint(pr: PaymentRequest) -> tuple[str, str, str, str, str, str | None]:
     return (
         pr.supplier_id.strip(),
         pr.invoice_ref.strip(),
@@ -85,7 +85,7 @@ def _is_unique_violation(exc: BaseException) -> bool:
 class PaymentRequestService:
     """Tenant-isolated Payment Request lifecycle & payment history persistence."""
 
-    def __init__(self, store: RunStore, master_dir: Optional[Path] = None) -> None:
+    def __init__(self, store: RunStore, master_dir: Path | None = None) -> None:
         self.store = store
         self.master_dir = master_dir
         self.context_builder = ServerContextBuilder(store, master_dir=master_dir)
@@ -168,11 +168,11 @@ class PaymentRequestService:
             meta = self.context_builder.inspect_payment_request_context(tenant_id, pr)
             return pr, meta, False
 
-    def get(self, tenant_id: str, pr_id: str) -> Optional[PaymentRequest]:
+    def get(self, tenant_id: str, pr_id: str) -> PaymentRequest | None:
         raw = self.store.get_payment_request(tenant_id, pr_id)
         return PaymentRequest.model_validate(raw) if raw else None
 
-    def list(self, tenant_id: str, invoice_ref: Optional[str] = None) -> list[PaymentRequest]:
+    def list(self, tenant_id: str, invoice_ref: str | None = None) -> list[PaymentRequest]:
         return [
             PaymentRequest.model_validate(r)
             for r in self.store.list_payment_requests(tenant_id, invoice_ref=invoice_ref)
@@ -184,9 +184,9 @@ class PaymentRequestService:
         pr_id: str,
         *,
         job_id: str,
-        run_id: Optional[str] = None,
-        transaction_id: Optional[str] = None,
-        documents_hash: Optional[str] = None,
+        run_id: str | None = None,
+        transaction_id: str | None = None,
+        documents_hash: str | None = None,
     ) -> PaymentRequest:
         pr = self.get(tenant_id, pr_id)
         if pr is None:
@@ -208,8 +208,8 @@ class PaymentRequestService:
         tenant_id: str,
         pr_id: str,
         *,
-        run_context: Optional[dict[str, Any]] = None,
-        confirmed_facts: Optional[list[dict[str, Any]]] = None,
+        run_context: dict[str, Any] | None = None,
+        confirmed_facts: list[dict[str, Any]] | None = None,
     ) -> tuple[PaymentRequest, ServerContextMetadata, bool]:
         """Controlled snapshot refresh for upload / re-verification (TASK A).
 
@@ -248,7 +248,7 @@ class PaymentRequestService:
             assert fresh_meta.v2_readiness_status == "NOT_ASSESSED"
             return updated, fresh_meta, changed
 
-    def latest_run_context(self, tenant_id: str, pr: PaymentRequest) -> Optional[dict[str, Any]]:
+    def latest_run_context(self, tenant_id: str, pr: PaymentRequest) -> dict[str, Any] | None:
         if not pr.linked_run_ids:
             return None
         st = self.store.load(pr.linked_run_ids[-1], tenant_id)
@@ -270,24 +270,27 @@ class PaymentRequestService:
         currency: str,
         *,
         confirmed_by: str,
-        source: Optional[str] = None,
+        source: str | None = None,
+        only_if_unknown: bool = False,
     ) -> PaymentHistorySnapshot:
-        """Explicitly confirm no prior payment exists (CONFIRMED_NONE, distinct from UNKNOWN)."""
-        existing = self.get_payment_history(tenant_id, supplier_id, invoice_ref, currency)
-        if existing.status == PaymentHistoryStatus.RECORDED and existing.entries:
-            raise ValueError("cannot mark CONFIRMED_NONE when payment entries already exist")
+        """Explicitly confirm no prior payment exists (CONFIRMED_NONE, distinct from UNKNOWN).
+
+        Uses DB-atomic check-and-write under per-invoice lock so concurrent writers
+        can never overwrite RECORDED or conflicting normalized payment history.
+        """
         at = _utc_now().isoformat(timespec="milliseconds")
-        self.store.save_payment_history(
+        written = self.store.confirm_payment_history_none_atomic(
             tenant_id,
             supplier_id,
             invoice_ref,
             currency,
-            PaymentHistoryStatus.CONFIRMED_NONE.value,
-            [],
             source=source,
             confirmed_by=confirmed_by,
             confirmed_at=at,
+            only_if_unknown=only_if_unknown,
         )
+        if not written:
+            raise ValueError("cannot mark CONFIRMED_NONE when payment history already exists")
         return self.get_payment_history(tenant_id, supplier_id, invoice_ref, currency)
 
     def record_payment_history_entry(

@@ -1138,7 +1138,10 @@ def run_dev_smoke(
     use_live_v2: bool = False,
     allow_unlocked_holdout: bool = False,
     out_dir: Optional[Path] = None,
+    publish: bool = False,
 ) -> dict[str, Any]:
+    from app.evaluation.output_guard import guard_no_mock_overwrite_live, resolve_eval_output_dir  # noqa: PLC0415
+
     ds_dir = dataset_dir or (REPO_ROOT / "datasets" / "evaluation" / "v2_candidate")
 
     # 1. Mandatory dataset validation before any benchmark run
@@ -1209,11 +1212,20 @@ def run_dev_smoke(
         "v2_vs_v175_comparison": [c.model_dump(mode="json") for c in comparisons],
     }
 
-    target_dir = out_dir or (REPO_ROOT / "evaluation" / "reports")
-    target_dir.mkdir(parents=True, exist_ok=True)
-    stem = "s4_ablation_dev_smoke" if split == "dev" else f"s4_ablation_holdout_{'live' if use_live_v2 else 'mocked'}"
-    (target_dir / f"{stem}.json").write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8", newline="\n")
-    (target_dir / f"{stem}.md").write_text(
+    target_dir = resolve_eval_output_dir(out_dir, publish=publish, run_prefix=f"s4_ablation_{split}")
+    mode_tag = "live" if use_live_v2 else "mocked"
+    stem = (
+        "s4_ablation_dev_smoke"
+        if (split == "dev" and not use_live_v2)
+        else f"s4_ablation_{split}_{mode_tag}"
+    )
+    json_path = target_dir / f"{stem}.json"
+    md_path = target_dir / f"{stem}.md"
+    new_is_live = any(r.execution_mode == ExecutionMode.LIVE_LLM for r in reports)
+    guard_no_mock_overwrite_live(json_path, new_is_live=new_is_live)
+    payload["output_dir"] = str(target_dir)
+    json_path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8", newline="\n")
+    md_path.write_text(
         render_markdown_report(reports, comparisons, dataset_dir=ds_dir), encoding="utf-8", newline="\n"
     )
     return payload
@@ -1228,27 +1240,34 @@ if __name__ == "__main__":
         action="store_true",
         help="Explicitly allow non-official holdout smoke run on unlocked candidate dataset",
     )
+    parser.add_argument("--out-dir", type=Path, default=None, help="Explicit output directory outside tracked reports")
+    parser.add_argument("--publish", action="store_true", help="Explicitly allow writing to canonical evaluation/reports/")
     args = parser.parse_args()
     summary = run_dev_smoke(
         split=args.split,
         use_live_v2=args.live_v2,
         allow_unlocked_holdout=args.allow_unlocked_candidate,
+        out_dir=args.out_dir,
+        publish=args.publish,
     )
     print(
         json.dumps(
-            [
-                {
-                    "variant": r["variant"],
-                    "execution_mode": r["execution_mode"],
-                    "cases": r["total_cases"],
-                    "gate_accuracy": r["gate_accuracy"],
-                    "unsafe_ready": r["unsafe_ready_count"],
-                    "critical_misses": r["critical_misses"],
-                    "inv_resolved": r["investigation_completion_rate"],
-                    "tool_calls": r["total_tool_calls"],
-                }
-                for r in summary["reports"]
-            ],
+            {
+                "output_dir": summary.get("output_dir"),
+                "reports": [
+                    {
+                        "variant": r["variant"],
+                        "execution_mode": r["execution_mode"],
+                        "cases": r["total_cases"],
+                        "gate_accuracy": r["gate_accuracy"],
+                        "unsafe_ready": r["unsafe_ready_count"],
+                        "critical_misses": r["critical_misses"],
+                        "inv_resolved": r["investigation_completion_rate"],
+                        "tool_calls": r["total_tool_calls"],
+                    }
+                    for r in summary["reports"]
+                ],
+            },
             indent=2,
         )
     )

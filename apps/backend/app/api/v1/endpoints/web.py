@@ -43,6 +43,7 @@ from app.core.paths import STATIC_DIR, SYNTHETIC_DIR
 from app.core.redaction import redact_obj, redact_text
 from app.documents.extraction.cache import ExtractionCache
 from app.documents.extraction.hybrid import default_extraction_provider
+from app.documents.parsers.eml import MAX_EML_BYTES, is_eml, parse_eml
 from app.domain.context_builder import ServerContextBuilder, compute_documents_hash
 from app.domain.payment_request import IdempotencyConflictError, PaymentRequestService
 from app.domain.trust_boundary import TrustedBoundaryError, validate_client_submission
@@ -67,6 +68,7 @@ from app.services.review import (
     waiver_snapshot,
 )
 from app.services.s2_actions import (
+    confirm_no_prior_payments,
     confirm_proposal,
     proposal_key,
     revoke,
@@ -709,10 +711,24 @@ def create_app(
             raise HTTPException(404, "payment request not found")
         if len(files) > MAX_FILES:
             raise HTTPException(413, f"at most {MAX_FILES} files per upload")
-        blobs = []
+        blobs, emails, seen_email_hashes = [], [], set()
         for f in files:
-            data = await f.read(10 * 1024 * 1024 + 1)
-            blobs.append((f.filename or "file", data))
+            name, data = f.filename or "file", await f.read(10 * 1024 * 1024 + 1)
+            if not is_eml(name):
+                blobs.append((name, data))
+                continue
+            if len(data) > MAX_EML_BYTES:
+                raise HTTPException(413, f"{name}: email larger than {MAX_EML_BYTES // 1024 // 1024} MB")
+            try:
+                parsed_email = parse_eml(data)
+            except ValueError as err:
+                raise HTTPException(422, f"{name}: {err}") from err
+            ehash = parsed_email.get("content_sha256")
+            if ehash not in seen_email_hashes:
+                seen_email_hashes.add(ehash)
+                emails.append(parsed_email)
+        if not blobs:
+            raise HTTPException(422, "attach the trade documents together with the emails")
         tx_hint = revision_of or pr.transaction_id
         if revision_of and not store.list_runs(tenant, revision_of):
             raise HTTPException(404, "transaction to revise not found")
@@ -733,7 +749,11 @@ def create_app(
         if job["status"] != "done":
             return JSONResponse({"detail": job.get("error") or "upload failed", "job": job}, status_code=422)
         st = store.load(job["run_id"], tenant)
+        if st is not None and isinstance(st.get("payload"), dict) and emails:
+            st["payload"]["_emails"] = emails  # read by the agent's search_emails; never by the Policy Gate
         run_ctx = (st.get("context") or st.get("payload")) if st else None
+        if isinstance(run_ctx, dict) and emails:
+            run_ctx["_emails"] = emails
         docs_hash = compute_documents_hash(run_ctx)
         updated_pr = pr_service.link_batch(
             tenant,
@@ -752,6 +772,8 @@ def create_app(
         if st is not None and isinstance(st.get("payload"), dict):
             st["payload"]["_payment_request"] = updated_pr.model_dump(mode="json")
             st["payload"]["_server_context"] = meta.model_dump(mode="json")
+            if emails:
+                st["payload"]["_emails"] = emails  # read by the agent's search_emails; never by the Policy Gate
             store.save(st)
         return {
             "payment_request": updated_pr.model_dump(mode="json"),
@@ -930,6 +952,11 @@ def create_app(
             store.save(latest)
         return redact_obj(result)
 
+    def history_status_of(st):
+        pr = (st.get("payload") or {}).get("_payment_request") or {}
+        return pr_service.get_payment_history(
+            st["tenant_id"], pr.get("supplier_id") or "", pr.get("invoice_ref") or "", pr.get("currency") or "").status.value
+
     def ledger_view(st, principal):
         pg = stored_gate(st) or {}
         agent = st.get("agent_v2") or {}
@@ -980,6 +1007,7 @@ def create_app(
         fallback_used = bool(
             provider_mode in ("deterministic_fallback", "injected")
             or (requested_variant == "v2" and actual_variant and actual_variant != "v2")
+            or (provider_mode == "live" and agent.get("stop_reason") == "SYSTEM_FAILURE")
         )
         agent_view = {
             k: agent.get(k)
@@ -1009,6 +1037,7 @@ def create_app(
             facts=[{**f, "key": proposal_key(st, f)} for f in agent.get("facts", [])],
             confirmed_facts=confirmed_facts,
             agent=agent_view,
+            payment_history_status=history_status_of(st),
             waivers=list(active_waivers(store, st, a_policy).values())))
 
     @app.get("/api/runs/{run_id}/ledger")
@@ -1047,6 +1076,22 @@ def create_app(
         except ReviewError as err:
             raise HTTPException(409, str(err)) from err
         return ledger_view(st, principal)
+
+    @app.post("/api/runs/{run_id}/payment-history/confirm-none")
+    def confirm_no_prior_payments_endpoint(run_id: str, body: dict = Body(...), principal: Principal = Depends(principal_dep),
+                                           x_tenant_id: str | None = Header(None)):
+        tenant = tenant_of(x_tenant_id)
+        try:
+            with store.review_transaction(run_id, tenant):
+                try:
+                    confirm_no_prior_payments(store, load_or_404(run_id, tenant), principal,
+                                              body.get("source"), body.get("reviewer"))
+                except ReviewForbiddenError as exc:  # caught inside so the audit row is committed
+                    return _handle_review_forbidden(None, exc)
+        except ReviewError as err:
+            code = {"not_found": 404, "missing_source": 400}.get(err.code, 409)
+            return JSONResponse({"detail": str(err), "code": err.code}, status_code=code)
+        return ledger_view(load_or_404(run_id, tenant), principal)
 
     @app.get("/api/runs/{run_id}/agent")
     def agent_result(run_id: str, principal: Principal = Depends(principal_dep), x_tenant_id: str | None = Header(None)):
@@ -1421,7 +1466,7 @@ th{{background:#f3f5f7}}.muted{{color:#5f6b7a}}</style></head><body>
 <h1>TradeGuard pre-payment check — {e(safe_d['transaction_id'])}</h1>
 <p class="muted">Run {e(safe_d['run_id'])} · {e(safe_d['created_at'])} · engine {e(safe_d.get('engine_version') or '')} · rules {e(safe_d.get('catalog_version') or '')}<br>
 Context hash {html.escape(str(safe_d.get('context_hash') or ''))}</p>
-<p><b>Readiness:</b> {e(dec.get('status', ''))} · <b>Run status:</b> {e(safe_d['status'])} · {passed} rules passed</p>
+<p><b>Readiness:</b> {e(safe_d['readiness_status'])} · <b>Run status:</b> {e(safe_d['status'])} · {passed} rules passed</p>
 <h2>Open findings</h2><table><tr><th>Rule</th><th>Outcome</th><th>Severity</th><th>Subject</th><th>Finding</th><th>Expected</th><th>Actual</th><th>Source</th></tr>{rows}</table>
 {('<h2>Independent verification</h2><ul>' + checks + '</ul>') if checks else ''}
 <h2>Review log</h2><ul>{revs}</ul>

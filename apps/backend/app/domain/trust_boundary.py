@@ -19,7 +19,7 @@ from __future__ import annotations
 
 from datetime import datetime
 from decimal import Decimal
-from typing import Any, Generic, Optional, TypeVar
+from typing import Any, Generic, TypeVar
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
@@ -85,7 +85,7 @@ class TrustedBoundaryError(ValueError):
         self,
         message: str,
         *,
-        forbidden_fields: Optional[list[str]] = None,
+        forbidden_fields: list[str] | None = None,
         code: str = "trusted_boundary_violation",
     ) -> None:
         super().__init__(message)
@@ -102,17 +102,17 @@ class ClientEvidence(BaseModel):
 
     doc_id: str
     doc_version: int = 1
-    page: Optional[int] = None
-    field: Optional[str] = None
-    snippet: Optional[str] = None
+    page: int | None = None
+    field: str | None = None
+    snippet: str | None = None
 
 
 class ClientSourced(BaseModel, Generic[T]):
     model_config = ConfigDict(extra="forbid")
 
-    value: Optional[T] = None
-    source: Optional[ClientEvidence] = None
-    confidence: Optional[float] = None
+    value: T | None = None
+    source: ClientEvidence | None = None
+    confidence: float | None = None
 
     @model_validator(mode="before")
     @classmethod
@@ -125,10 +125,10 @@ class ClientSourced(BaseModel, Generic[T]):
 class ClientLineItem(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    line_id: Optional[str] = None
-    sku: Optional[str] = None
+    line_id: str | None = None
+    sku: str | None = None
     aliases: list[str] = Field(default_factory=list)
-    description: Optional[str] = None
+    description: str | None = None
     qty: ClientSourced[Decimal] = Field(default_factory=ClientSourced)
     unit: ClientSourced[str] = Field(default_factory=ClientSourced)
     unit_price: ClientSourced[Decimal] = Field(default_factory=ClientSourced)
@@ -140,7 +140,7 @@ class ClientBaseDoc(BaseModel):
 
     doc_id: str
     tenant_id: str
-    doc_type: Optional[DocType] = None
+    doc_type: DocType | None = None
     version: int = 1
 
 
@@ -199,9 +199,9 @@ class ClientPaymentInstruction(ClientBaseDoc):
     swift: ClientSourced[str] = Field(default_factory=ClientSourced)
     currency: ClientSourced[str] = Field(default_factory=ClientSourced)
     amount: ClientSourced[Decimal] = Field(default_factory=ClientSourced)
-    channel: Optional[str] = None
-    sender_email: Optional[str] = None
-    received_at: Optional[datetime] = None
+    channel: str | None = None
+    sender_email: str | None = None
+    received_at: datetime | None = None
 
 
 class ClientTransactionSubmission(BaseModel):
@@ -209,16 +209,16 @@ class ClientTransactionSubmission(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    tenant_id: Optional[str] = None
+    tenant_id: str | None = None
     transaction_id: str
-    supplier_id: Optional[str] = None
-    payment_request_id: Optional[str] = None
-    po: Optional[ClientPurchaseOrder] = None
-    invoice: Optional[ClientInvoice] = None
-    packing_list: Optional[ClientPackingList] = None
-    bill_of_lading: Optional[ClientBillOfLading] = None
+    supplier_id: str | None = None
+    payment_request_id: str | None = None
+    po: ClientPurchaseOrder | None = None
+    invoice: ClientInvoice | None = None
+    packing_list: ClientPackingList | None = None
+    bill_of_lading: ClientBillOfLading | None = None
     supporting_docs: list[ClientSupportingDoc] = Field(default_factory=list)
-    payment_instruction: Optional[ClientPaymentInstruction] = None
+    payment_instruction: ClientPaymentInstruction | None = None
 
 
 def _scan_forbidden_keys(obj: Any, prefix: str = "") -> list[str]:
