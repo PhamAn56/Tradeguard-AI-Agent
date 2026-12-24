@@ -10,33 +10,27 @@ Developed by **Team NovaCore**.
 
 ## Current Implementation Status
 
-### Merged on `main` (CI Passing: 210 passed, 13 skipped local / full PG16 + Tesseract OCR on CI)
+### Integrated on `main` (Post PR #14–#24 Integration)
 
-- **MVP V1 Baseline (`PR #1`):** End-to-end deterministic workflow (`core-agent-v1.0`) — PDF/OCR/Excel extraction, transaction assembly, deterministic verification engines (E01–E04), tool allowlist, resolution task & email templates, human review service, SQLite/PostgreSQL persistence, interim review UI, and 102-case V1 synthetic benchmark (`68 dev` + `34 holdout`: `P=1.0`, `R=1.0`, `FPR=0.0`, `0 critical misses`).
-- **S3 — Agent Runtime & Investigation Skills (`PR #3`, Thành):** Goal-driven tool-use agent loop (`app/agents/runtime/`), Skill Registry (`SKILL-007`, `SKILL-008`, `SKILL-011`), Tool Registry (`app/tools/registry/case_tools.py`), Anthropic provider abstraction, V1.75 rule-based scheduler baseline, and `/api/runs/{run_id}/evaluate` & `/explain` APIs.
-- **S1 — Data Foundation & Document Intelligence (`PR #5` & `PR #6`, An):**
-  - Shared V2 Contracts (`app/schemas/v2_contracts.py`: `PaymentRequest`, `GroundedField`, `ObligationRecord`, `SkillResult`, `TraceEvent`) using `Decimal` for money and `None` for missing values.
-  - **Trusted Data Boundary (`S1-02`, `BUG-01`/`BUG-03`):** Strict allowlist ingress (`ClientTransactionSubmission`, `extra="forbid"`) rejecting client-supplied approvals, verified beneficiaries, payment history, policy, and trust metadata.
-  - **Payment Request Foundation & Server Context Builder (`S1-03`):** Tenant-isolated `PaymentRequest` persistence, idempotency conflict protection, explicit `UNKNOWN` vs `CONFIRMED_NONE` vs `RECORDED` payment history, and stale-context hash detection.
-  - **Hybrid Document Extraction (`S1-04`, `SKILL-001`):** Parser/OCR-first with selective LLM/VLM fallback, tenant-isolated `ExtractionCache`, pre-call budget guard, and anti-anchoring (`RULE-040`).
-  - **Evidence Grounding (`S1-05`, `RULE-039`/`040`):** Independent verification of critical fields and line items against system-read document text; ungrounded values are quarantined (`grounded=False, abstained=True`) and cannot reach `READY`.
-  - **PO Reconstruction (`S1-06`, `SKILL-003`):** Full PO `version_history`, separation of upload `document_version` vs business `po_revision`, tampering detection, and `unapproved_pending_human` proposals.
-- **S4-Eval — Evaluation & Safety Infrastructure (`PR #6`, An):**
-  - Reproducible S1-07 Document Intelligence evaluation (`app/evaluation/s1_doc_eval.py`).
-  - S4-07 Independent Dataset Infrastructure (`datasets/evaluation/v2_candidate/`: 10 dev + 20 holdout candidate cases, `candidate_pending_independent_review`, LF SHA-256 manifest, strict `RuntimeCaseInput` vs `CaseGroundTruth` separation).
-  - S4-08 Executable Ablation Benchmark (`app/evaluation/s4_ablation_runner.py`: unified `V1`, `V1.75`, and `V2` adapters with zero ground-truth leakage).
-  - S4-09 Consolidated Financial Safety Suite (`tests/smoke/test_safety_suite_s4_09.py`: 13 active passing checks + 7 `blocked_by_dependency` checks; the 4 S2 ones can now be enabled, 3 still await S4).
-- **S2 — Harness & Human Control (Hiệp, audit fixes 19/12):** one server-side `approval_gate()` for API and UI (READY-only; `NEEDS_REVIEW` only with a valid waiver per open finding — a note/ack is not a waiver), separate waiver API (Controller, catalog-W rules only, never Critical, reason + evidence, bound to `context_hash`, expiring), re-verify of Payment Request context at approval (`409 stale_context`), concurrent approval → `409 concurrent_approval`, RBAC + two-level maker-checker (legacy no-role path can no longer skip two-level), Harness dispatch adapter `app/harness/dispatch.py`, TradeGuard AI Review UI V2, Docker + PostgreSQL 16. Details: [docs/s2-harness-human-control.md](docs/s2-harness-human-control.md).
-  - **Not yet wired:** S3 must call `harnessed_dispatch` from `agents/runtime/service.py`; `approval_gate` switches to the S4 Gate when `feature/s4` merges. Until then every V2 Payment Request stays `NOT_ASSESSED` and cannot be approved (fail-closed by design).
+- **MVP V1 Baseline (Preserved):** End-to-end deterministic workflow (`core-agent-v1.0`) — PDF/OCR/Excel extraction, deterministic engines (E01–E04), V1 benchmark (`68 dev` + `34 holdout`: `P=1.0`, `R=1.0`, `FPR=0.0`, `0 critical misses`).
+- **S1 — Data Foundation, Document Intelligence & Snapshot (`app/documents/`, `app/domain/`, `app/schemas/`):**
+  - Canonical V2 contracts (`v2_contracts.py`, `stop_reasons.py`, `domain/ports.py`), Trusted Data Boundary (`extra="forbid"`), Payment Request lifecycle & atomic `confirm-none` payment history, Hybrid Document Extraction (`SKILL-001`), Evidence Grounding (`RULE-039/040`, `0%` hallucination FAR on dev), `.eml` untrusted email parser (`eml.py`) bound to snapshot hash, and PO Reconstruction (`SKILL-003`).
+- **S2 — Controlled Harness, Human Control, UI & Docker (`app/harness/`, `app/api/`, `app/services/`, `apps/frontend/static/`, `infrastructure/`):**
+  - Server-authoritative `approval_gate()` (READY-only; no legacy role bypass), scoped waivers (Controller only, never Critical), `confirm-trusted-data`, `payment-history/confirm-none`, Experience Memory review/revoke API, `harnessed_dispatch()` with canonical S4 `rule_refs`, bilingual VI/EN UI with live vs deterministic-fallback mode badges, Playwright Chromium XSS gate, and Docker Compose (`PostgreSQL 16 + Tesseract + /api/health`, `3/3` clean passes).
+- **S3 — Agent Runtime, Skills, Tools & Experience Memory (`app/agents/`, `app/skills/`, `app/tools/`, `app/memory/`):**
+  - Goal-driven active-skill runtime (`SKILL-001/003/007/008/011`), `BASE_TOOLS` scoping before `select_skill`, `AnthropicProvider` + `V1.75 RuleSchedulerProvider` fallback (`provider_mode` surfaced honestly), Controlled Experience Memory L1/L2 (`memory_enabled` A/B toggle, human-only provenance, `revoke()`).
+- **S4-Rules — Deterministic Engines, 6-Obligation Ledger & Policy Gate (`app/engines/`, `app/policies/`):**
+  - 100% LLM-free Six-Obligation Ledger (`OBL-PR`, `OBL-BASE`, `OBL-COM`, `OBL-SHP`, `OBL-AMT`, `OBL-BEN`), canonical `rule_refs.py`, `ledger_view.py`, and fail-closed `gate.py`.
+- **S4-Eval — Three-Tier Evaluation & Safety Suites (`app/evaluation/`, `evaluation/reports/`):**
+  - S1-07 Document Intelligence (`s1_doc_eval.py`) and S4-08 Ablation Runner (`s4_ablation_runner.py`) with isolated default output + explicit `--out-dir` / `--publish` + live-overwrite protection (`output_guard.py`).
+  - Consolidated Financial Safety Suite (`test_safety_suite_s4_09.py`: **25/25 PASS**), Integrated Acceptance (`13/13`), Adaptive Agent & Hardening (`11/11`), PostgreSQL 16 Concurrency (`11/11+`), and full `pytest` (`1350+` passing tests).
 
-### In Progress / Pending Integration
+### Honest External Blockers (Not Yet Completed)
 
-- **S4-Rules (`feature/s4`, Hợp — pending merge):** Obligation Ledger, Deterministic Policy Gate (`app/policies/`), and `OBL-AMT` / `RULE-036` overpayment & duplicate payment checks.
-- **Final Acceptance Gates (post-merge):**
-  1. Reconcile S4/S2 merge overlaps (see [evaluation/reports/integration_readiness.md](evaluation/reports/integration_readiness.md)).
-  2. Unblock and pass all 7 `blocked_by_dependency` tests in S4-09 ([evaluation/reports/safety_acceptance_report.md](evaluation/reports/safety_acceptance_report.md)).
-  3. Independent reviewer sign-off and lock of `datasets/evaluation/v2_candidate/` ([evaluation/reports/holdout_review_checklist.md](evaluation/reports/holdout_review_checklist.md)).
-  4. Execute Live LLM S1-07 & S4-08 benchmarks with `ANTHROPIC_API_KEY` ([evaluation/reports/live_evaluation_readiness.md](evaluation/reports/live_evaluation_readiness.md)).
+1. **Live LLM Evaluation (`BLOCKED_BY_CREDENTIALS`):** `ANTHROPIC_API_KEY` + `anthropic` SDK live runs for Tier A unseen/scan extraction, Tier C V2 vs V1.75, and Memory A/B.
+2. **Independent Holdout Lock (`BLOCKED_BY_INDEPENDENT_REVIEW`):** 20 candidate holdout cases in `datasets/evaluation/v2_candidate/` remain `candidate_pending_independent_review` (never self-locked by developers).
+3. **Controller Policy Sign-Off (`BLOCKED_BY_POLICY`):** Formal rulings on `INT-C07` (`RULE-008`, `RULE-036 UNKNOWN`, `RULE-039`, `RULE-012–017`; dev Gate Accuracy currently `60%`, Precision `68.75%`, Recall `91.67%`, `0` Unsafe READY, `0` Critical Misses).
+4. **Public HTTPS Demo & Production Hardening (`BLOCKED_BY_INFRASTRUCTURE`):** Local Docker works cleanly (`http://localhost:8000`); public server, column-level bank encryption-at-rest, and customer validation remain pending.
 
 ---
 
@@ -47,8 +41,8 @@ Developed by **Team NovaCore**.
 - **Modular Monolith** inside a single **Monorepo** (no microservices, Kubernetes, or distributed brokers).
 - **Single Agent with Dynamic Skill Selection & Progressive Loading** (`apps/backend/app/agents/`, `apps/backend/app/skills/`).
 - **Controlled Agent Harness** (`apps/backend/app/harness/`): permissions, execution control, budgets, stop reasons, guardrails, observability, and mandatory verification orchestration.
-- **Deterministic Business Engines** (`apps/backend/app/engines/`) & **Independent Policy Gate** (`apps/backend/app/policies/`): Payment Readiness (`READY`) is computed deterministically from mandatory verification obligations — never by an LLM.
-- **Human Control:** Trusted data confirmation, exception waiver, master data updates, payment approval, and feedback validation remain strictly human-controlled.
+- **Deterministic Business Engines** (`apps/backend/app/engines/`) & **Independent Policy Gate** (`app/policies/`): Payment Readiness (`READY`) is computed deterministically from mandatory verification obligations — never by an LLM.
+- **Human Control:** Trusted data confirmation, exception waiver, payment history confirmation, master data updates, payment approval, and memory revocation remain strictly human-controlled.
 
 ---
 
@@ -57,39 +51,39 @@ Developed by **Team NovaCore**.
 ```text
 tradeguard-ai/
 ├── .gitattributes              # Enforces LF line endings for evaluation JSONL & MANIFEST.json
-├── .github/workflows/          # Backend CI (SQLite + PostgreSQL 16 + Tesseract OCR + dev benchmark gate)
+├── .github/workflows/          # Backend CI (SQLite + PostgreSQL 16 + Tesseract OCR + Playwright XSS + V1 benchmark)
 ├── apps/
 │   ├── backend/
 │   │   ├── app/
-│   │   │   ├── api/            # [Implemented] FastAPI REST endpoints (Trusted Boundary, Payment Requests, Runs, Agent V2)
-│   │   │   ├── core/           # [Implemented] Paths & shared runtime config
-│   │   │   ├── domain/         # [Implemented - S1] Trust boundary, PaymentRequestService, ServerContextBuilder
-│   │   │   ├── schemas/        # [Implemented - S1] V1 transaction.py + V2 v2_contracts.py
-│   │   │   ├── documents/      # [Implemented - S1] Parsers, OCR, Hybrid Extraction, Cache, Evidence Grounding, Assembly
-│   │   │   ├── engines/        # [Implemented V1 + S4 pending] Deterministic verification engines (E01–E04)
-│   │   │   ├── agents/         # [Implemented - S3] V1 orchestrator + V2 runtime loop, gate_bridge, Anthropic/RuleScheduler providers
-│   │   │   ├── harness/        # [Implemented - S2 + S3] Permissions, budgets, guardrails, audit, dispatch adapter, stop reasons, trace
+│   │   │   ├── api/            # [Implemented] FastAPI REST endpoints (V1 legacy + V2 Payment Requests, Ledger, Review, Memory)
+│   │   │   ├── core/           # [Implemented] Auth (demo/strict), config, paths, redaction, provider_types (leaf)
+│   │   │   ├── domain/         # [Implemented - S1] Trust boundary, PaymentRequestService, ServerContextBuilder, ports
+│   │   │   ├── schemas/        # [Implemented - S1] V1 transaction.py + V2 v2_contracts.py + canonical stop_reasons.py (leaf)
+│   │   │   ├── documents/      # [Implemented - S1] Parsers (PDF/XLSX/OCR/EML), Hybrid Extraction, Cache, Evidence Grounding
+│   │   │   ├── engines/        # [Implemented - S4] 100% LLM-free deterministic verification engines (E01–E04)
+│   │   │   ├── agents/         # [Implemented - S3] V1 orchestrator + V2 runtime loop, gate_bridge, Anthropic/RuleScheduler
+│   │   │   ├── harness/        # [Implemented - S2] Permissions, budgets, guardrails, audit, dispatch adapter, trace
 │   │   │   ├── skills/         # [Implemented - S1 & S3] Registry loader + SKILL-001/003/007/008/011
-│   │   │   ├── tools/          # [Implemented - S3 & S1] Tool Registry & case_tools.py
-│   │   │   ├── policies/       # [In Progress on feature/s4] Obligation Ledger & Deterministic Policy Gate
-│   │   │   ├── memory/         # [Scaffold] Experience & feedback memory
-│   │   │   ├── services/       # [Implemented] Review & V1/V2 batch upload services
-│   │   │   ├── repositories/   # [Implemented] SQLite / PostgreSQL RunStore (runs, payment_requests, payment_history)
-│   │   │   └── evaluation/     # [Implemented - S1 & S4-Eval] V1 benchmark, S1-07 doc eval, S4-07 dataset, S4-08 ablation runner
-│   │   ├── tests/              # [Implemented] unit/ & smoke/ (210 active tests + 7 S4-09 blocked_by_dependency)
+│   │   │   ├── tools/          # [Implemented - S3 & S1] Tool Registry & case_tools.py (canonical S4 rule_refs)
+│   │   │   ├── policies/       # [Implemented - S4] 6-Obligation Ledger, Policy Gate, Waivers, canonical rule_refs.py
+│   │   │   ├── memory/         # [Implemented - S3 & S2] Controlled Experience Memory L1/L2 + Controller revoke
+│   │   │   ├── services/       # [Implemented - S2] Review, V1/V2 batch upload, human control actions
+│   │   │   ├── repositories/   # [Implemented - S2] SQLite / PostgreSQL 16 RunStore (advisory locks, atomic writes)
+│   │   │   └── evaluation/     # [Implemented - S1 & S4-Eval] V1 benchmark, S1-07 doc eval, S4-08 ablation, output_guard
+│   │   ├── tests/              # [Implemented] unit/ & smoke/ (1350+ passing tests incl. PG16, Safety 25/25, Playwright XSS)
 │   │   └── pyproject.toml
 │   └── frontend/
-│       └── static/             # [Implemented V1; V2 UI on feature/s2] Vietnamese/English review dashboard
+│       └── static/             # [Implemented - S2] Bilingual VI/EN V2 Payment Request, Ledger & Agent Review UI
 ├── datasets/
-│   ├── synthetic/              # Demo fixtures (Case 1 clean, Case 2 mismatch, Case 3 BEC)
+│   ├── synthetic/              # Demo fixtures (Case 1–4 JSON, PDFs, .eml samples)
 │   └── evaluation/
 │       ├── v1/                 # [Locked] 102-case V1 baseline (68 dev + 34 holdout)
 │       └── v2_candidate/       # [Candidate - Pending Independent Review] 30 cases (10 dev + 20 holdout)
 ├── evaluation/
 │   ├── baselines/              # V1, V1.5, and V1.75 rule scheduler baselines
-│   └── reports/                # S1-07, S4-08 dev smoke, integration readiness, safety & holdout checklists
-├── docs/                       # Architecture, BRD, module ownership, ADRs
-└── infrastructure/             # Docker (Dockerfile, docker-compose.yml)
+│   └── reports/                # Release scorecard, ablation, doc intel, memory A/B, safety, perf/cost, business handoff
+├── docs/                       # Architecture, shared contracts, ADRs, business kit, competition submission package
+└── infrastructure/             # Docker (Dockerfile, docker-compose.yml with PG16 + /api/health, smoke_s2.py)
 ```
 
 ---
@@ -98,14 +92,14 @@ tradeguard-ai/
 
 | Scope | Owner | Architectural Ownership | Status on `main` |
 | :--- | :--- | :--- | :--- |
-| **S1** | **An** | Data foundation, Trusted Boundary, Payment Request, Hybrid Extraction (`SKILL-001`), Evidence Grounding (`RULE-039/040`), PO Reconstruction (`SKILL-003`), S1-07 Eval | Merged (`PR #5`, `PR #6`); live LLM eval pending `ANTHROPIC_API_KEY` |
-| **S2** | **Hiệp** | Harness, permissions, READY-only approval & waiver human control, RBAC, TradeGuard AI Review UI V2, Docker | V2 review integrated on the S2 branch. See [smoke results](docs/s2-smoke.md) |
-| **S3** | **Thành** | Agent Runtime, Skill Registry, Tool Registry, Investigation Skills (`SKILL-007/008/011`), V1.75 baseline | Merged (`PR #3`) |
-| **S4-Rules** | **Hợp** | Financial Rules, Obligation Ledger, Deterministic Policy Gate, `OBL-AMT` / `RULE-036` checks | Ready on `feature/s4` (pending merge) |
-| **S4-Eval** | **An** | Independent Holdout Dataset (`S4-07`), Executable Ablation Benchmark (`S4-08`), Consolidated Safety Suite (`S4-09`) | Merged (`PR #6`); final live & post-merge acceptance pending |
-| **S5** | **Trân** | Business case, ROI & Unit Economics, contest deck & demo narrative | Ongoing |
+| **S1** | **An** | Data foundation, Trusted Boundary, Payment Request, Hybrid Extraction (`SKILL-001`), Evidence Grounding (`RULE-039/040`), EML parser, PO Reconstruction (`SKILL-003`) | Integrated on `main`; live Tier A eval `BLOCKED_BY_CREDENTIALS` |
+| **S2** | **Hiệp** | Harness, permissions, READY-only approval & waiver human control, RBAC, Memory API, Review UI V2, Docker | Integrated on `main` (PR #15, #21–#23, PR #24 integration) |
+| **S3** | **Thành** | Agent Runtime, Skill Registry, Tool Registry, Investigation Skills (`SKILL-007/008/011`), Experience Memory, V1.75 baseline | Integrated on `main`; live V2 & Memory A/B `BLOCKED_BY_CREDENTIALS` |
+| **S4-Rules** | **Hợp** | Financial Rules, 6-Obligation Ledger, Deterministic Policy Gate, `rule_refs.py`, `OBL-AMT` / `RULE-036` | Integrated on `main`; `INT-C07` awaiting Controller sign-off |
+| **S4-Eval** | **An** | Independent Dataset (`S4-07`), Ablation Runner (`S4-08`), Safety Suite (`S4-09`, `25/25`), Release Acceptance | Integrated on `main`; official holdout `BLOCKED_BY_INDEPENDENT_REVIEW` |
+| **S5** | **Trân** | Business case, ROI & Unit Economics, contest deck & demo narrative (`docs/business/`, `docs/competition/`) | Handoff kit delivered; customer validation pending |
 
-See [docs/architecture/module-ownership.md](docs/architecture/module-ownership.md), [AGENTS.md](AGENTS.md), and [docs/decisions/ADR-001-agent-v2-repository-structure.md](docs/decisions/ADR-001-agent-v2-repository-structure.md).
+See [docs/architecture/final-system-architecture.md](docs/architecture/final-system-architecture.md), [docs/architecture/shared-contracts.md](docs/architecture/shared-contracts.md), [docs/architecture/module-ownership.md](docs/architecture/module-ownership.md), and [AGENTS.md](AGENTS.md).
 
 ---
 
