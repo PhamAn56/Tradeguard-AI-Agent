@@ -21,7 +21,7 @@ from __future__ import annotations
 from datetime import datetime
 from decimal import Decimal
 from enum import Enum
-from typing import Any, Optional
+from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, field_serializer, field_validator
 
@@ -70,17 +70,17 @@ class PaymentHistoryEntry(BaseModel):
     amount: Decimal
     currency: str
     kind: str = "payment"  # deposit | payment | adjustment
-    paid_at: Optional[datetime] = None
+    paid_at: datetime | None = None
     source: str
     confirmed_by: str
     confirmed_at: datetime
-    transaction_id: Optional[str] = None
-    payment_request_id: Optional[str] = None
+    transaction_id: str | None = None
+    payment_request_id: str | None = None
 
     @field_validator("amount")
     @classmethod
     def _validate_amount(cls, v: Decimal) -> Decimal:
-        if v < Decimal("0"):
+        if v < Decimal(0):
             raise ValueError("payment history amount must be non-negative")
         return v
 
@@ -108,9 +108,9 @@ class PaymentHistorySnapshot(BaseModel):
     currency: str
     status: PaymentHistoryStatus = PaymentHistoryStatus.UNKNOWN
     entries: list[PaymentHistoryEntry] = Field(default_factory=list)
-    source: Optional[str] = None
-    confirmed_by: Optional[str] = None
-    confirmed_at: Optional[datetime] = None
+    source: str | None = None
+    confirmed_by: str | None = None
+    confirmed_at: datetime | None = None
     trust_level: TrustLevel = TrustLevel.TRUSTED
 
     @property
@@ -119,13 +119,13 @@ class PaymentHistorySnapshot(BaseModel):
         return bool(self.source and self.source.strip() and self.confirmed_by and self.confirmed_by.strip())
 
     @property
-    def total_paid_amount(self) -> Optional[Decimal]:
+    def total_paid_amount(self) -> Decimal | None:
         """Return None when UNKNOWN, Decimal('0') when CONFIRMED_NONE, or sum of recorded entries."""
         if self.status == PaymentHistoryStatus.UNKNOWN:
             return None
         if self.status == PaymentHistoryStatus.CONFIRMED_NONE:
-            return Decimal("0")
-        return sum((e.amount for e in self.entries), Decimal("0"))
+            return Decimal(0)
+        return sum((e.amount for e in self.entries), Decimal(0))
 
 
 class PaymentRequestCreate(BaseModel):
@@ -144,13 +144,13 @@ class PaymentRequestCreate(BaseModel):
     amount: Decimal
     currency: str = Field(min_length=3, max_length=10)
     due_basis: str = Field(min_length=1, max_length=120)
-    transaction_id: Optional[str] = Field(default=None, max_length=120)
-    idempotency_key: Optional[str] = Field(default=None, max_length=120)
+    transaction_id: str | None = Field(default=None, max_length=120)
+    idempotency_key: str | None = Field(default=None, max_length=120)
 
     @field_validator("amount")
     @classmethod
     def _positive_amount(cls, v: Decimal) -> Decimal:
-        if v <= Decimal("0"):
+        if v <= Decimal(0):
             raise ValueError("payment request amount must be greater than 0")
         return v
 
@@ -172,20 +172,20 @@ class PaymentRequest(BaseModel):
     amount: Decimal
     currency: str
     due_basis: str
-    beneficiary_ref: Optional[str] = None  # server-side only (from Verified Supplier Master)
+    beneficiary_ref: str | None = None  # server-side only (from Verified Supplier Master)
     created_by: str  # server-side only
     created_at: datetime
-    updated_at: Optional[datetime] = None
-    transaction_id: Optional[str] = None
-    idempotency_key: Optional[str] = None
+    updated_at: datetime | None = None
+    transaction_id: str | None = None
+    idempotency_key: str | None = None
     linked_batch_ids: list[str] = Field(default_factory=list)
     linked_run_ids: list[str] = Field(default_factory=list)
-    documents_hash: Optional[str] = None
-    master_hash: Optional[str] = None
-    policy_hash: Optional[str] = None
-    history_hash: Optional[str] = None
-    duplicate_context_hash: Optional[str] = None
-    confirmed_facts_hash: Optional[str] = None
+    documents_hash: str | None = None
+    master_hash: str | None = None
+    policy_hash: str | None = None
+    history_hash: str | None = None
+    duplicate_context_hash: str | None = None
+    confirmed_facts_hash: str | None = None
     snapshot_schema_version: str = "v2.1"
     trust_level: TrustLevel = TrustLevel.UNTRUSTED
 
@@ -200,12 +200,12 @@ class GroundedField(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     name: str
-    value: Optional[Any] = None  # missing is None, never defaulted to 0
+    value: Any | None = None  # missing is None, never defaulted to 0
     doc_id: str
     doc_version: int = 1
-    page: Optional[int] = None
-    source_text: Optional[str] = None
-    confidence: Optional[float] = None
+    page: int | None = None
+    source_text: str | None = None
+    confidence: float | None = None
     grounded: bool = False
     abstained: bool = False
     trust_level: TrustLevel = TrustLevel.UNTRUSTED
@@ -251,10 +251,10 @@ class ObligationRecord(BaseModel):
     status: ObligationStatus
     rule_results: list[Any] = Field(default_factory=list)
     evidence: list[Evidence] = Field(default_factory=list)
-    input_fingerprint: Optional[str] = None
-    rule_version: Optional[str] = None
-    policy_version: Optional[str] = None
-    waiver_id: Optional[str] = None
+    input_fingerprint: str | None = None
+    rule_version: str | None = None
+    policy_version: str | None = None
+    waiver_id: str | None = None
 
 
 class SkillStatus(str, Enum):
@@ -276,7 +276,7 @@ class SkillResult(BaseModel):
     proposed_facts: list[dict[str, Any]] = Field(default_factory=list)
     tasks: list[dict[str, Any]] = Field(default_factory=list)
     evidence: list[Evidence] = Field(default_factory=list)
-    reason: Optional[str] = None
+    reason: str | None = None
 
 
 class TraceEvent(BaseModel):
@@ -286,14 +286,14 @@ class TraceEvent(BaseModel):
 
     run_id: str
     step: int
-    skill_id: Optional[str] = None
+    skill_id: str | None = None
     tool: str
     allowed: bool
     ms: int
-    tokens_in: Optional[int] = None
-    tokens_out: Optional[int] = None
-    reason: Optional[str] = None
-    at: Optional[datetime] = None
+    tokens_in: int | None = None
+    tokens_out: int | None = None
+    reason: str | None = None
+    at: datetime | None = None
 
 
 class PaymentRequestAlignment(BaseModel):
@@ -305,23 +305,23 @@ class PaymentRequestAlignment(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     pr_amount: Decimal
-    invoice_total: Optional[Decimal] = None
-    amount_matches_invoice: Optional[bool] = None
+    invoice_total: Decimal | None = None
+    amount_matches_invoice: bool | None = None
     pr_currency: str
-    invoice_currency: Optional[str] = None
-    currency_matches_invoice: Optional[bool] = None
+    invoice_currency: str | None = None
+    currency_matches_invoice: bool | None = None
     pr_supplier_id: str
-    assembled_supplier_id: Optional[str] = None
-    supplier_matches: Optional[bool] = None
+    assembled_supplier_id: str | None = None
+    supplier_matches: bool | None = None
     pr_invoice_ref: str
-    invoice_number: Optional[str] = None
-    invoice_ref_matches: Optional[bool] = None
+    invoice_number: str | None = None
+    invoice_ref_matches: bool | None = None
     due_basis: str
     payment_history_status: PaymentHistoryStatus = PaymentHistoryStatus.UNKNOWN
     mismatches: list[str] = Field(default_factory=list)
 
     @field_serializer("pr_amount", "invoice_total")
-    def _serialize_decimals(self, v: Optional[Decimal]) -> Optional[str]:
+    def _serialize_decimals(self, v: Decimal | None) -> str | None:
         return str(v) if v is not None else None
 
 
@@ -330,21 +330,21 @@ class ServerContextMetadata(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    payment_request_id: Optional[str] = None
-    documents_hash: Optional[str] = None
+    payment_request_id: str | None = None
+    documents_hash: str | None = None
     master_hash: str
     policy_hash: str
     history_hash: str
-    duplicate_context_hash: Optional[str] = None
-    confirmed_facts_hash: Optional[str] = None
+    duplicate_context_hash: str | None = None
+    confirmed_facts_hash: str | None = None
     snapshot_schema_version: str = "v2.1"
-    verification_snapshot_id: Optional[str] = None
+    verification_snapshot_id: str | None = None
     snapshot_hash: str
     v2_readiness_status: str = "NOT_ASSESSED"  # S4 Policy Gate owns V2 READY computation
     pending_v2_obligations: list[str] = Field(default_factory=lambda: ["OBL-PR", "OBL-AMT"])
-    payment_request: Optional[PaymentRequest] = None
-    payment_history: Optional[PaymentHistorySnapshot] = None
-    pr_alignment: Optional[PaymentRequestAlignment] = None
+    payment_request: PaymentRequest | None = None
+    payment_history: PaymentHistorySnapshot | None = None
+    pr_alignment: PaymentRequestAlignment | None = None
     trust_boundaries: dict[str, TrustLevel] = Field(
         default_factory=lambda: {
             "documents": TrustLevel.UNTRUSTED,
