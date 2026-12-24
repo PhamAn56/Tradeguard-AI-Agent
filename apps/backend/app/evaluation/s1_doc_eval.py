@@ -386,10 +386,11 @@ def run_clean_env_repeatability(runs: int = 3) -> dict[str, Any]:
     return {"runs": runs, "identical": identical, "decisions": snapshots[0], "all_runs": snapshots}
 
 
-def run_s1_document_evaluation(output_dir: Optional[Path] = None) -> dict[str, Any]:
+def run_s1_document_evaluation(output_dir: Optional[Path] = None, *, publish: bool = False) -> dict[str, Any]:
     """Execute S1-07 evaluation and write JSON, CSV, and Markdown report."""
-    out_dir = output_dir or (REPO_ROOT / "evaluation" / "reports")
-    out_dir.mkdir(parents=True, exist_ok=True)
+    from app.evaluation.output_guard import guard_no_mock_overwrite_live, resolve_eval_output_dir  # noqa: PLC0415
+
+    out_dir = resolve_eval_output_dir(output_dir, publish=publish, run_prefix="s1_doc_eval")
 
     docs = build_synthetic_dev_documents()
     live_prov, prov_status = default_extraction_provider()
@@ -421,7 +422,10 @@ def run_s1_document_evaluation(output_dir: Optional[Path] = None) -> dict[str, A
         "clean_env_3x_repeatability": repeatability,
     }
 
-    (out_dir / "s1_doc_eval_raw.json").write_text(json.dumps(report_data, indent=2), encoding="utf-8")
+    raw_json_path = out_dir / "s1_doc_eval_raw.json"
+    guard_no_mock_overwrite_live(raw_json_path, new_is_live=is_live)
+    report_data["output_dir"] = str(out_dir)
+    raw_json_path.write_text(json.dumps(report_data, indent=2) + "\n", encoding="utf-8", newline="\n")
 
     with (out_dir / "s1_doc_eval_summary.csv").open("w", newline="", encoding="utf-8") as fh:
         w = csv.writer(fh)
@@ -473,15 +477,21 @@ def run_s1_document_evaluation(output_dir: Optional[Path] = None) -> dict[str, A
 
 ## 3. Raw Artifacts for S5 (ROI & Unit Economics)
 
-- Raw JSON: `evaluation/reports/s1_doc_eval_raw.json`
-- Summary CSV: `evaluation/reports/s1_doc_eval_summary.csv`
+- Raw JSON: `{out_dir / 's1_doc_eval_raw.json'}`
+- Summary CSV: `{out_dir / 's1_doc_eval_summary.csv'}`
 """
-    (out_dir / "s1_document_intelligence_report.md").write_text(md, encoding="utf-8")
+    (out_dir / "s1_document_intelligence_report.md").write_text(md, encoding="utf-8", newline="\n")
     return report_data
 
 
 if __name__ == "__main__":
-    res = run_s1_document_evaluation()
+    import argparse  # noqa: PLC0415
+
+    parser = argparse.ArgumentParser(description="Run S1-07 Document Intelligence Evaluation")
+    parser.add_argument("--out-dir", type=Path, default=None, help="Explicit output directory outside tracked reports")
+    parser.add_argument("--publish", action="store_true", help="Explicitly allow writing to canonical evaluation/reports/")
+    args = parser.parse_args()
+    res = run_s1_document_evaluation(output_dir=args.out_dir, publish=args.publish)
     print(json.dumps({k: v for k, v in res.items() if k != "modes"}, indent=2))
     for k, m in res["modes"].items():
         print(k, "field_acc=", m["field_accuracy"], "hallucination_far=", m["hallucination_false_acceptance_rate"],
