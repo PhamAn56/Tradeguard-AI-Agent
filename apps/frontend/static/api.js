@@ -188,11 +188,11 @@
 
   /* REL-H6: who actually investigated. Anything not proven live is never labelled "Live V2". */
   function badgeAgentMode(agent) {
-    const { provider_mode: mode, actual_variant: variant } = agent || {};
+    const { provider_mode: mode, actual_variant: variant, stop_reason: stop } = agent || {};
     const [key, cls] = !mode && !variant
       ? ["modeNone", "badge-neutral"]
       : mode === "live" && variant === "v2"
-        ? ["modeLive", "badge-ok"]
+        ? (stop === "SYSTEM_FAILURE" ? ["modeLiveFailed", "badge-bad"] : ["modeLive", "badge-ok"])
         : mode === "injected"
           ? ["modeMock", "badge-warn"]
           : mode === "deterministic"

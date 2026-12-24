@@ -5,6 +5,7 @@ from __future__ import annotations
 import socket
 import threading
 import time
+from pathlib import Path
 
 import pytest
 
@@ -16,8 +17,9 @@ from app.api.v1.endpoints.web import create_app  # noqa: E402
 from tests.smoke.test_safety import _launch_chromium, _load_playwright_sync_api  # noqa: E402
 from tests.smoke.test_safety_suite_s4_09 import _incoterms_differ, _v2_run  # noqa: E402
 
+FIX = Path(__file__).resolve().parents[4] / "datasets" / "synthetic"
 TASK = [{"action": "Check the bill of lading", "owner": "AP", "rule_id": "DOC-011"}]
-# (provider_mode, actual_variant, requested_variant, template tasks) -> (badge, fallback notice shown)
+# (provider_mode, actual_variant, requested_variant, template tasks[, stop_reason]) -> (badge, fallback notice shown)
 MODES = [
     (("live", "v2", "v2", None), ("modeLive", False)),
     (("live", "v2", "v2", TASK), ("modeLive", False)),  # template tasks do not turn a live run into a fallback
@@ -25,6 +27,7 @@ MODES = [
     (("deterministic", "v1_75_rule_scheduler", "v1_75", None), ("modeRule", False)),
     (("injected", "v2", "v2", None), ("modeMock", True)),
     (("live", "v1_75_rule_scheduler", "v2", None), ("modeFallback", True)),  # inconsistent data never reads as live
+    (("live", "v2", "v2", TASK, "SYSTEM_FAILURE"), ("modeLiveFailed", True)),  # the model was called but did not answer
 ]
 
 
@@ -59,10 +62,10 @@ def page(app):
 def test_badge_tells_live_v2_from_deterministic_runs(app, page):
     rid, tenant = _v2_run(TestClient(app), _incoterms_differ)
     store = app.state.store
-    for (mode, variant, requested, tasks), (badge, notice) in MODES:
+    for (mode, variant, requested, tasks, *stop), (badge, notice) in MODES:
         st = store.load(rid, tenant)
         st["agent_v2"].update(provider_mode=mode, actual_variant=variant, requested_variant=requested,
-                              template_fallback_tasks=tasks)
+                              template_fallback_tasks=tasks, stop_reason=stop[0] if stop else "WAITING_HUMAN")
         store.save(st)
         page.goto(f"/?{time.time()}#/payment/{rid}")
         page.wait_for_selector("h1 [data-agent-mode]")
@@ -94,6 +97,34 @@ def test_note_is_remembered_and_controller_can_revoke_it(app, page):
     body = store_lessons(app, tenant)
     assert [(m["status"], m["revoke_reason"]) for m in body] == [("revoked", "entered for the wrong supplier")]
     assert page.evaluate("window.__pwned") is None
+
+
+def test_user_takes_a_clean_case_to_ready_with_the_ui_only(app, page):
+    files = sorted((FIX / "pdf" / "case1_clean").glob("*.pdf"))
+    page.goto("/#/payment")
+    for name, value in (("supplier_id", "SUP-VN-ANPHU"), ("invoice_ref", "INV-APG-2611"), ("amount", "13195.00")):
+        page.fill(f"input[name={name}]", value)
+    page.set_input_files("input[name=files]", files)
+    page.click("form button[type=submit]")
+    page.wait_for_selector(".pay-summary-card")
+    rid = page.url.rsplit("/", 1)[1]
+
+    # before the Policy Gate runs, the document page must not claim the case is clean
+    page.goto(f"/?a#/run/{rid}")
+    page.wait_for_selector(".clean-strip")
+    assert page.locator(".clean-strip.is-pending").count() == 1
+
+    page.goto(f"/?b#/payment/{rid}")
+    page.click(".pay-next-buttons .btn-primary")  # the suggested next step is to run the check
+    page.wait_for_selector(".pay-kpi code:text-is('BLOCKED')")  # check finished: payment history is unknown
+    assert page.locator("[data-action=history]").count() == 0  # finance_manager cannot confirm
+    page.select_option("#roleSelect", "controller")
+    page.fill("#pay-history-source", "ERP AP ledger export 23/12")
+    page.click("[data-action=history]")
+    page.wait_for_selector(".pay-summary-card .badge-ok")
+    assert page.locator("#pay-history").count() == 0
+    page.goto(f"/?c#/run/{rid}")
+    page.wait_for_selector(".clean-strip:not(.is-pending)")
 
 
 def store_lessons(app, tenant):
