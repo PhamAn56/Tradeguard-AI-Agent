@@ -42,7 +42,8 @@ from app.harness.guardrails import validate_evidence_sources
 from app.repositories.store import RunStore
 from app.policies.readiness import OBLIGATIONS, is_v2_run, readiness_of, stored_gate
 from app.services.review import active_waivers, reverify, waiver_snapshot
-from app.services.s2_actions import revoke, confirm_proposal, proposal_key
+from app.memory.experience import list_all as list_memory
+from app.services.s2_actions import confirm_proposal, proposal_key, revoke, revoke_memory
 from app.services.batch import MAX_FILES, process_batch
 from app.services.review import (
     ReviewError,
@@ -806,6 +807,7 @@ def create_app(
                 "harness_summary": _build_harness_summary(audit_events),
                 "trusted_confirmations": trusted_confs,
                 "review_feedback": feedbacks,
+                "experience_memory": list_memory(store, tenant, ctx["supplier_id"]) if ctx.get("supplier_id") else [],
                 "waivers": store.list_waivers(run_id, tenant),
                 "is_v2": is_v2_run(st),
                 "agent": st.get("agent_v2"),
@@ -1300,6 +1302,17 @@ def create_app(
             code = 404 if err.code == "not_found" else 400
             return JSONResponse({"detail": str(err), "code": err.code}, status_code=code)
         return redact_obj(rec)
+
+    @app.post("/api/runs/{run_id}/memory/{mem_id}/revoke")
+    def revoke_memory_endpoint(run_id: str, mem_id: str, body: dict = Body(...),
+                               principal: Principal = Depends(principal_dep), x_tenant_id: Optional[str] = Header(None)):
+        try:
+            mem = revoke_memory(store, run_id, tenant_of(x_tenant_id), principal, mem_id,
+                                body.get("reason"), body.get("reviewer"))
+        except ReviewError as err:
+            code = {"not_found": 404, "already_revoked": 409}.get(err.code, 400)
+            return JSONResponse({"detail": str(err), "code": err.code}, status_code=code)
+        return redact_obj(mem)
 
     @app.get("/api/runs/{run_id}/report", response_class=HTMLResponse)
     def report(

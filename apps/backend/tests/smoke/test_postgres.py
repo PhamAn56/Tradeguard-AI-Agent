@@ -85,3 +85,19 @@ def test_concurrent_approval_and_status_cas_on_postgres(pg_url):
     s2.save({**st, "context_hash": "newer-revision"})
     assert s1.set_status(run_id, "approved", expected_context_hash=old) is False
     assert s1.set_status(run_id, "awaiting_review", expected_context_hash="newer-revision") is True
+
+
+def test_memory_write_and_first_revoke_wins_across_connections_on_postgres(pg_url):
+    """REL-H2: a lesson saved through one API process is visible to, and revocable from, another."""
+    from fastapi.testclient import TestClient
+
+    from app.api.v1.endpoints.web import create_app
+    from app.domain.trust_boundary import strip_server_fields_for_client
+    a, b = TestClient(create_app(pg_url)), TestClient(create_app(pg_url))
+    p = strip_server_fields_for_client(json.loads((FIX / "case3_beneficiary_change.json").read_text(encoding="utf-8")))
+    rid = a.post("/api/runs/json", json=p).json()["run_id"]
+    mem = a.post(f"/api/runs/{rid}/feedback", headers={"X-Role": "ap"}, json={
+        "finding_id": "PAY-002", "verdict": "true_positive", "note": "Call back first.", "reviewer": "Linh"}).json()["memory"]
+    url, body = f"/api/runs/{rid}/memory/{mem['mem_id']}/revoke", {"reason": "wrong supplier", "reviewer": "Hoa"}
+    codes = [cl.post(url, headers={"X-Role": "controller"}, json=body).status_code for cl in (b, a)]
+    assert codes == [200, 409]

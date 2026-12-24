@@ -520,6 +520,7 @@
     if (trustedBtn) trustedBtn.disabled = !isController;
     if (trustedReason) trustedReason.textContent = isController ? t("trustedReady") : t("trustedLocked");
     if (trustedDetails) trustedDetails.open = isController;
+    document.querySelectorAll("[data-revoke-memory]").forEach((btn) => { btn.disabled = !isController; });
   }
 
   function renderSidebar(d, findings) {
@@ -604,6 +605,7 @@
     if (sideEl) {
       const confs = d.trusted_confirmations || [];
       const fbs = d.review_feedback || [];
+      const lessons = (d.experience_memory || []).filter((m) => m.status === "active");
       const findingOpts = findings.length
         ? findings.map((f) => `<option value="${esc(f.rule_id)}">${esc(f.rule_id)}${f.subject ? ` · ${esc(f.subject)}` : ""}</option>`).join("")
         : '<option value="GENERAL">GENERAL</option>';
@@ -694,6 +696,8 @@
             </div>
             <button id="fbBtn" class="btn btn-sm" type="button">${esc(t("submitFeedbackBtn"))}</button>
             ${fbs.length ? `<ul class="mini-list">${fbs.map((fb) => `<li><span class="mono small">${esc(fb.finding_id)} · ${esc(fb.verdict)}</span><span class="small muted">${esc(fb.reviewer || fb.actor_id || "")}</span></li>`).join("")}</ul>` : ""}
+            ${lessons.length ? `<h3 class="sub-heading">${esc(t("memoryTitle"))}</h3>
+            <ul class="mini-list">${lessons.map((m, i) => `<li><span class="small"><span class="mono">${esc(m.rule_id)}</span> · ${esc(m.lesson)}</span><button class="btn btn-sm" type="button" data-revoke-memory="${i}" ${isController ? "" : "disabled"}>${esc(t("memoryRevokeBtn"))}</button></li>`).join("")}</ul>` : ""}
           </div>
         </details>`;
 
@@ -742,16 +746,34 @@
         const verdict = document.getElementById("fbVerdict")?.value || "true_positive";
         const note = (document.getElementById("fbNote")?.value || "").trim();
         try {
-          await request(`/api/runs/${encodeURIComponent(d.run_id)}/feedback`, {
+          const fb = await request(`/api/runs/${encodeURIComponent(d.run_id)}/feedback`, {
             method: "POST",
             json: { finding_id, verdict, note, reviewer: who }
           });
-          toast(t("feedbackSaved"));
+          toast([t("feedbackSaved"), note ? t(fb.memory?.saved ? "memorySaved" : "memoryNotSaved") : ""].join(" ").trim());
           render(ui.app, d.run_id);
         } catch (e) {
           toast(e.message, true);
         }
       });
+
+      sideEl.querySelectorAll("[data-revoke-memory]").forEach((btn) => btn.addEventListener("click", async () => {
+        const who = (state.reviewer || "").trim();
+        if (!who) { toast(t("needReviewer"), true); return; }
+        const m = lessons[Number(btn.dataset.revokeMemory)];
+        const reason = (window.prompt(t("memoryRevokeAsk")) || "").trim();
+        if (!reason) return;
+        try {
+          await request(`/api/runs/${encodeURIComponent(m.provenance.run_id)}/memory/${encodeURIComponent(m.mem_id)}/revoke`, {
+            method: "POST",
+            json: { reason, reviewer: who }
+          });
+          toast(t("memoryRevoked"));
+          render(ui.app, d.run_id);
+        } catch (e) {
+          toast(e.message, true);
+        }
+      }));
     }
 
     syncRoleControls();

@@ -26,17 +26,6 @@ from typing import Any
 
 from app.core.redaction import redact_text
 
-TABLE_SQL = """
-CREATE TABLE IF NOT EXISTS experience_memory (
-    mem_id TEXT PRIMARY KEY,
-    tenant_id TEXT NOT NULL,
-    supplier_id TEXT NOT NULL,
-    status TEXT NOT NULL,
-    body TEXT NOT NULL,
-    created_at TEXT NOT NULL
-)
-"""
-
 HUMAN_ROLES = {"ap", "finance_manager", "cfo", "controller"}  # configs/approval_policy.json roles
 _ACCOUNTISH = re.compile(r"\d[\d \-]{7,}\d|\b[A-Z]{2}\d{2}[A-Z0-9]{10,30}\b")
 MAX_LESSON = 500
@@ -50,12 +39,6 @@ def _now() -> str:
     return datetime.now(UTC).isoformat(timespec="seconds")
 
 
-def _ensure(store: Any) -> None:
-    if not getattr(store, "_experience_ready", False):
-        store._x(TABLE_SQL)
-        store._experience_ready = True
-
-
 def _supplier_of(state: dict) -> str | None:
     ctx = state.get("context") or {}
     return ctx.get("supplier_id") or (state.get("payload") or {}).get("supplier_id")
@@ -64,7 +47,6 @@ def _supplier_of(state: dict) -> str | None:
 def remember_from_feedback(store: Any, *, tenant_id: str, run_id: str, feedback_seq: int,
                            lesson: str, actor_id: str, role: str, rule_id: str | None = None) -> dict:
     """Write one L1 lesson. Only a human reviewer, only from an existing feedback record."""
-    _ensure(store)
     if actor_id.startswith(("agent", "system")) or role.lower() not in HUMAN_ROLES:
         raise MemoryRefused("only a human reviewer can write experience memory")
     fb = next((f for f in store.list_review_feedback(run_id, tenant_id) if int(f["seq"]) == int(feedback_seq)), None)
@@ -92,26 +74,28 @@ def remember_from_feedback(store: Any, *, tenant_id: str, run_id: str, feedback_
         "status": "active",
         "created_at": _now(),
     }
-    store._x("INSERT INTO experience_memory VALUES (?,?,?,?,?,?)",
-             (mem["mem_id"], tenant_id, supplier, "active", json.dumps(mem), mem["created_at"]))
+    with store._tx():
+        store._x("INSERT INTO experience_memory VALUES (?,?,?,?,?,?)",
+                 (mem["mem_id"], tenant_id, supplier, "active", json.dumps(mem), mem["created_at"]))
     return mem
 
 
 def revoke(store: Any, *, tenant_id: str, mem_id: str, actor_id: str, reason: str) -> dict:
-    """Rollback: keep the row for audit, stop returning it."""
-    _ensure(store)
+    """Rollback: keep the row for audit, stop returning it. The first revoke wins."""
     row = store._one("SELECT * FROM experience_memory WHERE mem_id=? AND tenant_id=?", (mem_id, tenant_id))
     if row is None:
         raise MemoryRefused("no such memory for this tenant")
     mem = json.loads(row["body"])
     mem.update(status="revoked", revoked_by=actor_id, revoked_at=_now(), revoke_reason=redact_text(reason or ""))
-    store._x("UPDATE experience_memory SET status=?, body=? WHERE mem_id=? AND tenant_id=?",
-             ("revoked", json.dumps(mem), mem_id, tenant_id))
+    with store._tx():
+        cur = store._x("UPDATE experience_memory SET status=?, body=? WHERE mem_id=? AND tenant_id=? AND status='active'",
+                       ("revoked", json.dumps(mem), mem_id, tenant_id))
+    if cur.rowcount != 1:
+        raise MemoryRefused("memory is already revoked")
     return mem
 
 
 def list_all(store: Any, tenant_id: str, supplier_id: str | None = None) -> list[dict]:
-    _ensure(store)
     sql, args = "SELECT body FROM experience_memory WHERE tenant_id=?", [tenant_id]
     if supplier_id:
         sql, args = sql + " AND supplier_id=?", args + [supplier_id]

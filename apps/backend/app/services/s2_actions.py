@@ -5,8 +5,9 @@ import hashlib
 import json
 
 from app.core.redaction import redact_text
+from app.memory import experience
 from app.services.review import (ReviewError, confirm_trusted_data, reverify,
-                                 waiver_snapshot, _OPEN_REVIEW_STATUSES)
+                                 waiver_snapshot, _OPEN_REVIEW_STATUSES, _audit, _deny, _resolve_actor_id)
 
 
 def proposal_key(state, fact):
@@ -28,6 +29,28 @@ def revoke(store, state, seq, actor, reason, policy):
     if state["status"] == "pending_second_approval":
         store.set_status(rid, "awaiting_review")
     return reverify(store, store.load(rid, tenant), policy, persist=True)
+
+
+def revoke_memory(store, run_id, tenant, principal, mem_id, reason, reviewer=None):
+    """Controller-only rollback of one lesson, addressed through the run it was learned from."""
+    if principal.principal_type != "human" or principal.role != "controller":
+        _deny(store, run_id, tenant, principal=principal, event_type="memory_revoke",
+              reason_code="controller_role_required", message="Controller required to revoke memory",
+              detail={"requested": mem_id})
+    mem = next((m for m in experience.list_all(store, tenant)
+                if m["mem_id"] == mem_id and m["provenance"]["run_id"] == run_id), None)
+    if mem is None:
+        raise ReviewError("No such memory for this run", "not_found")
+    actor, reason = _resolve_actor_id(principal, reviewer), str(reason or "").strip()
+    if not actor or not reason:
+        raise ReviewError("Reviewer and reason required", "missing_reason")
+    try:
+        mem = experience.revoke(store, tenant_id=tenant, mem_id=mem_id, actor_id=actor, reason=reason)
+    except experience.MemoryRefused as exc:
+        raise ReviewError(str(exc), "already_revoked") from exc
+    _audit(store, run_id, tenant, principal=principal, event_type="memory_revoke", allowed=True,
+           reason_code="memory_revoked", detail={"mem_id": mem_id, "actor_id": actor})
+    return mem
 
 
 def _extract_server_registries(state: dict, store) -> tuple[dict[str, int], set[str], set[str], dict[str, str]]:
@@ -72,7 +95,7 @@ def confirm_proposal(store, state, principal, body, policy):
         validate_confirmed_fact_for_context,
     )
     from app.domain.payment_request import PaymentRequestService
-    from app.services.review import ReviewForbiddenError, _resolve_actor_id
+    from app.services.review import ReviewForbiddenError
     from app.tools.registry.case_tools import PROPOSABLE_FIELDS
 
     rid, tenant = state["run_id"], state["tenant_id"]

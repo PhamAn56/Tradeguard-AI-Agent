@@ -1,4 +1,4 @@
-"""REL-H6 in a real browser: the badge tells a live V2 run from a deterministic one."""
+"""REL-H6 / REL-H2 in a real browser: agent mode badge and the remember/revoke flow."""
 
 from __future__ import annotations
 
@@ -73,3 +73,29 @@ def test_badge_tells_live_v2_from_deterministic_runs(app, page):
         page.click("[data-tab='ailog']")
         page.wait_for_selector("#harnessBlock [data-agent-mode]")
         assert page.get_attribute("#harnessBlock [data-agent-mode]", "data-agent-mode") == badge
+
+
+def test_note_is_remembered_and_controller_can_revoke_it(app, page):
+    rid, tenant = _v2_run(TestClient(app), _incoterms_differ)
+    page.goto(f"/#/run/{rid}")
+    page.wait_for_selector("#feedbackDetails")
+    page.evaluate("document.getElementById('feedbackDetails').open = true")
+    page.fill("#fbNote", "Incoterms differ on every order of this supplier <img src=x onerror=window.__pwned=1>")
+    page.click("#fbBtn")
+    revoke = page.locator("[data-revoke-memory]")
+    revoke.wait_for(state="attached")
+    assert revoke.is_disabled()  # default role is finance_manager
+
+    page.select_option("#roleSelect", "controller")
+    page.evaluate("document.getElementById('feedbackDetails').open = true")
+    page.on("dialog", lambda d: d.accept("entered for the wrong supplier"))
+    revoke.click()
+    revoke.wait_for(state="detached")
+    body = store_lessons(app, tenant)
+    assert [(m["status"], m["revoke_reason"]) for m in body] == [("revoked", "entered for the wrong supplier")]
+    assert page.evaluate("window.__pwned") is None
+
+
+def store_lessons(app, tenant):
+    from app.memory.experience import list_all
+    return list_all(app.state.store, tenant)
