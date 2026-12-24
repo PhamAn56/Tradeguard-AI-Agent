@@ -957,12 +957,10 @@ def create_app(
         provider_mode = agent.get("provider_mode")
         actual_variant = agent.get("actual_variant")
         requested_variant = agent.get("requested_variant")
-        template_fallback_tasks = agent.get("template_fallback_tasks")
+        # Who investigated, not where tasks came from: a live V2 run may still carry template tasks (REL-H6).
         fallback_used = bool(
             provider_mode in ("deterministic_fallback", "injected")
-            or actual_variant == "v1_75_rule_scheduler"
             or (requested_variant == "v2" and actual_variant and actual_variant != "v2")
-            or (isinstance(template_fallback_tasks, list) and len(template_fallback_tasks) > 0)
         )
         agent_view = {
             k: agent.get(k)

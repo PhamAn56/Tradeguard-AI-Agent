@@ -373,7 +373,7 @@
   }
 
   function renderHarnessAndTech(d, h, errMsg = null) {
-    const { esc, fmtClock, shortHash, badgeExecution, badgeApproval } = window.NC_API;
+    const { esc, fmtClock, shortHash, badgeExecution, badgeApproval, badgeAgentMode } = window.NC_API;
     const t = window.NC_I18N.t;
     const el = document.getElementById("harnessBlock");
     if (el) {
@@ -441,6 +441,7 @@
               <span class="rule-code">${esc((h && h.run_id) || "")}</span>
             </div>
             <div class="action-row">
+              ${d.is_v2 || d.agent ? badgeAgentMode(d.agent) : ""}
               <span class="badge ${(h && h.blocked_calls) ? "badge-bad" : "badge-neutral"}">${Number((h && h.blocked_calls) || 0)} ${esc(t("blockedLabel"))}</span>
               <span class="badge ${(h && h.guardrail_alerts) ? "badge-warn" : "badge-neutral"}">${Number((h && h.guardrail_alerts) || 0)} ${esc(t("guardrailLabel"))}</span>
             </div>
