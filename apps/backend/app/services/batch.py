@@ -7,9 +7,8 @@ Each file is checked by its bytes (not its name), size-limited, stored once per 
 from __future__ import annotations
 
 import hashlib
-import uuid
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any
 
 from app.agents.orchestrator.graph import Engine
 from app.agents.providers.base import ModelProvider
@@ -25,13 +24,13 @@ MAX_FILES = 12
 
 
 def process_batch(store: RunStore, engine: Engine, tenant_id: str, files: list[tuple[str, bytes]],
-                  transaction_id: Optional[str] = None, revision_of: Optional[str] = None,
-                  master_dir: Optional[Path] = None,
-                  payment_request: Optional[dict[str, Any]] = None,
-                  server_context_meta: Optional[dict[str, Any]] = None,
+                  transaction_id: str | None = None, revision_of: str | None = None,
+                  master_dir: Path | None = None,
+                  payment_request: dict[str, Any] | None = None,
+                  server_context_meta: dict[str, Any] | None = None,
                   use_hybrid: bool = False,
-                  provider: Optional[ModelProvider] = None,
-                  extraction_cache: Optional[ExtractionCache] = None) -> dict:
+                  provider: ModelProvider | None = None,
+                  extraction_cache: ExtractionCache | None = None) -> dict:
     if not files:
         raise ValueError("no files")
     if len(files) > MAX_FILES:
@@ -125,7 +124,3 @@ def process_batch(store: RunStore, engine: Engine, tenant_id: str, files: list[t
                    e["error"].splitlines()[0] for e in st.get("errors", [])))
     store.save_job(job)
     return job
-
-
-def new_id() -> str:
-    return uuid.uuid4().hex

@@ -26,6 +26,17 @@ Cập nhật: 2026-12-21. Baseline trên `main`: `f9c7797` (đã gộp S3 PR #12
 - **Đồng bộ `ledger_view` và `payment.js`**: `GET /api/runs/{run_id}/ledger` trả thêm `confirmed_facts` và `verification_snapshot_id`, đồng thời hiển thị đồng bộ trên màn hình `#/payment` (`apps/frontend/static/payment.js`, kiểm chứng trong `tests/smoke/test_s2_journey.py`).
 - **Đồng bộ tài liệu**: cập nhật `docs/s2-remaining-tasks.md`, `docs/s2-harness-human-control.md` và `docs/PROJECT_HANDOVER_STATUS.md`.
 
+### Nghiệm thu REL (2026-12-22, từ `main` @ `ef7ca9f`): nhánh `fix/rel-h6-agent-mode-badge` → `fix/rel-h2-memory-api` → `chore/rel-h3-services-coverage`
+
+Trạng thái: **Implemented**, chưa Integrated/Accepted (chờ PR và review).
+
+- **REL-H2**: `POST /feedback` ghi bài học L1 khi đủ nguồn gốc; thêm `POST /api/runs/{run_id}/memory/{mem_id}/revoke` chỉ cho controller; UI hiện danh sách bài học và nút thu hồi. Sửa kèm: ghi memory trên SQLite nay được commit; bảng `experience_memory` nằm trong schema chính của `RunStore`; `mem_id` toàn chữ số không còn bị che như số tài khoản.
+- **REL-H6**: badge chế độ chạy ở `#/payment` và tab "Nhật ký kiểm soát AI". Lần chạy Live V2 có task mẫu không còn bị gắn nhãn dự phòng.
+- **REL-H3**: coverage `services` 88.6% → 97.7%; `ruff --fix` phần an toàn cho `api` và `services` (203 → 27 cảnh báo, không tính `RUF100`).
+- **REL-H1**: [kế hoạch tách module](s2-module-split-plan.md), làm sau 02/01.
+- Kiểm chứng: `pytest` 1332 passed, 3 skipped với `TG_PG_URL` (PostgreSQL 16) và `TG_REQUIRE_BROWSER=1`.
+- Còn mở: **REL-H5** (nhóm quyết định deploy, hạn 27/12); ảnh "Live V2" thật cần `ANTHROPIC_API_KEY`.
+
 ## Hạng mục còn lại (ngoài code)
 
 Các đầu việc code thuộc Scope S2 đã đóng. Phần còn lại là các điều kiện vận hành, chính sách và kiểm định ngoài code:
