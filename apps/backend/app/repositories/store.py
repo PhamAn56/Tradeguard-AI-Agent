@@ -957,6 +957,81 @@ class RunStore:
                 ),
             )
 
+    def confirm_payment_history_none_atomic(
+        self,
+        tenant_id: str,
+        supplier_id: str,
+        invoice_ref: str,
+        currency: str,
+        *,
+        source: Optional[str] = None,
+        confirmed_by: Optional[str] = None,
+        confirmed_at: Optional[str] = None,
+        only_if_unknown: bool = False,
+    ) -> bool:
+        """Atomically record CONFIRMED_NONE without ever overwriting RECORDED history (S1-F03).
+
+        Acquires the per-(tenant, supplier, normalized invoice) advisory lock on PG
+        (and BEGIN IMMEDIATE on SQLite) and checks both exact and normalized invoice
+        references. When ``only_if_unknown=True`` (used by the API confirm-none action),
+        any existing non-UNKNOWN row (RECORDED or CONFIRMED_NONE) is refused.
+        """
+        from app.engines.normalize import norm_code
+
+        sup = supplier_id.strip()
+        ref = invoice_ref.strip()
+        curr = currency.strip().upper()
+        src = source.strip() if isinstance(source, str) and source.strip() else None
+        target_norm = norm_code(ref)
+
+        def _blocks(st: str) -> bool:
+            return st != "UNKNOWN" if only_if_unknown else st == "RECORDED"
+
+        with self._tx():
+            self._pg_invoice_lock(tenant_id, sup, ref)
+            exact = self._one(
+                """SELECT status FROM payment_history
+                   WHERE tenant_id=? AND supplier_id=? AND invoice_ref=? AND currency=?""",
+                (tenant_id, sup, ref, curr),
+            )
+            if exact is not None and _blocks(exact["status"]):
+                return False
+            if target_norm:
+                candidates = self._all(
+                    """SELECT invoice_ref, status FROM payment_history
+                       WHERE tenant_id=? AND supplier_id=? AND currency=?""",
+                    (tenant_id, sup, curr),
+                )
+                matched = [c for c in candidates if norm_code(c["invoice_ref"]) == target_norm]
+                if any(_blocks(c["status"]) for c in matched) or len(matched) > 1:
+                    return False
+            self._x(
+                """INSERT INTO payment_history(
+                       tenant_id, supplier_id, invoice_ref, currency, status,
+                       entries_json, source, confirmed_by, confirmed_at, updated_at
+                   ) VALUES (?,?,?,?,?,?,?,?,?,?)
+                   ON CONFLICT(tenant_id, supplier_id, invoice_ref, currency) DO UPDATE SET
+                       status=excluded.status,
+                       entries_json=excluded.entries_json,
+                       source=excluded.source,
+                       confirmed_by=excluded.confirmed_by,
+                       confirmed_at=excluded.confirmed_at,
+                       updated_at=excluded.updated_at""",
+                (
+                    tenant_id,
+                    sup,
+                    ref,
+                    curr,
+                    "CONFIRMED_NONE",
+                    json.dumps([]),
+                    src,
+                    confirmed_by,
+                    confirmed_at,
+                    now(),
+                ),
+            )
+            return True
+
     def get_payment_history_record(
         self, tenant_id: str, supplier_id: str, invoice_ref: str, currency: str
     ) -> Optional[dict[str, Any]]:

@@ -711,7 +711,7 @@ def create_app(
             raise HTTPException(404, "payment request not found")
         if len(files) > MAX_FILES:
             raise HTTPException(413, f"at most {MAX_FILES} files per upload")
-        blobs, emails = [], []
+        blobs, emails, seen_email_hashes = [], [], set()
         for f in files:
             name, data = f.filename or "file", await f.read(10 * 1024 * 1024 + 1)
             if not is_eml(name):
@@ -720,9 +720,13 @@ def create_app(
             if len(data) > MAX_EML_BYTES:
                 raise HTTPException(413, f"{name}: email larger than {MAX_EML_BYTES // 1024 // 1024} MB")
             try:
-                emails.append(parse_eml(data))
+                parsed_email = parse_eml(data)
             except ValueError as err:
                 raise HTTPException(422, f"{name}: {err}") from err
+            ehash = parsed_email.get("content_sha256")
+            if ehash not in seen_email_hashes:
+                seen_email_hashes.add(ehash)
+                emails.append(parsed_email)
         if not blobs:
             raise HTTPException(422, "attach the trade documents together with the emails")
         tx_hint = revision_of or pr.transaction_id
@@ -745,7 +749,11 @@ def create_app(
         if job["status"] != "done":
             return JSONResponse({"detail": job.get("error") or "upload failed", "job": job}, status_code=422)
         st = store.load(job["run_id"], tenant)
+        if st is not None and isinstance(st.get("payload"), dict) and emails:
+            st["payload"]["_emails"] = emails  # read by the agent's search_emails; never by the Policy Gate
         run_ctx = (st.get("context") or st.get("payload")) if st else None
+        if isinstance(run_ctx, dict) and emails:
+            run_ctx["_emails"] = emails
         docs_hash = compute_documents_hash(run_ctx)
         updated_pr = pr_service.link_batch(
             tenant,

@@ -82,9 +82,17 @@ def confirm_no_prior_payments(store, state, principal, source, reviewer=None):
     if pr is None:
         raise ReviewError("Run has no Payment Request", "not_found")
     key = (tenant, pr.supplier_id, pr.invoice_ref, pr.currency)
-    if svc.get_payment_history(*key).status != PaymentHistoryStatus.UNKNOWN:
-        raise ReviewError("Payment history is already on file", "history_on_file")
-    svc.confirm_no_prior_payments(*key, confirmed_by=actor, source=source)
+    try:
+        svc.confirm_no_prior_payments(*key, confirmed_by=actor, source=source, only_if_unknown=True)
+    except ValueError as exc:
+        raise ReviewError("Payment history is already on file", "history_on_file") from exc
+    # Payment history changed: invalidate any prior approval steps & stale verdicts so re-verification is mandatory
+    store.invalidate_approval_steps(rid, tenant)
+    state.pop("policy_gate", None)
+    state.pop("agent_v2", None)
+    if state.get("status") == "pending_second_approval":
+        state["status"] = "awaiting_review"
+    store.save(state)
     _audit(store, rid, tenant, principal=principal, event_type="payment_history_confirm", allowed=True,
            reason_code="confirmed_none", detail={"payment_request": pr.id, "actor_id": actor, "source": source})
 
