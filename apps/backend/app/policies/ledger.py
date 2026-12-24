@@ -31,15 +31,21 @@ competition; ``context_hash`` binds the ledger to the transaction snapshot.
 
 from __future__ import annotations
 
+from collections.abc import Iterable, Iterator
 from enum import Enum
-from typing import Iterable, Iterator, Optional
 
 from pydantic import BaseModel, Field
 
 from app.policies import catalog
 from app.policies.applicability import applicable_rules, expected_subjects
 from app.policies.catalog import Obligation, RuleKind
-from app.schemas.transaction import Evidence, Finding, Outcome, Severity, TransactionContext
+from app.schemas.transaction import (
+    Evidence,
+    Finding,
+    Outcome,
+    Severity,
+    TransactionContext,
+)
 
 
 class ObligationStatus(str, Enum):
@@ -87,10 +93,10 @@ class PolicyConflict(BaseModel):
 
 class RuleResult(BaseModel):
     rule_id: str
-    v1_code: Optional[str] = None
+    v1_code: str | None = None
     applicable: bool = True
     status: ObligationStatus
-    level: Optional[Severity] = None  # effective level when open, catalog level otherwise
+    level: Severity | None = None  # effective level when open, catalog level otherwise
     expected_subjects: list[str] = Field(default_factory=list)
     missing_subjects: list[str] = Field(default_factory=list)
     messages: list[str] = Field(default_factory=list)
@@ -98,8 +104,8 @@ class RuleResult(BaseModel):
     out_of_scope: list[Finding] = Field(default_factory=list)  # findings received while NOT_APPLICABLE
     open_subjects: list[str] = Field(default_factory=list)  # subjects of non-passing findings ("" = none given)
     subject_waivers: dict[str, str] = Field(default_factory=dict)  # subject -> active waiver id (may be partial)
-    waiver_id: Optional[str] = None  # active waiver only (all ids joined when waived per subject)
-    waived_status: Optional[ObligationStatus] = None  # the open status the active waiver covers
+    waiver_id: str | None = None  # active waiver only (all ids joined when waived per subject)
+    waived_status: ObligationStatus | None = None  # the open status the active waiver covers
     waiver_history: list[WaiverRecord] = Field(default_factory=list)
 
     @property
@@ -119,8 +125,8 @@ class ObligationEntry(BaseModel):
     rule_results: list[RuleResult]
     evidence: list[Evidence] = Field(default_factory=list)
     rule_version: str = catalog.CATALOG_VERSION
-    policy_version: Optional[str] = None  # reserved (after the competition)
-    input_fingerprint: Optional[str] = None  # reserved (after the competition)
+    policy_version: str | None = None  # reserved (after the competition)
+    input_fingerprint: str | None = None  # reserved (after the competition)
 
     @property
     def complete(self) -> bool:
@@ -353,7 +359,7 @@ def mark_stale(ledger: Ledger, reason: str) -> Ledger:
 
 
 # ---- waivers ----------------------------------------------------------------------------------- #
-def waive(ledger: Ledger, rule_id: str, waiver_id: str, subject: Optional[str] = None) -> Ledger:
+def waive(ledger: Ledger, rule_id: str, waiver_id: str, subject: str | None = None) -> Ledger:
     """Waive an open rule result. ``rule_id`` is a V1 code or the canonical RULE-xxx id.
 
     ``subject`` covers one open subject (``""`` = a finding without a subject); the rule is WAIVED only
@@ -390,7 +396,7 @@ def waive(ledger: Ledger, rule_id: str, waiver_id: str, subject: Optional[str] =
     return out
 
 
-def revoke_waiver(ledger: Ledger, rule_id: str, reason: str, subject: Optional[str] = None) -> Ledger:
+def revoke_waiver(ledger: Ledger, rule_id: str, reason: str, subject: str | None = None) -> Ledger:
     """End the active waiver (revoked, expired, snapshot changed): the open result returns.
 
     With per-subject waivers, ``subject`` ends one of them (none given: all of them)."""

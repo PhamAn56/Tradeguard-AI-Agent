@@ -15,21 +15,29 @@ If anything raises, the run is left as it was, i.e. NOT_ASSESSED for readiness; 
 
 from __future__ import annotations
 
-from typing import Any, Iterable, Mapping, Optional, Union
+from collections.abc import Iterable, Mapping
+from typing import Any
 
-from app.schemas.stop_reasons import StopReason
-from app.policies.harness_adapter import PolicyGateVerificationRunner, to_verification_result
-from app.policies.payment_context import PaymentContextError, StorePaymentLookups, with_payment_context
+from app.policies.harness_adapter import (
+    PolicyGateVerificationRunner,
+    to_verification_result,
+)
+from app.policies.payment_context import (
+    PaymentContextError,
+    StorePaymentLookups,
+    with_payment_context,
+)
 from app.policies.readiness import record_gate_result
 from app.policies.runner import PolicyGateRunner
 from app.policies.waivers import regate
+from app.schemas.stop_reasons import StopReason
 from app.schemas.transaction import ReadinessStatus, TransactionContext
 
 _DECISION = {s.name: s.value for s in ReadinessStatus}
 
 
 def _apply_waivers(result: dict[str, Any], waivers: Iterable[Mapping[str, Any]],
-                   stop_reason: Union[StopReason, str, None]) -> dict[str, Any]:
+                   stop_reason: StopReason | str | None) -> dict[str, Any]:
     ledger = (result.get("raw_result") or {}).get("ledger")
     if not isinstance(ledger, dict) or not result.get("complete"):
         return result  # nothing to waive on an unfinished or failed run
@@ -39,10 +47,10 @@ def _apply_waivers(result: dict[str, Any], waivers: Iterable[Mapping[str, Any]],
     return {**result, "readiness": verdict.status.name, "decision": _DECISION[verdict.status.name], "raw_result": raw}
 
 
-def evaluate_run(store: Any, run_id: str, tenant_id: str, *, runner: Optional[PolicyGateRunner] = None,
-                 waivers: Optional[Iterable[Mapping[str, Any]]] = None,
-                 stop_reason: Union[StopReason, str, None] = None,
-                 halted_reason: Optional[str] = None) -> dict[str, Any]:
+def evaluate_run(store: Any, run_id: str, tenant_id: str, *, runner: PolicyGateRunner | None = None,
+                 waivers: Iterable[Mapping[str, Any]] | None = None,
+                 stop_reason: StopReason | str | None = None,
+                 halted_reason: str | None = None) -> dict[str, Any]:
     """Verify the run with the Policy Gate and save the recorded verdict; returns the new state."""
     state = store.load(run_id, tenant_id)
     if state is None:

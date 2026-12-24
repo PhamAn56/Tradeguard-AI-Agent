@@ -4,9 +4,8 @@ from __future__ import annotations
 
 import re
 import unicodedata
-from decimal import Decimal, ROUND_HALF_UP
+from decimal import ROUND_HALF_UP, Decimal
 from difflib import SequenceMatcher
-from typing import Optional
 
 # --------------------------------------------------------------------------- #
 # Units: alias -> (base unit, factor to base)
@@ -31,14 +30,14 @@ _reg("M", "0.9144", "YD", "YDS", "YARD", "YARDS")
 _reg("CTN", "1", "CTN", "CTNS", "CARTON", "CARTONS", "THUNG")
 
 
-def unit_base(unit: Optional[str]) -> Optional[tuple[str, Decimal]]:
+def unit_base(unit: str | None) -> tuple[str, Decimal] | None:
     if unit is None:
         return None
     key = strip_accents(unit).upper().strip().rstrip(".")
     return _UNITS.get(key)
 
 
-def convert_qty(qty: Decimal, from_unit: str, to_unit: str) -> Optional[Decimal]:
+def convert_qty(qty: Decimal, from_unit: str, to_unit: str) -> Decimal | None:
     """Convert qty between compatible units; None if incompatible/unknown."""
     a, b = unit_base(from_unit), unit_base(to_unit)
     if a is None or b is None or a[0] != b[0]:
@@ -68,7 +67,7 @@ _LEGAL_TOKENS = {
 }
 
 
-def norm_text(s: Optional[str]) -> str:
+def norm_text(s: str | None) -> str:
     if not s:
         return ""
     s = strip_accents(s).upper()
@@ -76,7 +75,7 @@ def norm_text(s: Optional[str]) -> str:
     return re.sub(r"\s+", " ", s).strip()
 
 
-def norm_entity(s: Optional[str]) -> str:
+def norm_entity(s: str | None) -> str:
     """Normalise a legal entity / person name for comparison."""
     t = f" {norm_text(s)} "
     for p in _LEGAL_PHRASES:
@@ -85,7 +84,7 @@ def norm_entity(s: Optional[str]) -> str:
     return " ".join(tokens)
 
 
-def name_similarity(a: Optional[str], b: Optional[str]) -> float:
+def name_similarity(a: str | None, b: str | None) -> float:
     na, nb = norm_entity(a), norm_entity(b)
     if not na or not nb:
         return 0.0
@@ -97,16 +96,16 @@ def name_similarity(a: Optional[str], b: Optional[str]) -> float:
     return max(jacc, seq)
 
 
-def norm_code(s: Optional[str]) -> str:
+def norm_code(s: str | None) -> str:
     """Codes / references / SKUs: case-insensitive, ignore separators."""
     return re.sub(r"[^A-Z0-9]", "", norm_text(s))
 
 
-def norm_account(s: Optional[str]) -> str:
+def norm_account(s: str | None) -> str:
     return re.sub(r"[^A-Z0-9]", "", (s or "").upper())
 
 
-def norm_swift(s: Optional[str]) -> str:
+def norm_swift(s: str | None) -> str:
     """SWIFT/BIC: 8-char and 11-char 'XXX' branch forms are the same bank office."""
     c = norm_account(s)
     if len(c) == 11 and c.endswith("XXX"):
@@ -114,7 +113,7 @@ def norm_swift(s: Optional[str]) -> str:
     return c
 
 
-def email_domain(addr: Optional[str]) -> Optional[str]:
+def email_domain(addr: str | None) -> str | None:
     if not addr or "@" not in addr:
         return None
     return addr.rsplit("@", 1)[1].strip().lower()

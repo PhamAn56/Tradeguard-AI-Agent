@@ -14,8 +14,9 @@ from __future__ import annotations
 
 import copy
 import json
+from collections.abc import Callable
 from decimal import Decimal
-from typing import Any, Callable, Optional
+from typing import Any
 
 from app.agents.orchestrator.graph import Engine
 from app.core.paths import SYNTHETIC_DIR
@@ -26,7 +27,7 @@ from app.repositories.store import RunStore
 from app.schemas.transaction import TransactionContext
 from app.schemas.v2_contracts import PaymentRequestCreate
 
-CASES: dict[str, tuple[str, Optional[Callable[[dict], None]]]] = {
+CASES: dict[str, tuple[str, Callable[[dict], None] | None]] = {
     "case1": ("case1_clean", None),
     "case2": ("case2_mismatch", None),
     "case3": ("case3_beneficiary_change", None),
@@ -42,7 +43,7 @@ def load_case(name: str) -> dict[str, Any]:
     return payload
 
 
-def v2_run(payload: dict[str, Any], store: Optional[RunStore] = None, *, transaction_id: Optional[str] = None
+def v2_run(payload: dict[str, Any], store: RunStore | None = None, *, transaction_id: str | None = None
            ) -> tuple[dict[str, Any], RunStore]:
     """Run ``payload`` as a V2 Payment Request: V1 checks, then the S4 Policy Gate. Returns (state, store)."""
     store = store or RunStore()

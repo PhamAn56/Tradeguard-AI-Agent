@@ -20,18 +20,18 @@ NOT_ASSESSED; the Harness enforces the same rule again on its side.
 
 from __future__ import annotations
 
-from typing import Any, Optional, Union
+from typing import Any
 
 from app.harness.guardrails import validate_evidence_sources
 from app.harness.protocols import GuardrailError, VerificationResult
-from app.schemas.stop_reasons import StopReason
 from app.policies.runner import ENGINE_NAME, PolicyGateRunner
+from app.schemas.stop_reasons import StopReason
 
 _RESULT_FIELDS = ("readiness", "decision", "findings", "engine_used", "complete", "raw_result")
 _FAIL_CLOSED = ("BLOCKED", "NOT_ASSESSED")
 
 
-def _system_result(readiness: str, subject: str, reason_code: str, message: str, *, raw: Optional[dict] = None
+def _system_result(readiness: str, subject: str, reason_code: str, message: str, *, raw: dict | None = None
                    ) -> VerificationResult:
     return VerificationResult(
         readiness=readiness, decision=readiness.lower(), engine_used=ENGINE_NAME, complete=False, raw_result=raw,
@@ -62,12 +62,12 @@ class PolicyGateVerificationRunner:
 
     engine_name: str = ENGINE_NAME
 
-    def __init__(self, runner: Optional[PolicyGateRunner] = None, *, block_memory_as_evidence: bool = True) -> None:
+    def __init__(self, runner: PolicyGateRunner | None = None, *, block_memory_as_evidence: bool = True) -> None:
         self._runner = runner if runner is not None else PolicyGateRunner()
         self._block_memory_as_evidence = block_memory_as_evidence
 
-    def _evidence_problem(self, payload: dict[str, Any], evidence_sources: Optional[list[dict[str, Any]]]
-                          ) -> Optional[VerificationResult]:
+    def _evidence_problem(self, payload: dict[str, Any], evidence_sources: list[dict[str, Any]] | None
+                          ) -> VerificationResult | None:
         """Invariants 10-11: only current transaction evidence counts, never memory (same rule as V1)."""
         if evidence_sources is not None:
             if len(evidence_sources) == 0:
@@ -89,9 +89,9 @@ class PolicyGateVerificationRunner:
             return _system_result("BLOCKED", "evidence", err.code, err.message, raw={"error": err.code})
         return None
 
-    def verify(self, payload: dict[str, Any], *, evidence_sources: Optional[list[dict[str, Any]]] = None,
-               stop_reason: Union[StopReason, str, None] = None,
-               halted_reason: Optional[str] = None) -> VerificationResult:
+    def verify(self, payload: dict[str, Any], *, evidence_sources: list[dict[str, Any]] | None = None,
+               stop_reason: StopReason | str | None = None,
+               halted_reason: str | None = None) -> VerificationResult:
         if not isinstance(payload, dict) or not payload:
             return _system_result("NOT_ASSESSED", "payload", "missing_payload",
                                   "Verification payload is missing or empty; cannot assess readiness")

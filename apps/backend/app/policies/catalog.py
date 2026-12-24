@@ -20,7 +20,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import Enum
-from typing import Optional
 
 from app.schemas.transaction import Severity
 
@@ -75,14 +74,14 @@ class RuleSpec:
     rule_id: str
     title: str
     kind: RuleKind
-    obligation: Optional[Obligation] = None
-    level: Optional[Severity] = None
+    obligation: Obligation | None = None
+    level: Severity | None = None
     closure: frozenset[Closure] = frozenset()
-    v1_code: Optional[str] = None
+    v1_code: str | None = None
     applies_when: tuple[Condition, ...] = ()  # empty = always applies (mandatory)
     proposed: bool = False  # "dagger": change against V1, pending Controller approval
-    escalated_level: Optional[Severity] = None  # level a specific finding may raise the rule to
-    escalation_reason: Optional[str] = None
+    escalated_level: Severity | None = None  # level a specific finding may raise the rule to
+    escalation_reason: str | None = None
     version: str = "1"
 
     @property

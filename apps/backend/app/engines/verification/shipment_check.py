@@ -5,11 +5,23 @@ from __future__ import annotations
 from collections import defaultdict
 from decimal import Decimal
 
-from app.engines.normalize import dec_str, convert_qty, name_similarity, norm_code, within_pct
-from app.schemas.transaction import DocType, Finding, Severity, Sourced, TransactionContext
+from app.engines import subjects
 from app.engines.base import Emitter
 from app.engines.matching.document_check import line_key, match_line
-from app.engines import subjects
+from app.engines.normalize import (
+    convert_qty,
+    dec_str,
+    name_similarity,
+    norm_code,
+    within_pct,
+)
+from app.schemas.transaction import (
+    DocType,
+    Finding,
+    Severity,
+    Sourced,
+    TransactionContext,
+)
 
 
 def shipment_check(ctx: TransactionContext) -> list[Finding]:

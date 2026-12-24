@@ -23,13 +23,18 @@ Pure functions, no LLM, no I/O.
 from __future__ import annotations
 
 import re
-from typing import Any, Optional
+from typing import Any
 
 from app.core.redaction import redact_obj
 from app.policies import applicability, catalog
 from app.policies.catalog import Closure, Obligation
 from app.policies.ledger import (
-    Ledger, ObligationEntry, ObligationStatus, RuleResult, TOOL_FAILURE_RULE, derive_status,
+    TOOL_FAILURE_RULE,
+    Ledger,
+    ObligationEntry,
+    ObligationStatus,
+    RuleResult,
+    derive_status,
 )
 from app.schemas.transaction import ReadinessStatus, Severity, TransactionContext
 
@@ -87,7 +92,7 @@ def _evidence(r: RuleResult) -> list[dict[str, Any]]:
     return out
 
 
-def _rule_view(r: RuleResult, ctx: Optional[TransactionContext]) -> dict[str, Any]:
+def _rule_view(r: RuleResult, ctx: TransactionContext | None) -> dict[str, Any]:
     spec = catalog.RULES.get(r.rule_id)
     view: dict[str, Any] = {
         "rule_id": r.rule_id,
@@ -114,7 +119,7 @@ def _rule_view(r: RuleResult, ctx: Optional[TransactionContext]) -> dict[str, An
     return view
 
 
-def ledger_from_state(state: dict[str, Any]) -> Optional[Ledger]:
+def ledger_from_state(state: dict[str, Any]) -> Ledger | None:
     """The Ledger a stored run was gated on (``state["policy_gate"]["rules"]``), or None if there is none.
 
     The stored form keeps every obligation with its full rule results; policy conflicts are not stored (they
@@ -156,8 +161,8 @@ def _readiness_name(status: Any) -> str:
         return str(status).upper()
 
 
-def ledger_sample(ledger: Ledger, ctx: Optional[TransactionContext] = None, *,
-                  gate: Any = None, label: Optional[str] = None) -> dict[str, Any]:
+def ledger_sample(ledger: Ledger, ctx: TransactionContext | None = None, *,
+                  gate: Any = None, label: str | None = None) -> dict[str, Any]:
     """Masked view of ``ledger``. ``gate`` is a ``GateResult`` or its dict (status, step, reasons)."""
     g = gate.model_dump(mode="json") if hasattr(gate, "model_dump") else gate
     sample: dict[str, Any] = {

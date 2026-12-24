@@ -27,8 +27,9 @@ Pure functions, no LLM, no I/O. The Agent cannot widen what a run reported; it c
 from __future__ import annotations
 
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Any, Mapping, Optional
+from typing import Any
 
 from app.policies import catalog
 from app.policies.catalog import RuleKind
@@ -60,11 +61,11 @@ class RuleRef:
     rule_id: str  # canonical RULE-xxx
     cited_as: str  # exactly what the caller wrote
     emitted_as: tuple[str, ...]  # the codes the run's findings carried for this rule (V1 code or RULE id)
-    obligation: Optional[str]  # OBL-xxx the rule belongs to (None for RULE-028)
+    obligation: str | None  # OBL-xxx the rule belongs to (None for RULE-028)
     finding: bool  # the run reported a non-passing finding for it
 
     @property
-    def v1_code(self) -> Optional[str]:
+    def v1_code(self) -> str | None:
         return catalog.RULES[self.rule_id].v1_code
 
 
@@ -73,7 +74,7 @@ def looks_like_rule_code(ref: str) -> bool:
     return isinstance(ref, str) and _RULE_CODE.fullmatch(ref.strip()) is not None
 
 
-def canonical(code: str) -> Optional[str]:
+def canonical(code: str) -> str | None:
     """Canonical RULE-xxx for a V1 code or a RULE id; ``None`` if the catalog does not know it.
 
     Case and surrounding spaces are tolerated; nothing else is guessed."""

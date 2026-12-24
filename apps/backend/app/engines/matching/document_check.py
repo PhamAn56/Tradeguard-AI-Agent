@@ -8,16 +8,22 @@ from __future__ import annotations
 
 from collections import defaultdict
 from decimal import Decimal
-from typing import Optional
 
-from app.engines.normalize import dec_str, convert_qty, money, norm_code, within_pct
-from app.schemas.transaction import Evidence, Finding, LineItem, Severity, Sourced, TransactionContext
-from app.engines.base import Emitter
 from app.engines import subjects
-from app.engines.subjects import line_key  # noqa: F401  (re-exported for existing imports)
+from app.engines.base import Emitter
+from app.engines.normalize import convert_qty, dec_str, money, norm_code, within_pct
+from app.engines.subjects import line_key
+from app.schemas.transaction import (
+    Evidence,
+    Finding,
+    LineItem,
+    Severity,
+    Sourced,
+    TransactionContext,
+)
 
 
-def match_line(inv: LineItem, po_lines: list[LineItem]) -> tuple[Optional[LineItem], str]:
+def match_line(inv: LineItem, po_lines: list[LineItem]) -> tuple[LineItem | None, str]:
     """Return (po_line, status) with status in ok | none | ambiguous | conflict.
 
     Order: line_id -> SKU -> alias. Never fuzzy-matches descriptions.
@@ -145,7 +151,7 @@ def document_check(ctx: TransactionContext) -> list[Finding]:
         e.ok("DOC-020", f"Matched to PO line {pk}", subject=subj)
 
         # DOC-022 unit
-        factor: Optional[Decimal] = None
+        factor: Decimal | None = None
         if e.require("DOC-022", subject=subj, invoice_unit=il.unit, po_unit=p.unit):
             factor = convert_qty(Decimal(1), il.unit.value, p.unit.value)
             if factor is None:

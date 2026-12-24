@@ -36,14 +36,20 @@ a V1 downgrade is never inherited).
 
 from __future__ import annotations
 
-from typing import Optional, Union
-
 from pydantic import BaseModel, Field
 
 from app.policies import catalog
 from app.policies.catalog import Obligation
-from app.policies.ledger import CLOSED, TOOL_FAILURE_RULE, Ledger, ObligationEntry, ObligationStatus
-from app.schemas.stop_reasons import StopReason  # one StopReason for Harness and Gate (S2 owns it)
+from app.policies.ledger import (
+    CLOSED,
+    TOOL_FAILURE_RULE,
+    Ledger,
+    ObligationEntry,
+    ObligationStatus,
+)
+from app.schemas.stop_reasons import (
+    StopReason,  # one StopReason for Harness and Gate (S2 owns it)
+)
 from app.schemas.transaction import ReadinessStatus, Severity
 
 ST = ObligationStatus
@@ -56,7 +62,7 @@ class GateResult(BaseModel):
     step: int  # which step of the formula decided (1..5)
 
 
-def _coerce_stop(stop_reason: Union[StopReason, str, None]) -> tuple[Optional[StopReason], Optional[str]]:
+def _coerce_stop(stop_reason: StopReason | str | None) -> tuple[StopReason | None, str | None]:
     """Unknown stop reason fails closed as SYSTEM_FAILURE."""
     if stop_reason is None or isinstance(stop_reason, StopReason):
         return stop_reason, None
@@ -89,7 +95,7 @@ def _missing_structure(ledger: Ledger) -> list[str]:
     return why
 
 
-def _waiver_problem(r) -> Optional[str]:
+def _waiver_problem(r) -> str | None:
     spec = catalog.RULES.get(r.rule_id)
     if spec is None or not spec.waivable:
         return "rule has no waiver (closure without W)"
@@ -132,7 +138,7 @@ def _integrity_violations(ledger: Ledger) -> list[str]:
     return out
 
 
-def gate(ledger: Ledger, stop_reason: Union[StopReason, str, None] = None) -> GateResult:
+def gate(ledger: Ledger, stop_reason: StopReason | str | None = None) -> GateResult:
     stop, stop_note = _coerce_stop(stop_reason)
 
     # 1. nothing, or not everything, is in the ledger
@@ -169,7 +175,7 @@ def gate(ledger: Ledger, stop_reason: Union[StopReason, str, None] = None) -> Ga
                       reasons=["every applicable rule is PASSED, WAIVED or NOT_APPLICABLE"], step=5)
 
 
-def stop_reason_from_halt(halted_reason: Optional[str]) -> Optional[StopReason]:
+def stop_reason_from_halt(halted_reason: str | None) -> StopReason | None:
     """Map the S2 harness ``halted_reason`` to a StopReason. Unknown values fail closed."""
     if halted_reason is None:
         return None

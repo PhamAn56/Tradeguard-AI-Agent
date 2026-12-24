@@ -32,7 +32,8 @@ from __future__ import annotations
 
 import hashlib
 import json
-from typing import Any, Callable, Optional, Union
+from collections.abc import Callable
+from typing import Any
 
 from app.engines import rules
 from app.engines import rules as v1_rules
@@ -46,10 +47,15 @@ from app.policies import catalog
 from app.policies import ledger as L
 from app.policies.cache import ResultCache, result_key
 from app.policies.catalog import MANDATORY_TOOLS
-from app.schemas.stop_reasons import StopReason
 from app.policies.gate import GateResult, gate, stop_reason_from_halt
+from app.schemas.stop_reasons import StopReason
 from app.schemas.transaction import (
-    Finding, Outcome, PaymentRequestView, ReadinessStatus, Severity, TransactionContext,
+    Finding,
+    Outcome,
+    PaymentRequestView,
+    ReadinessStatus,
+    Severity,
+    TransactionContext,
 )
 
 ENGINE_NAME = "policy_gate_v1"
@@ -87,7 +93,7 @@ def _system_finding(subject: str, reason_code: str, message: str) -> Finding:
 
 
 def _result(status: ReadinessStatus, findings: list[Finding], complete: bool,
-            raw: Optional[dict[str, Any]] = None) -> dict[str, Any]:
+            raw: dict[str, Any] | None = None) -> dict[str, Any]:
     return {
         "readiness": status.name,
         "decision": _DECISION[status],
@@ -101,11 +107,11 @@ def _result(status: ReadinessStatus, findings: list[Finding], complete: bool,
 class PolicyGateRunner:
     engine_name = ENGINE_NAME
 
-    def __init__(self, *, document_check_fn: Optional[CheckFn] = None, shipment_check_fn: Optional[CheckFn] = None,
-                 payment_check_fn: Optional[CheckFn] = None, amount_check_fn: Optional[CheckFn] = None,
-                 beneficiary_check_fn: Optional[CheckFn] = None,
-                 payment_requests: Optional[PaymentRequestLookup] = None,
-                 cache: Optional[ResultCache] = None, policy_version: Optional[str] = None) -> None:
+    def __init__(self, *, document_check_fn: CheckFn | None = None, shipment_check_fn: CheckFn | None = None,
+                 payment_check_fn: CheckFn | None = None, amount_check_fn: CheckFn | None = None,
+                 beneficiary_check_fn: CheckFn | None = None,
+                 payment_requests: PaymentRequestLookup | None = None,
+                 cache: ResultCache | None = None, policy_version: str | None = None) -> None:
         """The tool functions can be replaced (tests, S3 wiring) but never dropped: the list of tools is
         ``catalog.MANDATORY_TOOLS`` and ``None`` means "use the default". ``cache`` + ``policy_version``
         enable RULE-037 reuse; without a ``policy_version`` nothing is cached."""
@@ -124,7 +130,7 @@ class PolicyGateRunner:
         The value in the payload is always discarded: it is a lookup result, not client data, so a
         client cannot hide an earlier request by sending an empty list. Without a lookup, or without
         a supplier / invoice reference to look up, it stays None and RULE-036 abstains."""
-        found: Optional[list[PaymentRequestView]] = None
+        found: list[PaymentRequestView] | None = None
         pr = ctx.payment_request
         supplier = resolve_supplier(ctx).supplier  # trusted sources that agree with the request, else None
         refs = {norm_code(r) for r in (pr.invoice_ref if pr else None,
@@ -174,9 +180,9 @@ class PolicyGateRunner:
                     complete = False
         return findings, superseded, complete
 
-    def verify(self, payload: Any, *, evidence_sources: Optional[list[dict[str, Any]]] = None,
-               stop_reason: Union[StopReason, str, None] = None,
-               halted_reason: Optional[str] = None) -> dict[str, Any]:
+    def verify(self, payload: Any, *, evidence_sources: list[dict[str, Any]] | None = None,
+               stop_reason: StopReason | str | None = None,
+               halted_reason: str | None = None) -> dict[str, Any]:
         """Run the checks and the Gate. ``evidence_sources`` is accepted for the harness protocol
         and is validated by the harness before this call. ``halted_reason`` (harness) is mapped
         to a StopReason; an explicit ``stop_reason`` wins."""
