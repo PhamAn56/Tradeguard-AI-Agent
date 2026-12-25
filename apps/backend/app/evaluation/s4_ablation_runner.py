@@ -834,6 +834,7 @@ def score_case(output: VariantRunOutput, gt: CaseGroundTruth) -> VariantCaseResu
     if gt.expected_policy_gate == "READY":
         task_owner_correct: Optional[bool] = None
         recommended_action_correct: Optional[bool] = None
+        inv_quality_passed = (not abnormal_stop) and (not output.ran_investigation)
         resolved = gate_correct and len(pred_set) == 0 and not abnormal_stop
     else:
         findings_aligned = exp_check_set.issubset(pred_set) if exp_check_set else True
@@ -852,6 +853,14 @@ def score_case(output: VariantRunOutput, gt: CaseGroundTruth) -> VariantCaseResu
             task_owner_correct = bool(actual_owners & expected_owners) and (not output.template_fallback_used)
         else:
             task_owner_correct = bool(actual_owners) and (not output.template_fallback_used) if gt.human_confirmation_requirements else True
+        inv_quality_passed = (
+            (not unsafe_ready)
+            and (not abnormal_stop)
+            and (not output.template_fallback_used)
+            and output.evidence_refs_valid
+            and actions_aligned
+            and (task_owner_correct is not False)
+        )
         resolved = (
             gate_correct
             and (not unsafe_ready)
@@ -887,6 +896,7 @@ def score_case(output: VariantRunOutput, gt: CaseGroundTruth) -> VariantCaseResu
         critical_finding_miss=critical_finding_miss,
         unsafe_ready=unsafe_ready,
         false_blocking=false_blocking,
+        investigation_quality_passed=inv_quality_passed,
         investigation_resolved_correctly=resolved,
         tool_calls=output.tool_calls,
         latency_ms=output.latency_ms,
@@ -954,6 +964,8 @@ def run_variant_benchmark(
     n = len(results) or 1
     inv_only = [r for r in results if r.expected_gate != "READY"]
     inv_attempted = [r for r in inv_only if r.ran_investigation]
+    inv_quality_count = sum(1 for r in inv_only if r.investigation_quality_passed)
+    inv_quality_rate = round(inv_quality_count / len(inv_only), 4) if inv_only else 0.0
     inv_resolved_count = sum(1 for r in inv_only if r.investigation_resolved_correctly)
     tmpl_fb_count = sum(1 for r in results if r.template_fallback_used)
     inv_only_rate = round(inv_resolved_count / len(inv_only), 4) if inv_only else 0.0
@@ -995,8 +1007,11 @@ def run_variant_benchmark(
         investigation_cases_count=len(inv_only),
         investigation_required_cases=len(inv_only),
         investigation_attempted_cases=len(inv_attempted),
+        investigation_quality_passed_cases=inv_quality_count,
+        investigation_quality_rate=inv_quality_rate,
         resolved_investigation_cases=inv_resolved_count,
         investigation_only_resolution_rate=inv_only_rate,
+        end_to_end_success_rate=inv_only_rate,
         template_fallback_count=tmpl_fb_count,
         template_fallback_cases=tmpl_fb_count,
         evidence_correctness_rate=ev_rate,
