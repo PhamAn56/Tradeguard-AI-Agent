@@ -44,6 +44,12 @@ def run_loop(provider: ModelProvider, system: str, brief: str,
     messages: list[dict] = [{"role": "user", "content": brief}]
     denied = calls = 0
     final_text = ""
+    import inspect  # noqa: PLC0415
+
+    complete_params = inspect.signature(provider.complete).parameters
+    accepts_max_tokens = "max_tokens" in complete_params
+    accepts_timeout = "timeout_s" in complete_params
+
     while True:
         tool_list = tools() if callable(tools) else tools
         est_in = (len(system) + len(json.dumps(messages, default=str)) + len(json.dumps(tool_list, default=str))) // 4
@@ -51,22 +57,36 @@ def run_loop(provider: ModelProvider, system: str, brief: str,
         if over:
             trace.add(kind="stop", skill_ids=skill_ids, detail=f"budget: {over}")
             return LoopResult(StopReason.BUDGET_EXHAUSTED, over, final_text, calls, messages)
+        call_kwargs: dict[str, Any] = {}
         orig_max_tokens = getattr(provider, "max_tokens", None)
         if isinstance(orig_max_tokens, int) and hasattr(budget, "capped_max_tokens"):
-            provider.max_tokens = budget.capped_max_tokens(orig_max_tokens, est_in)
+            capped = budget.capped_max_tokens(orig_max_tokens, est_in)
+            if capped <= 0:
+                trace.add(kind="stop", skill_ids=skill_ids, detail="budget: zero remaining output tokens")
+                return LoopResult(StopReason.BUDGET_EXHAUSTED, "zero remaining output tokens", final_text, calls, messages)
+            if accepts_max_tokens:
+                call_kwargs["max_tokens"] = capped
+        if accepts_timeout and hasattr(budget, "remaining_seconds"):
+            rem_s = budget.remaining_seconds()
+            if rem_s <= 0.0:
+                trace.add(kind="stop", skill_ids=skill_ids, detail="budget: wall-time deadline reached")
+                return LoopResult(StopReason.BUDGET_EXHAUSTED, "wall-time deadline reached", final_text, calls, messages)
+            call_kwargs["timeout_s"] = rem_s
         try:
             # tools are re-read every turn: activating a skill changes what the model may see
-            turn = provider.complete(system, messages, tool_list)
+            turn = provider.complete(system, messages, tool_list, **call_kwargs)
         except ProviderError as e:
             trace.add(kind="stop", skill_ids=skill_ids, ok=False, detail=f"provider: {e}")
             return LoopResult(StopReason.SYSTEM_FAILURE, str(e), final_text, calls, messages)
-        finally:
-            if isinstance(orig_max_tokens, int):
-                provider.max_tokens = orig_max_tokens
         budget.charge(turn.tokens_in, turn.tokens_out)
         final_text = turn.text or final_text
         trace.add(kind="model", skill_ids=skill_ids, tokens_in=turn.tokens_in, tokens_out=turn.tokens_out,
                   detail=(turn.text or "")[:300] + (f" -> {[c.name for c in turn.tool_calls]}" if turn.tool_calls else ""))
+        # R27-01: check budget immediately after charging model usage, BEFORE dispatching any tool calls
+        post_over = budget.exceeded()
+        if post_over and turn.tool_calls:
+            trace.add(kind="stop", skill_ids=skill_ids, detail=f"budget post-call: {post_over}")
+            return LoopResult(StopReason.BUDGET_EXHAUSTED, post_over, final_text, calls, messages)
         if not turn.tool_calls:
             stop = no_progress.observe([], recorded_action=False)
             if stop:

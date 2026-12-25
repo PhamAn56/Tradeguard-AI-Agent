@@ -333,35 +333,81 @@ class BudgetCounter:
             ):
                 self.forced = "token/cost budget exhausted"
 
+    def remaining_seconds(self) -> float:
+        """Return remaining wall-clock execution seconds (0.0 when expired)."""
+        rem = self.limits.max_seconds - (time.monotonic() - self.started)
+        if self.ledger:
+            ledger_rem = self.ledger.config.max_wall_time_sec - self.ledger.elapsed_sec
+            rem = min(rem, ledger_rem)
+        return max(0.0, rem)
+
+    def _estimate_cost(self, tokens_in: int, tokens_out: int) -> float:
+        return (
+            (max(0, tokens_in) / 1_000_000.0) * self.limits.input_usd_per_mtok
+            + (max(0, tokens_out) / 1_000_000.0) * self.limits.output_usd_per_mtok
+        )
+
     def pre_call_check(self, estimated_input_tokens: int) -> Optional[str]:
-        """Verify remaining token, cost, step, and wall-time budgets BEFORE issuing a model call."""
+        """Verify remaining token, estimated monetary, step, and wall-time budgets BEFORE a model call.
+
+        Note: monetary checks use configured per-token rate estimates, not exact provider billing.
+        """
         over = self.exceeded()
         if over:
             return over
-        if estimated_input_tokens > 0:
-            if self.tokens_in + estimated_input_tokens > self.limits.max_tokens_in:
+        if self.remaining_seconds() <= 0.0:
+            return f"over {self.limits.max_seconds:.0f}s"
+        est_in = max(0, estimated_input_tokens)
+        if est_in > 0:
+            if self.tokens_in + est_in > self.limits.max_tokens_in:
                 return (
-                    f"pre-call estimated input {self.tokens_in + estimated_input_tokens}"
+                    f"pre-call estimated input {self.tokens_in + est_in}"
                     f"/{self.limits.max_tokens_in} input tokens"
                 )
-            total_needed = self.tokens_in + self.tokens_out + estimated_input_tokens + self.limits.output_reserve_tokens
+            total_needed = self.tokens_in + self.tokens_out + est_in + self.limits.output_reserve_tokens
             if total_needed > self.limits.max_tokens_total:
                 return (
                     f"pre-call estimated total {total_needed}"
                     f"/{self.limits.max_tokens_total} total tokens"
                 )
+        est_call_cost = self._estimate_cost(est_in, self.limits.output_reserve_tokens)
+        if self.cost_usd + est_call_cost > self.limits.max_cost_usd:
+            return (
+                f"pre-call estimated cost ${self.cost_usd + est_call_cost:.4f}"
+                f"/${self.limits.max_cost_usd:.4f} limit"
+            )
+        if self.remaining_output_budget(est_in) <= 0:
+            return "zero remaining output token budget"
         return None
 
     def remaining_output_budget(self, estimated_input_tokens: int = 0) -> int:
-        """Compute remaining output tokens available for the next model call."""
-        rem = self.limits.max_tokens_total - (self.tokens_in + self.tokens_out + max(0, estimated_input_tokens))
+        """Compute remaining output tokens allowed by BOTH token and estimated monetary budgets.
+
+        Returns 0 (never forces 1) when remaining token or monetary budget is exhausted.
+        """
+        est_in = max(0, estimated_input_tokens)
+        rem_tok = self.limits.max_tokens_total - (self.tokens_in + self.tokens_out + est_in)
         if self.ledger:
-            ledger_rem = self.ledger.config.max_tokens - (self.ledger.tokens + max(0, estimated_input_tokens))
-            rem = min(rem, ledger_rem)
-        return max(1, rem)
+            ledger_rem = self.ledger.config.max_tokens - (self.ledger.tokens + est_in)
+            rem_tok = min(rem_tok, ledger_rem)
+        if rem_tok <= 0:
+            return 0
+        rem_usd = self.limits.max_cost_usd - (self.cost_usd + self._estimate_cost(est_in, 0))
+        if self.ledger:
+            rem_usd = min(rem_usd, self.ledger.config.max_cost_usd - (self.ledger.cost_usd + self._estimate_cost(est_in, 0)))
+        if rem_usd <= 0.0:
+            return 0
+        if self.limits.output_usd_per_mtok > 0.0:
+            rem_tok_by_cost = int((rem_usd / self.limits.output_usd_per_mtok) * 1_000_000.0)
+            rem_tok = min(rem_tok, rem_tok_by_cost)
+        return max(0, rem_tok)
 
     def capped_max_tokens(self, requested_max_tokens: int, estimated_input_tokens: int = 0) -> int:
-        return max(1, min(requested_max_tokens, self.remaining_output_budget(estimated_input_tokens)))
+        """Cap requested output tokens to remaining budget; returns 0 if no budget remains."""
+        rem = self.remaining_output_budget(estimated_input_tokens)
+        if rem <= 0 or requested_max_tokens <= 0:
+            return 0
+        return min(requested_max_tokens, rem)
 
     def exceeded(self) -> Optional[str]:
         if self.forced:
@@ -375,7 +421,7 @@ class BudgetCounter:
         if (self.tokens_in + self.tokens_out) >= self.limits.max_tokens_total:
             return f"{self.tokens_in + self.tokens_out}/{self.limits.max_tokens_total} total tokens"
         if self.cost_usd >= self.limits.max_cost_usd:
-            return f"${self.cost_usd:.4f}/${self.limits.max_cost_usd:.2f} cost"
+            return f"${self.cost_usd:.4f}/${self.limits.max_cost_usd:.2f} estimated cost"
         if time.monotonic() - self.started >= self.limits.max_seconds:
             return f"over {self.limits.max_seconds:.0f}s"
         return None
@@ -387,6 +433,8 @@ class BudgetCounter:
             "tokens_in": self.tokens_in,
             "tokens_out": self.tokens_out,
             "cost_usd": round(self.cost_usd, 6),
+            "estimated_cost_usd": round(self.cost_usd, 6),
+            "cost_is_estimated": True,
             "seconds": round(time.monotonic() - self.started, 2),
             "limits": {
                 "steps": self.limits.max_steps,

@@ -1,13 +1,14 @@
-"""FINAL-B01 & FINAL-B02 Regression Suite: Model Config Resolution & Hard Budget Enforcement."""
+"""FINAL-B01, FINAL-B02 & R27-01 Regression Suite: Model Config Resolution & Hard Budget Enforcement."""
 
 from __future__ import annotations
 
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
 from app.agents.providers import anthropic_provider
-from app.agents.providers.base import ModelTurn, ProviderError
+from app.agents.providers.base import ModelTurn, ProviderError, ToolCall
 from app.agents.runtime.agent_loop import run_loop
 from app.core.provider_types import (
     DEFAULT_AGENT_MODEL,
@@ -30,19 +31,16 @@ def test_b01_model_config_handles_unset_empty_whitespace_and_explicit(monkeypatc
     assert resolve_agent_model() == DEFAULT_AGENT_MODEL
     assert resolve_extraction_model() == DEFAULT_EXTRACTION_MODEL
 
-    # Docker Compose passes VAR=${VAR:-} as empty string "" — must NEVER yield "" or swap roles
     monkeypatch.setenv("TG_AGENT_MODEL", "")
     monkeypatch.setenv("TG_EXTRACTION_MODEL", "   ")
     assert resolve_agent_model() == DEFAULT_AGENT_MODEL
     assert resolve_extraction_model() == DEFAULT_EXTRACTION_MODEL
 
-    # Explicit TG_AGENT_MODEL must NEVER leak into extraction model when TG_EXTRACTION_MODEL is empty
     monkeypatch.setenv("TG_AGENT_MODEL", "claude-sonnet-custom")
     monkeypatch.setenv("TG_EXTRACTION_MODEL", "")
     assert resolve_agent_model() == "claude-sonnet-custom"
     assert resolve_extraction_model() == DEFAULT_EXTRACTION_MODEL
 
-    # Explicit valid override wins and trims whitespace
     assert resolve_agent_model("  claude-opus-test  ") == "claude-opus-test"
     assert resolve_extraction_model("claude-haiku-test") == "claude-haiku-test"
 
@@ -65,7 +63,7 @@ def test_b01_anthropic_provider_never_receives_empty_model(monkeypatch):
     assert p.model == DEFAULT_AGENT_MODEL
 
 
-# --------------------------------------------------------------------------- FINAL-B02
+# --------------------------------------------------------------------------- FINAL-B02 & R27-01
 def test_b02_pre_call_oversized_prompt_blocks_before_calling_provider():
     called = {"n": 0}
 
@@ -74,14 +72,14 @@ def test_b02_pre_call_oversized_prompt_blocks_before_calling_provider():
         model = "spy-model"
         max_tokens = 4000
 
-        def complete(self, system, messages, tools):
+        def complete(self, system, messages, tools, *, max_tokens=None, timeout_s=None):
             called["n"] += 1
             return ModelTurn(text="should never run")
 
     budget = BudgetCounter(Limits(max_tokens_in=50, max_tokens_total=100, output_reserve_tokens=20))
     res = run_loop(
         SpyProvider(),
-        system="x" * 400,  # ~100 estimated tokens > max_tokens_in=50
+        system="x" * 400,
         brief="investigate",
         tools=[],
         dispatch=lambda name, inp: ToolResult(True, {}),
@@ -96,42 +94,155 @@ def test_b02_pre_call_oversized_prompt_blocks_before_calling_provider():
     assert "pre-call" in res.detail
 
 
-def test_b02_caps_provider_max_tokens_to_remaining_budget_and_enforces_cost_and_wall_time():
-    seen_max_tokens: list[int] = []
+def test_r27_01_insufficient_monetary_budget_and_zero_remaining_output_budget():
+    # Monetary reserve check blocks BEFORE calling provider
+    called = {"n": 0}
 
-    class CapProvider:
-        name = "cap"
-        model = "cap-model"
-        max_tokens = 8000
+    class MonetarySpy:
+        name = "mspy"
+        model = "mspy-model"
+        max_tokens = 4000
 
-        def complete(self, system, messages, tools):
-            seen_max_tokens.append(self.max_tokens)
-            return ModelTurn(text="thinking", tokens_in=500, tokens_out=400)
+        def complete(self, system, messages, tools, *, max_tokens=None, timeout_s=None):
+            called["n"] += 1
+            return ModelTurn(text="never")
 
-    prov = CapProvider()
-    budget = BudgetCounter(
-        Limits(max_steps=5, max_tokens_in=10_000, max_tokens_total=1200, output_reserve_tokens=100, max_cost_usd=0.005)
-    )
+    # output_reserve_tokens=512 at $15/MTok = $0.00768 > max_cost_usd=0.001
+    budget = BudgetCounter(Limits(max_cost_usd=0.001, output_reserve_tokens=512))
     res = run_loop(
-        prov,
+        MonetarySpy(),
         system="sys",
         brief="brief",
         tools=[],
         dispatch=lambda name, inp: ToolResult(True, {}),
         budget=budget,
-        no_progress=NoProgressDetector(limit=10),
-        trace=TraceWriter("t-cap"),
+        no_progress=NoProgressDetector(),
+        trace=TraceWriter("t-money"),
         skill_ids=["SKILL-008"],
         is_finished=lambda: False,
     )
     assert res.stop_reason == StopReason.BUDGET_EXHAUSTED
-    # First call capped below 8000 to fit remaining total token budget
-    assert seen_max_tokens and seen_max_tokens[0] < 8000
-    # Original max_tokens restored after loop
-    assert prov.max_tokens == 8000
-    assert budget.cost_usd > 0
+    assert called["n"] == 0
+    assert "estimated cost" in res.detail
+    assert budget.as_dict()["cost_is_estimated"] is True
 
-    # Wall-time timeout check
-    expired_budget = BudgetCounter(Limits(max_seconds=0.01))
-    expired_budget.started = time.monotonic() - 5.0
-    assert expired_budget.pre_call_check(10) is not None
+    # Zero remaining output budget must return 0 (NEVER force 1)
+    zero_tok = BudgetCounter(Limits(max_tokens_total=100, max_cost_usd=10.0))
+    zero_tok.tokens_in = 100
+    assert zero_tok.remaining_output_budget(0) == 0
+    assert zero_tok.capped_max_tokens(4000, 0) == 0
+
+    zero_money = BudgetCounter(Limits(max_tokens_total=100_000, max_cost_usd=0.0001))
+    zero_money.cost_usd = 0.0001
+    assert zero_money.remaining_output_budget(0) == 0
+    assert zero_money.capped_max_tokens(4000, 0) == 0
+
+
+def test_r27_01_post_call_exhaustion_stops_before_dispatching_tool_calls():
+    dispatched = {"n": 0}
+
+    class HeavyTurnProvider:
+        name = "heavy"
+        model = "heavy-model"
+        max_tokens = 4000
+
+        def complete(self, system, messages, tools, *, max_tokens=None, timeout_s=None):
+            return ModelTurn(
+                text="calling tool",
+                tool_calls=[ToolCall(id="tc1", name="read_ledger", input={})],
+                tokens_in=500,
+                tokens_out=600,  # total 1100 >= max_tokens_total=1000
+            )
+
+    def spy_dispatch(name, inp):
+        dispatched["n"] += 1
+        return ToolResult(True, {})
+
+    budget = BudgetCounter(Limits(max_steps=5, max_tokens_in=5000, max_tokens_total=1000, output_reserve_tokens=100))
+    res = run_loop(
+        HeavyTurnProvider(),
+        system="sys",
+        brief="brief",
+        tools=[],
+        dispatch=spy_dispatch,
+        budget=budget,
+        no_progress=NoProgressDetector(),
+        trace=TraceWriter("t-post-call"),
+        skill_ids=["SKILL-008"],
+        is_finished=lambda: False,
+    )
+    assert res.stop_reason == StopReason.BUDGET_EXHAUSTED
+    assert dispatched["n"] == 0  # Tool MUST NOT be dispatched after post-call budget exhaustion
+
+
+def test_r27_01_timeout_near_deadline_and_provider_failure():
+    seen_timeouts: list[float] = []
+
+    class TimeoutSpy:
+        name = "tspy"
+        model = "tspy-model"
+        max_tokens = 2000
+
+        def complete(self, system, messages, tools, *, max_tokens=None, timeout_s=None):
+            seen_timeouts.append(timeout_s)
+            raise ProviderError("APITimeoutError")
+
+    budget = BudgetCounter(Limits(max_seconds=2.5))
+    budget.started = time.monotonic() - 2.0  # ~0.5s remaining
+    res = run_loop(
+        TimeoutSpy(),
+        system="sys",
+        brief="brief",
+        tools=[],
+        dispatch=lambda name, inp: ToolResult(True, {}),
+        budget=budget,
+        no_progress=NoProgressDetector(),
+        trace=TraceWriter("t-timeout"),
+        skill_ids=["SKILL-008"],
+        is_finished=lambda: False,
+    )
+    assert res.stop_reason == StopReason.SYSTEM_FAILURE
+    assert seen_timeouts and 0.0 < seen_timeouts[0] <= 1.0
+
+
+def test_r27_01_shared_provider_concurrent_calls_do_not_mutate_max_tokens():
+    """Shared provider reused across threads receives per-call max_tokens without mutating self.max_tokens."""
+    seen: list[tuple[int, int]] = []
+
+    class SharedProvider:
+        name = "shared"
+        model = "shared-model"
+        max_tokens = 8000
+
+        def complete(self, system, messages, tools, *, max_tokens=None, timeout_s=None):
+            time.sleep(0.01)
+            seen.append((self.max_tokens, max_tokens))
+            return ModelTurn(text="done", tokens_in=50, tokens_out=50)
+
+    shared = SharedProvider()
+
+    def run_one(limit_total: int):
+        b = BudgetCounter(Limits(max_steps=1, max_tokens_total=limit_total, output_reserve_tokens=50))
+        return run_loop(
+            shared,
+            system="sys",
+            brief="brief",
+            tools=[],
+            dispatch=lambda name, inp: ToolResult(True, {}),
+            budget=b,
+            no_progress=NoProgressDetector(),
+            trace=TraceWriter(f"t-{limit_total}"),
+            skill_ids=["SKILL-008"],
+            is_finished=lambda: True,
+        )
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        f1 = pool.submit(run_one, 500)
+        f2 = pool.submit(run_one, 1500)
+        f1.result()
+        f2.result()
+
+    assert shared.max_tokens == 8000
+    assert all(attr_val == 8000 for attr_val, _ in seen)
+    passed_caps = sorted(cap for _, cap in seen)
+    assert passed_caps[0] < passed_caps[1] < 8000
