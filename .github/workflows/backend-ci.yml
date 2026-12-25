@@ -48,3 +48,37 @@ jobs:
       - name: Benchmark gate (dev split, must have zero critical misses)
         working-directory: apps/backend
         run: python -m app benchmark --split dev
+      - name: V2 safety, model config, budget & dataset validation gate
+        working-directory: apps/backend
+        run: >-
+          pytest -v
+          tests/smoke/test_safety_suite_s4_09.py
+          tests/unit/test_an02_integrated_acceptance.py
+          tests/unit/test_final_b01_b02_model_and_budget.py
+          tests/unit/test_independent_dataset.py
+          tests/unit/test_rel_a6_output_guard.py
+      - name: Architecture boundary check (leaf schemas/core, LLM-free policies/engines)
+        working-directory: apps/backend
+        run: |
+          python -c '
+          import ast, os
+          app_dir = "app"
+          for pkg, forbidden in [
+              ("schemas", {"harness", "policies", "agents", "services", "repositories", "api"}),
+              ("core", {"harness", "policies", "agents", "services", "repositories", "api"}),
+              ("engines", {"agents", "harness", "policies", "services", "repositories", "api"}),
+              ("policies", {"anthropic_provider", "agent_loop"}),
+              ("domain", {"repositories"}),
+          ]:
+              for dp, dns, fns in os.walk(os.path.join(app_dir, pkg)):
+                  dns[:] = [d for d in dns if d != "__pycache__"]
+                  for fn in fns:
+                      if not fn.endswith(".py"): continue
+                      tree = ast.parse(open(os.path.join(dp, fn), encoding="utf-8").read())
+                      for node in tree.body:
+                          if isinstance(node, ast.ImportFrom) and node.module and node.module.startswith("app."):
+                              parts = node.module.split(".")
+                              bad = (set(parts[1:]) & forbidden)
+                              assert not bad, f"Boundary violation in {pkg}/{fn}: imports {node.module}"
+          print("Architecture boundaries OK")
+          '

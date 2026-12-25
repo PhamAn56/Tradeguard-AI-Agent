@@ -110,9 +110,97 @@
     maker_checker_same_actor: "Trùng người duyệt cấp 1 — cần một CFO khác duyệt cấp 2"
   };
 
+  const EN_LABELS = {
+    READY: "Ready for payment approval",
+    BLOCKED: "Blocked — payment cannot proceed",
+    NEEDS_REVIEW: "Needs human review",
+    NOT_ASSESSED: "Not assessed",
+    HOLD: "Hold",
+    STOP: "Stop",
+    OK: "Passed",
+    awaiting_review: "Awaiting review",
+    awaiting_approval: "Awaiting approval",
+    pending: "Pending",
+    pending_second_approval: "Pending 2nd-level approval",
+    approved: "Approved",
+    rejected: "Rejected",
+    fix_requested: "Fix requested",
+    dispatched: "Dispatched",
+    superseded: "Superseded",
+    "OBL-PR": "Payment Request Validity",
+    "OBL-BASE": "Core Trade Documents",
+    "OBL-COM": "Commercial Match (PO / Invoice / PL)",
+    "OBL-SHP": "Shipment Evidence (Bill of Lading)",
+    "OBL-AMT": "Payment Amount & History",
+    "OBL-BEN": "Beneficiary Bank Verification",
+    PASSED: "Passed",
+    FAILED: "Failed",
+    WAIVED: "Waived",
+    PENDING: "Pending",
+    verification_changed: "Verification changed — re-verification required",
+    payment_history_changed: "Payment history changed",
+    documents_changed: "Documents changed",
+    stale_snapshot: "Snapshot is stale — re-verify before approval",
+    deterministic_fallback: "Deterministic fallback (rule scheduler)",
+    deterministic: "Deterministic rule scheduler (V1.75)",
+    v1_75_rule_scheduler: "V1.75 Rule Scheduler (fallback)",
+    v2: "V2 Investigation Agent",
+    live: "Live AI (Claude)",
+    injected: "Simulated / scripted mode",
+    WAITING_HUMAN: "Waiting for human action",
+    WAITING_EXTERNAL: "Waiting for external document",
+    COMPLETED: "Investigation completed",
+    NO_PROGRESS: "Stopped — no further progress",
+    SYSTEM_FAILURE: "Stopped — provider failure",
+    BUDGET_EXHAUSTED: "Stopped — budget exhausted",
+    BUDGET_EXCEEDED: "Stopped — budget exceeded",
+    MAX_STEPS: "Stopped — max steps reached",
+    AP: "Accounts Payable (AP)",
+    ap: "Accounts Payable (AP)",
+    FM: "Finance Manager (FM)",
+    finance_manager: "Finance Manager (FM)",
+    FD: "Finance Director (FD)",
+    CFO: "CFO",
+    cfo: "CFO",
+    controller: "Controller",
+    Controller: "Controller",
+    merchandiser: "Merchandiser / Trade Ops",
+    logistics: "Logistics / Forwarder",
+    supplier: "Supplier",
+    po: "Purchase Order (PO)",
+    invoice: "Commercial Invoice",
+    packing_list: "Packing List",
+    bill_of_lading: "Bill of Lading (B/L)",
+    payment_instruction: "Payment Instruction",
+    blocked: "Blocked due to critical finding",
+    critical_finding_open: "Critical finding still open",
+    open_findings: "Open findings require resolution or waiver",
+    not_assessed: "Verification incomplete",
+    not_ready: "Not ready for payment approval",
+    needs_waiver: "Open findings require Controller waiver or corrected documents",
+    stale: "Snapshot is stale — re-verify before approving",
+    stale_context: "Verification context changed — re-verify before approving",
+    already_decided: "Final decision already recorded",
+    not_reviewable: "Run is not in a reviewable state",
+    role_not_allowed: "Current role is not authorized to approve",
+    role_cannot_approve: "Current role cannot approve payments",
+    role_cannot_step1: "Current role cannot perform 1st-level approval",
+    agent_forbidden: "AI Agent cannot approve payments — human required",
+    limit_exceeded: "Amount exceeds approval limit for current role",
+    amount_limit_exceeded: "Amount exceeds single-level approval limit",
+    need_second_approver: "Requires a second distinct CFO approver",
+    step2_role_required: "CFO role required for 2nd-level approval",
+    maker_checker_same_actor: "Same actor as 1st approver — distinct CFO required"
+  };
+
+  const isEn = () => !!(window.NC_I18N && typeof window.NC_I18N.getLang === "function" && window.NC_I18N.getLang() === "en");
+
   const tr = (dict, code, fallback = "") => {
     if (code === null || code === undefined || code === "") return fallback || "—";
     const key = String(code);
+    if (isEn()) {
+      return EN_LABELS[key] || EN_LABELS[key.toUpperCase()] || EN_LABELS[key.toLowerCase()] || fallback || key;
+    }
     return dict[key] || dict[key.toUpperCase()] || dict[key.toLowerCase()] || fallback || key;
   };
 
