@@ -11,23 +11,26 @@ import os
 from typing import Any
 
 from app.agents.providers.base import ModelTurn, ProviderError, ToolCall
-
-DEFAULT_AGENT_MODEL = "claude-sonnet-5-5"
-DEFAULT_EXTRACTION_MODEL = "claude-haiku-5-5"
+from app.core.provider_types import (
+    DEFAULT_AGENT_MODEL,
+    DEFAULT_EXTRACTION_MODEL,
+    has_api_key,
+    resolve_agent_model,
+)
 
 
 class AnthropicProvider:
     name = "anthropic"
 
     def __init__(self, model: str | None = None, max_tokens: int = 8000, client: Any = None, timeout_s: float = 60):
-        self.model = model or os.environ.get("TG_AGENT_MODEL", DEFAULT_AGENT_MODEL)
+        self.model = resolve_agent_model(model)
         self.max_tokens = max_tokens
         if client is None:
             try:
                 import anthropic  # noqa: PLC0415 -- optional dependency
             except ImportError as e:
                 raise ProviderError("anthropic package not installed (pip install -e '.[agent]')") from e
-            if not os.environ.get("ANTHROPIC_API_KEY"):
+            if not has_api_key("ANTHROPIC_API_KEY"):
                 raise ProviderError("ANTHROPIC_API_KEY is not set")
             client = anthropic.Anthropic(timeout=timeout_s, max_retries=1)
         self.client = client
@@ -50,7 +53,7 @@ class AnthropicProvider:
 
 
 def available() -> bool:
-    if not os.environ.get("ANTHROPIC_API_KEY"):
+    if not has_api_key("ANTHROPIC_API_KEY"):
         return False
     try:
         import anthropic  # noqa: F401,PLC0415

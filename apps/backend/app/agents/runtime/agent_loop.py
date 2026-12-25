@@ -45,16 +45,24 @@ def run_loop(provider: ModelProvider, system: str, brief: str,
     denied = calls = 0
     final_text = ""
     while True:
-        over = budget.exceeded()
+        tool_list = tools() if callable(tools) else tools
+        est_in = (len(system) + len(json.dumps(messages, default=str)) + len(json.dumps(tool_list, default=str))) // 4
+        over = budget.pre_call_check(est_in) if hasattr(budget, "pre_call_check") else budget.exceeded()
         if over:
             trace.add(kind="stop", skill_ids=skill_ids, detail=f"budget: {over}")
             return LoopResult(StopReason.BUDGET_EXHAUSTED, over, final_text, calls, messages)
+        orig_max_tokens = getattr(provider, "max_tokens", None)
+        if isinstance(orig_max_tokens, int) and hasattr(budget, "capped_max_tokens"):
+            provider.max_tokens = budget.capped_max_tokens(orig_max_tokens, est_in)
         try:
             # tools are re-read every turn: activating a skill changes what the model may see
-            turn = provider.complete(system, messages, tools() if callable(tools) else tools)
+            turn = provider.complete(system, messages, tool_list)
         except ProviderError as e:
             trace.add(kind="stop", skill_ids=skill_ids, ok=False, detail=f"provider: {e}")
             return LoopResult(StopReason.SYSTEM_FAILURE, str(e), final_text, calls, messages)
+        finally:
+            if isinstance(orig_max_tokens, int):
+                provider.max_tokens = orig_max_tokens
         budget.charge(turn.tokens_in, turn.tokens_out)
         final_text = turn.text or final_text
         trace.add(kind="model", skill_ids=skill_ids, tokens_in=turn.tokens_in, tokens_out=turn.tokens_out,

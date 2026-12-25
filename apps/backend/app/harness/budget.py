@@ -274,15 +274,26 @@ from app.harness.stop_reasons import StopReason  # noqa: E402
 class Limits:
     max_steps: int = 15
     max_tokens_in: int = 150_000
+    max_tokens_total: int = 200_000
+    max_cost_usd: float = 2.0
     max_seconds: float = 90.0
     max_no_progress: int = 3
     max_denied: int = 3
     read_retries: int = 1
+    output_reserve_tokens: int = 512
+    input_usd_per_mtok: float = 3.0
+    output_usd_per_mtok: float = 15.0
 
     @classmethod
     def from_config(cls, config: HarnessConfig) -> "Limits":
         b = config.budget
-        return cls(max_steps=b.max_steps, max_tokens_in=b.max_tokens, max_seconds=b.max_wall_time_sec)
+        return cls(
+            max_steps=b.max_steps,
+            max_tokens_in=b.max_tokens,
+            max_tokens_total=b.max_tokens,
+            max_cost_usd=b.max_cost_usd,
+            max_seconds=b.max_wall_time_sec,
+        )
 
 
 @dataclass
@@ -291,6 +302,7 @@ class BudgetCounter:
     steps: int = 0
     tokens_in: int = 0
     tokens_out: int = 0
+    cost_usd: float = 0.0
     started: float = field(default_factory=time.monotonic)
     forced: Optional[str] = None  # set when the tool-call budget (ExecutionBudget) trips
 
@@ -300,15 +312,56 @@ class BudgetCounter:
         self.steps += 1
         self.tokens_in += tokens_in
         self.tokens_out += tokens_out
+        turn_cost = (
+            (tokens_in / 1_000_000.0) * self.limits.input_usd_per_mtok
+            + (tokens_out / 1_000_000.0) * self.limits.output_usd_per_mtok
+        )
+        self.cost_usd += turn_cost
         if self.ledger:
             self.ledger.tokens += tokens_in + tokens_out
+            self.ledger.cost_usd += turn_cost
             try:
                 self.ledger.record_step()
             except BudgetExceededError as exc:
                 self.forced = exc.message
             self.steps = self.ledger.steps
-            if self.ledger.tokens >= self.ledger.config.max_tokens or self.tokens_in >= self.limits.max_tokens_in:
-                self.forced = "token budget exhausted"
+            if (
+                self.ledger.tokens >= self.ledger.config.max_tokens
+                or self.tokens_in >= self.limits.max_tokens_in
+                or (self.tokens_in + self.tokens_out) >= self.limits.max_tokens_total
+                or self.cost_usd >= self.limits.max_cost_usd
+            ):
+                self.forced = "token/cost budget exhausted"
+
+    def pre_call_check(self, estimated_input_tokens: int) -> Optional[str]:
+        """Verify remaining token, cost, step, and wall-time budgets BEFORE issuing a model call."""
+        over = self.exceeded()
+        if over:
+            return over
+        if estimated_input_tokens > 0:
+            if self.tokens_in + estimated_input_tokens > self.limits.max_tokens_in:
+                return (
+                    f"pre-call estimated input {self.tokens_in + estimated_input_tokens}"
+                    f"/{self.limits.max_tokens_in} input tokens"
+                )
+            total_needed = self.tokens_in + self.tokens_out + estimated_input_tokens + self.limits.output_reserve_tokens
+            if total_needed > self.limits.max_tokens_total:
+                return (
+                    f"pre-call estimated total {total_needed}"
+                    f"/{self.limits.max_tokens_total} total tokens"
+                )
+        return None
+
+    def remaining_output_budget(self, estimated_input_tokens: int = 0) -> int:
+        """Compute remaining output tokens available for the next model call."""
+        rem = self.limits.max_tokens_total - (self.tokens_in + self.tokens_out + max(0, estimated_input_tokens))
+        if self.ledger:
+            ledger_rem = self.ledger.config.max_tokens - (self.ledger.tokens + max(0, estimated_input_tokens))
+            rem = min(rem, ledger_rem)
+        return max(1, rem)
+
+    def capped_max_tokens(self, requested_max_tokens: int, estimated_input_tokens: int = 0) -> int:
+        return max(1, min(requested_max_tokens, self.remaining_output_budget(estimated_input_tokens)))
 
     def exceeded(self) -> Optional[str]:
         if self.forced:
@@ -319,15 +372,30 @@ class BudgetCounter:
             return f"{self.steps}/{self.limits.max_steps} steps"
         if self.tokens_in >= self.limits.max_tokens_in:
             return f"{self.tokens_in}/{self.limits.max_tokens_in} input tokens"
+        if (self.tokens_in + self.tokens_out) >= self.limits.max_tokens_total:
+            return f"{self.tokens_in + self.tokens_out}/{self.limits.max_tokens_total} total tokens"
+        if self.cost_usd >= self.limits.max_cost_usd:
+            return f"${self.cost_usd:.4f}/${self.limits.max_cost_usd:.2f} cost"
         if time.monotonic() - self.started >= self.limits.max_seconds:
             return f"over {self.limits.max_seconds:.0f}s"
         return None
 
     def as_dict(self) -> dict:
-        return {**(self.ledger.snapshot() if self.ledger else {}), "steps": self.steps, "tokens_in": self.tokens_in, "tokens_out": self.tokens_out,
-                "seconds": round(time.monotonic() - self.started, 2),
-                "limits": {"steps": self.limits.max_steps, "tokens_in": self.limits.max_tokens_in,
-                           "seconds": self.limits.max_seconds}}
+        return {
+            **(self.ledger.snapshot() if self.ledger else {}),
+            "steps": self.steps,
+            "tokens_in": self.tokens_in,
+            "tokens_out": self.tokens_out,
+            "cost_usd": round(self.cost_usd, 6),
+            "seconds": round(time.monotonic() - self.started, 2),
+            "limits": {
+                "steps": self.limits.max_steps,
+                "tokens_in": self.limits.max_tokens_in,
+                "tokens_total": self.limits.max_tokens_total,
+                "cost_usd": self.limits.max_cost_usd,
+                "seconds": self.limits.max_seconds,
+            },
+        }
 
 
 @dataclass
