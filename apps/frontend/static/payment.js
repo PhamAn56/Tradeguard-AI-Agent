@@ -254,6 +254,8 @@
     return items;
   };
 
+  const L = (vi, en) => (isEn() ? en : vi);
+
   const collectTasks = (d, agent) => {
     const rows = [];
     const agentTasks = Array.isArray(agent?.tasks) ? agent.tasks : [];
@@ -267,10 +269,12 @@
       if (t.closes) refs.push(`${tr(OBLIGATION_VI, t.closes)} (${t.closes})`);
       if (t.rule_id) refs.push(t.rule_id);
       rows.push({
-        title: t.title || t.action || t.message || t.description || "Xử lý ngoại lệ",
+        title: t.title || t.action || t.message || t.description || L("Xử lý ngoại lệ", "Resolve exception"),
         owner: tr(ROLE_VI, t.owner_role || t.owner || t.assignee || "AP"),
         refs: [...new Set(refs.filter(Boolean))],
-        sourceLabel: agentIsRule ? "Agent đề xuất (quy tắc)" : "Agent đề xuất",
+        sourceLabel: agentIsRule
+          ? L("Agent đề xuất (quy tắc)", "Agent task (rule scheduler)")
+          : L("Agent đề xuất", "Agent task"),
         sourceClass: agentIsRule ? "badge-warn" : "badge-brand"
       });
     });
@@ -282,12 +286,12 @@
       if (t.rule_id) refs.push(t.rule_id);
       if (t.subject) refs.push(t.subject);
       if (t.closes) refs.push(`${tr(OBLIGATION_VI, t.closes)} (${t.closes})`);
-      const title = [t.action || t.title || t.message, t.detail].filter(Boolean).join(" — ") || "Kiểm tra theo mẫu dự phòng";
+      const title = [t.action || t.title || t.message, t.detail].filter(Boolean).join(" — ") || L("Kiểm tra theo mẫu dự phòng", "Review fallback template");
       rows.push({
         title,
         owner: tr(ROLE_VI, t.owner || t.owner_role || t.assignee || "AP"),
         refs: [...new Set(refs.filter(Boolean))],
-        sourceLabel: "Mẫu dự phòng",
+        sourceLabel: L("Mẫu dự phòng", "Template fallback"),
         sourceClass: "badge-warn"
       });
     });
@@ -299,19 +303,19 @@
         if (openList.length) {
           openList.forEach((f) => {
             rows.push({
-              title: f.message || `Xử lý nghĩa vụ ${tr(OBLIGATION_VI, oid)}`,
+              title: f.message || L(`Xử lý nghĩa vụ ${tr(OBLIGATION_VI, oid)}`, `Resolve obligation ${tr(OBLIGATION_VI, oid)}`),
               owner: oid === "OBL-BEN" ? tr(ROLE_VI, "controller") : tr(ROLE_VI, "AP"),
               refs: [f.rule_id, f.subject, `${tr(OBLIGATION_VI, oid)} (${oid})`].filter(Boolean),
-              sourceLabel: "Nghĩa vụ S4",
+              sourceLabel: L("Nghĩa vụ S4", "S4 Obligation"),
               sourceClass: "badge-neutral"
             });
           });
         } else {
           rows.push({
-            title: `Hoàn tất nghĩa vụ ${tr(OBLIGATION_VI, oid)}`,
+            title: L(`Hoàn tất nghĩa vụ ${tr(OBLIGATION_VI, oid)}`, `Complete obligation ${tr(OBLIGATION_VI, oid)}`),
             owner: tr(ROLE_VI, "AP"),
             refs: [`${tr(OBLIGATION_VI, oid)} (${oid})`],
-            sourceLabel: "Nghĩa vụ S4",
+            sourceLabel: L("Nghĩa vụ S4", "S4 Obligation"),
             sourceClass: "badge-neutral"
           });
         }
@@ -337,21 +341,21 @@
     if (!id) {
       page.innerHTML = `
         <div class="pay-topbar">
-          <a class="btn btn-sm btn-ghost" href="#/">← Danh sách giao dịch</a>
+          <a class="btn btn-sm btn-ghost" href="#/">← ${L("Danh sách giao dịch", "Transactions")}</a>
         </div>
-        <h1>Yêu cầu thanh toán V2</h1>
+        <h1>${L("Yêu cầu thanh toán V2", "Payment Request V2")}</h1>
         <form class="pay-form">
-          <h2>Thông tin hóa đơn</h2>
+          <h2>${L("Thông tin hóa đơn", "Invoice Details")}</h2>
           <div class="pay-grid">
-            ${field("supplier_id", "Mã nhà cung cấp")}
-            ${field("invoice_ref", "Số hóa đơn")}
-            ${field("amount", "Số tiền")}
-            ${field("currency", "Tiền tệ", "USD")}
-            ${field("due_basis", "Điều kiện thanh toán", "against_copy_bl")}
-            <label>Chứng từ và email liên quan (.eml)<input type="file" name="files" multiple required></label>
+            ${field("supplier_id", L("Mã nhà cung cấp", "Supplier ID"))}
+            ${field("invoice_ref", L("Số hóa đơn", "Invoice Number"))}
+            ${field("amount", L("Số tiền", "Amount"))}
+            ${field("currency", L("Tiền tệ", "Currency"), "USD")}
+            ${field("due_basis", L("Điều kiện thanh toán", "Payment Basis"), "against_copy_bl")}
+            <label>${L("Chứng từ và email liên quan (.eml)", "Trade Documents & Emails (.eml)")}<input type="file" name="files" multiple required></label>
           </div>
           <div class="pay-form-actions">
-            <button class="btn btn-primary" type="submit">Tạo yêu cầu và tải chứng từ</button>
+            <button class="btn btn-primary" type="submit">${L("Tạo yêu cầu và tải chứng từ", "Create Request & Upload Documents")}</button>
             <p class="pay-form-status" role="status"></p>
           </div>
         </form>`;
@@ -369,7 +373,7 @@
             pr = (await post("/api/payment-requests", Object.fromEntries(data))).payment_request;
             form.querySelectorAll("input:not([type=file])").forEach((el) => { el.readOnly = true; });
           }
-          form.querySelector("p").textContent = "Đang xử lý chứng từ…";
+          form.querySelector("p").textContent = L("Đang xử lý chứng từ…", "Processing documents…");
           const out = await request(
             "/api/payment-requests/" + encodeURIComponent(pr.id) + "/documents",
             { method: "POST", body: files }
@@ -384,7 +388,7 @@
       return;
     }
 
-    page.innerHTML = `<article><p class="muted">Đang tải kết quả kiểm tra thanh toán…</p></article>`;
+    page.innerHTML = `<article><p class="muted">${L("Đang tải kết quả kiểm tra thanh toán…", "Loading payment verification results…")}</p></article>`;
     try {
       const d = await request(base + "/ledger");
       const a = d.approval || {};
@@ -404,34 +408,34 @@
       const readinessCode = String(d.readiness || "NOT_ASSESSED").toUpperCase();
       const readinessVi = tr(VERDICT_VI, readinessCode);
       const statusVi = tr(STATUS_VI, d.status);
-      const variantLabel = agent.actual_variant ? tr(AGENT_MODE_VI, agent.actual_variant) : "Chưa chạy";
-      const providerLabel = agent.provider_mode ? tr(AGENT_MODE_VI, agent.provider_mode) : "Chưa chạy";
+      const variantLabel = agent.actual_variant ? tr(AGENT_MODE_VI, agent.actual_variant) : L("Chưa chạy", "Not run");
+      const providerLabel = agent.provider_mode ? tr(AGENT_MODE_VI, agent.provider_mode) : L("Chưa chạy", "Not run");
       const stopLabel = agent.stop_reason ? tr(AGENT_MODE_VI, agent.stop_reason) : "—";
 
       // Contextual Next Action
       let nextHint = "";
       let nextPrimaryHtml = "";
       if (staleList.length > 0) {
-        nextHint = "Dữ liệu đã thay đổi so với lần kiểm tra trước. Cần xác minh lại trước khi tiếp tục.";
-        nextPrimaryHtml = button("Xác minh lại ngay", "v2", "btn btn-primary");
+        nextHint = L("Dữ liệu đã thay đổi so với lần kiểm tra trước. Cần xác minh lại trước khi tiếp tục.", "Context changed since last verification. Re-verify before proceeding.");
+        nextPrimaryHtml = button(L("Xác minh lại ngay", "Re-verify Now"), "v2", "btn btn-primary");
       } else if (missingDocs.length > 0) {
-        nextHint = `Còn thiếu ${missingDocs.length} chứng từ bắt buộc trong hồ sơ.`;
-        nextPrimaryHtml = button("Bổ sung chứng từ", "jump-revision", "btn btn-primary");
+        nextHint = L(`Còn thiếu ${missingDocs.length} chứng từ bắt buộc trong hồ sơ.`, `${missingDocs.length} mandatory document(s) missing from this dossier.`);
+        nextPrimaryHtml = button(L("Bổ sung chứng từ", "Upload Missing Documents"), "jump-revision", "btn btn-primary");
       } else if (readinessCode === "NOT_ASSESSED") {
-        nextHint = "Chứng từ đã nhận nhưng chưa được kiểm tra đầy đủ.";
-        nextPrimaryHtml = button("Kiểm tra ngay", "v2", "btn btn-primary");
+        nextHint = L("Chứng từ đã nhận nhưng chưa được kiểm tra đầy đủ.", "Documents received but verification is incomplete.");
+        nextPrimaryHtml = button(L("Kiểm tra ngay", "Evaluate Now"), "v2", "btn btn-primary");
       } else if (historyUnknown) {
-        nextHint = "Chưa có lịch sử thanh toán của hóa đơn này. Kiểm soát viên (Controller) cần đối chiếu sổ và xác nhận.";
-        nextPrimaryHtml = button("Xác nhận lịch sử thanh toán", "jump-history", "btn btn-primary");
+        nextHint = L("Chưa có lịch sử thanh toán của hóa đơn này. Kiểm soát viên (Controller) cần đối chiếu sổ và xác nhận.", "No payment history recorded for this invoice. Controller must verify ERP ledger and confirm.");
+        nextPrimaryHtml = button(L("Xác nhận lịch sử thanh toán", "Confirm Payment History"), "jump-history", "btn btn-primary");
       } else if (readinessCode === "READY") {
-        nextHint = "Hồ sơ đã đạt mọi nghĩa vụ kiểm tra và sẵn sàng phê duyệt thanh toán.";
-        nextPrimaryHtml = `<a class="btn btn-primary" href="${runHref}">Phê duyệt thanh toán →</a>`;
+        nextHint = L("Hồ sơ đã đạt mọi nghĩa vụ kiểm tra và sẵn sàng phê duyệt thanh toán.", "All mandatory obligations passed. Ready for authorized human approval.");
+        nextPrimaryHtml = `<a class="btn btn-primary" href="${runHref}">${L("Phê duyệt thanh toán →", "Proceed to Approval →")}</a>`;
       } else if ((factsList.length > 0 && d.can_confirm) || (a.waivable_findings?.length > 0 && d.can_waive)) {
-        nextHint = "Có ngoại lệ hoặc dữ liệu tin cậy cần Controller xác nhận / cấp miễn trừ.";
-        nextPrimaryHtml = button("Xác nhận dữ liệu tin cậy", "jump-exceptions", "btn btn-primary");
+        nextHint = L("Có ngoại lệ hoặc dữ liệu tin cậy cần Controller xác nhận / cấp miễn trừ.", "Exceptions or proposed supporting facts require Controller confirmation or waiver.");
+        nextPrimaryHtml = button(L("Xác nhận dữ liệu tin cậy", "Review Trusted Data"), "jump-exceptions", "btn btn-primary");
       } else {
-        nextHint = "Cần kiểm tra chứng từ gốc hoặc bổ sung bản cập nhật để gỡ chặn.";
-        nextPrimaryHtml = button("Bổ sung chứng từ", "jump-revision", "btn btn-primary");
+        nextHint = L("Cần kiểm tra chứng từ gốc hoặc bổ sung bản cập nhật để gỡ chặn.", "Inspect source documents or upload a revised document set to resolve blocks.");
+        nextPrimaryHtml = button(L("Bổ sung chứng từ", "Upload Revision"), "jump-revision", "btn btn-primary");
       }
 
       const fallbackNoticeHtml = fallbackActive
@@ -439,11 +443,11 @@
             <div class="notice-body">
               <span class="notice-title">
                 ${liveFailed
-                  ? "Gọi AI không thành công — việc cần làm bên dưới lấy từ mẫu quy tắc. Kiểm tra API key và tên model rồi chạy lại."
-                  : "Chế độ dự phòng — kết quả không phải từ Agent V2 trực tiếp"}
+                  ? L("Gọi AI không thành công — việc cần làm bên dưới lấy từ mẫu quy tắc. Kiểm tra API key và tên model rồi chạy lại.", "Live AI call failed — tasks below come from deterministic fallback templates. Check API key and model configuration.")
+                  : L("Chế độ dự phòng — kết quả không phải từ Agent V2 trực tiếp", "Fallback Mode — output is NOT from live V2 LLM Agent")}
               </span>
               <span class="pay-fallback-desc">
-                Nguồn chạy: <b>${esc(providerLabel)}</b> · Phiên bản: <b>${esc(variantLabel)}</b>${agent.note ? ` · ${esc(agent.note)}` : ""}
+                ${L("Nguồn chạy", "Provider")}: <b>${esc(providerLabel)}</b> · ${L("Phiên bản", "Variant")}: <b>${esc(variantLabel)}</b>${agent.note ? ` · ${esc(agent.note)}` : ""}
               </span>
             </div>
           </div>`
@@ -451,7 +455,7 @@
 
       const blockingHtml = blockingReasons.length
         ? `<article class="pay-block-box">
-            <h2>Lý do đang chặn / cần lưu ý (${blockingReasons.length})</h2>
+            <h2>${L("Lý do đang chặn / cần lưu ý", "Blocking / Review Reasons")} (${blockingReasons.length})</h2>
             <ul class="pay-block-list">
               ${blockingReasons.map((item) => `
                 <li>
@@ -465,8 +469,8 @@
       const tasksHtml = `
         <article class="pay-tasks-section">
           <div class="pay-section-head">
-            <h2>Việc cần làm (${tasks.length})</h2>
-            ${agent.template_fallback_tasks?.length ? `<span class="badge badge-warn">Có mục từ mẫu dự phòng</span>` : ""}
+            <h2>${L("Việc cần làm", "Actionable Tasks")} (${tasks.length})</h2>
+            ${agent.template_fallback_tasks?.length ? `<span class="badge badge-warn">${L("Có mục từ mẫu dự phòng", "Includes template fallback")}</span>` : ""}
           </div>
           ${tasks.length
             ? `<div class="pay-task-list">
@@ -477,49 +481,49 @@
                       <span class="badge ${esc(t.sourceClass)}">${esc(t.sourceLabel)}</span>
                     </div>
                     <div class="pay-task-meta">
-                      <span><b>Người xử lý:</b> ${esc(t.owner)}</span>
-                      <span><b>Bằng chứng / Tham chiếu:</b> ${t.refs.length ? t.refs.map((r) => `<code class="pay-code">${esc(r)}</code>`).join(" ") : '<span class="muted">Chưa có tham chiếu</span>'}</span>
+                      <span><b>${L("Người xử lý", "Owner")}:</b> ${esc(t.owner)}</span>
+                      <span><b>${L("Bằng chứng / Tham chiếu", "Evidence / Refs")}:</b> ${t.refs.length ? t.refs.map((r) => `<code class="pay-code">${esc(r)}</code>`).join(" ") : `<span class="muted">${L("Chưa có tham chiếu", "No references")}</span>`}</span>
                     </div>
                   </div>`).join("")}
               </div>`
-            : `<p class="muted">Không có việc cần xử lý thêm.</p>`}
+            : `<p class="muted">${L("Không có việc cần xử lý thêm.", "No further actions required.")}</p>`}
         </article>`;
 
       page.innerHTML = `
         <div class="pay-topbar">
-          <a class="btn btn-sm btn-ghost" href="#/">← Danh sách giao dịch</a>
-          <a class="btn btn-sm" href="${runHref}">Xem chứng từ & phê duyệt →</a>
+          <a class="btn btn-sm btn-ghost" href="#/">← ${L("Danh sách giao dịch", "Transactions")}</a>
+          <a class="btn btn-sm" href="${runHref}">${L("Xem chứng từ & phê duyệt →", "Documents & Approval →")}</a>
         </div>
 
-        <h1>Kiểm tra thanh toán V2 ${badgeAgentMode(agent)}</h1>
+        <h1>${L("Kiểm tra thanh toán V2", "Payment Verification V2")} ${badgeAgentMode(agent)}</h1>
 
         ${fallbackNoticeHtml}
 
         <article class="pay-summary-card">
           <div class="pay-grid pay-kpi-grid">
             <div class="pay-kpi">
-              <span class="pay-kpi-label">Kết quả kiểm tra</span>
+              <span class="pay-kpi-label">${L("Kết quả kiểm tra", "Readiness Gate")}</span>
               <div class="pay-kpi-val">
                 <span class="badge badge-dot ${verdictBadgeClass(readinessCode)}">${esc(readinessVi)}</span>
                 <code class="pay-code">${esc(readinessCode)}</code>
               </div>
             </div>
             <div class="pay-kpi">
-              <span class="pay-kpi-label">Trạng thái phê duyệt</span>
+              <span class="pay-kpi-label">${L("Trạng thái phê duyệt", "Approval Status")}</span>
               <div class="pay-kpi-val">
                 <strong>${esc(statusVi)}</strong>
                 <code class="pay-code">${esc(d.status || "—")}</code>
               </div>
             </div>
             <div class="pay-kpi">
-              <span class="pay-kpi-label">Phiên bản dữ liệu</span>
+              <span class="pay-kpi-label">${L("Phiên bản dữ liệu", "Context Hash")}</span>
               <div class="pay-kpi-val">
                 <strong class="mono">${esc(String(d.snapshot || "").slice(0, 12) || "—")}</strong>
               </div>
             </div>
             ${d.verification_snapshot_id
               ? `<div class="pay-kpi">
-                  <span class="pay-kpi-label">Bản chụp xác minh</span>
+                  <span class="pay-kpi-label">${L("Bản chụp xác minh", "Verification Snapshot")}</span>
                   <div class="pay-kpi-val">
                     <strong class="mono" title="${esc(String(d.verification_snapshot_id))}">${esc(String(d.verification_snapshot_id).slice(0, 19))}</strong>
                   </div>
@@ -529,14 +533,14 @@
 
           <div class="pay-next-action">
             <div class="pay-next-copy">
-              <span class="pay-next-label">Bước tiếp theo</span>
+              <span class="pay-next-label">${L("Bước tiếp theo", "Next Step")}</span>
               <span>${esc(nextHint)}</span>
             </div>
             <div class="pay-next-buttons">
               ${nextPrimaryHtml}
-              <a class="btn" href="${runHref}">Xem chứng từ</a>
-              ${button("Kiểm tra lại · V2", "v2")}
-              ${button("Kiểm tra · V1.75", "v1_75")}
+              <a class="btn" href="${runHref}">${L("Xem chứng từ", "View Documents")}</a>
+              ${button(L("Kiểm tra lại · V2", "Re-evaluate · V2"), "v2")}
+              ${button(L("Kiểm tra · V1.75", "Evaluate · V1.75"), "v1_75")}
             </div>
           </div>
         </article>
@@ -546,16 +550,16 @@
         ${tasksHtml}
 
         <details id="pay-revision-box" class="pay-revision-card">
-          <summary>Bổ sung chứng từ và kiểm tra lại${missingDocs.length ? ` (thiếu ${missingDocs.length})` : ""}</summary>
+          <summary>${L("Bổ sung chứng từ và kiểm tra lại", "Upload Document Revision & Re-verify")}${missingDocs.length ? L(` (thiếu ${missingDocs.length})`, ` (${missingDocs.length} missing)`) : ""}</summary>
           <div class="pay-revision-body">
-            <p><b>Chứng từ chưa có trong hồ sơ:</b> ${missingDocs.length ? missingDocs.map((k) => esc(tr(DOC_VI, k))).join(", ") : "Đầy đủ"}</p>
-            <label>Tải lại đầy đủ chứng từ và email (.eml)<input id="pay-revision" type="file" multiple></label>
-            ${button("Gửi bản cập nhật", "revision", "btn btn-primary")}
+            <p><b>${L("Chứng từ chưa có trong hồ sơ", "Missing documents")}:</b> ${missingDocs.length ? missingDocs.map((k) => esc(tr(DOC_VI, k))).join(", ") : L("Đầy đủ", "Complete")}</p>
+            <label>${L("Tải lại đầy đủ chứng từ và email (.eml)", "Upload updated trade documents & emails (.eml)")}<input id="pay-revision" type="file" multiple></label>
+            ${button(L("Gửi bản cập nhật", "Submit Revision"), "revision", "btn btn-primary")}
           </div>
         </details>
 
         <section class="pay-obligations-section">
-          <h2>Nghĩa vụ kiểm tra</h2>
+          <h2>${L("Nghĩa vụ kiểm tra", "Six-Obligation Ledger")}</h2>
           <div class="pay-grid">
             ${Object.entries(d.obligations || {}).map(([key, o]) => `
               <article class="pay-obl-card">
@@ -568,9 +572,9 @@
                 </div>
                 ${(o.open || []).length
                   ? `<ul class="pay-obl-open">${o.open.map((f) => `<li>${esc(f.message)}${f.subject ? ` · <span class="muted">${esc(f.subject)}</span>` : ""}</li>`).join("")}</ul>`
-                  : `<p class="muted pay-obl-clean">Không có điểm mở.</p>`}
+                  : `<p class="muted pay-obl-clean">${L("Không có điểm mở.", "No open findings.")}</p>`}
                 <details>
-                  <summary>${(o.rule_results || []).length} quy tắc và bằng chứng</summary>
+                  <summary>${(o.rule_results || []).length} ${L("quy tắc và bằng chứng", "rules & evidence")}</summary>
                   ${(o.rule_results || []).map((r) => `
                     <details class="pay-rule-item">
                       <summary>${esc(r.rule_id)} · ${esc(tr(OBL_STATUS_VI, r.status))}</summary>
@@ -583,52 +587,52 @@
 
         <article class="pay-agent-card">
           <div class="pay-section-head">
-            <h2>Điều tra tự động</h2>
+            <h2>${L("Điều tra tự động", "Agent Investigation")}</h2>
             ${badgeAgentMode(agent)}
           </div>
           <div class="pay-agent-meta">
-            <span><b>Chế độ:</b> ${esc(variantLabel)}</span>
-            <span><b>Nguồn chạy:</b> ${esc(providerLabel)}</span>
-            <span><b>Trạng thái dừng:</b> ${esc(stopLabel)}</span>
+            <span><b>${L("Chế độ", "Variant")}:</b> ${esc(variantLabel)}</span>
+            <span><b>${L("Nguồn chạy", "Provider Mode")}:</b> ${esc(providerLabel)}</span>
+            <span><b>${L("Trạng thái dừng", "Stop Reason")}:</b> ${esc(stopLabel)}</span>
           </div>
           <details>
-            <summary>Kỹ năng, công cụ và ngân sách (JSON)</summary>
+            <summary>${L("Kỹ năng, công cụ và ngân sách (JSON)", "Skills, Tool Trace & Budget (JSON)")}</summary>
             ${pretty(agent)}
           </details>
         </article>
 
         ${historyUnknown ? `
         <article id="pay-history">
-          <h2>Lịch sử thanh toán</h2>
-          <p>Hệ thống chưa biết hóa đơn này đã được trả lần nào chưa, nên không thể kết luận đủ điều kiện.</p>
+          <h2>${L("Lịch sử thanh toán", "Payment History Confirmation")}</h2>
+          <p>${L("Hệ thống chưa biết hóa đơn này đã được trả lần nào chưa, nên không thể kết luận đủ điều kiện.", "Payment history is UNKNOWN for this invoice; READY cannot be granted until verified.")}</p>
           ${d.can_confirm
-            ? `<label>Nguồn đã đối chiếu<input id="pay-history-source" placeholder="VD: sổ công nợ ERP xuất ngày 23/12"></label>
-               ${button("Xác nhận chưa thanh toán lần nào", "history", "btn btn-primary")}`
-            : '<p class="muted">Chỉ Kiểm soát viên (Controller) mới được xác nhận.</p>'}
+            ? `<label>${L("Nguồn đã đối chiếu", "Verified Ledger Source")}<input id="pay-history-source" placeholder="${L("VD: sổ công nợ ERP xuất ngày 23/12", "e.g. ERP AP Ledger export 2026-12-23")}"></label>
+               ${button(L("Xác nhận chưa thanh toán lần nào", "Confirm No Prior Payments"), "history", "btn btn-primary")}`
+            : `<p class="muted">${L("Chỉ Kiểm soát viên (Controller) mới được xác nhận.", "Only a Controller can confirm payment history.")}</p>`}
         </article>` : ""}
 
         <article id="pay-exceptions">
-          <h2>Xử lý ngoại lệ & Dữ liệu tin cậy</h2>
+          <h2>${L("Xử lý ngoại lệ & Dữ liệu tin cậy", "Exception Resolution & Trusted Data")}</h2>
           ${d.can_confirm || d.can_waive
-            ? '<div class="pay-grid"><label>Lý do<input id="pay-reason" placeholder="Nhập lý do xác minh / miễn trừ..."></label><label>Tham chiếu bằng chứng<input id="pay-ref" placeholder="VD: email:77 hoặc mã cuộc gọi..."></label></div>'
-            : '<p class="muted">Chỉ Kiểm soát viên (Controller) mới được xác nhận dữ liệu tin cậy hoặc cấp miễn trừ.</p>'}
+            ? `<div class="pay-grid"><label>${L("Lý do", "Reason")}<input id="pay-reason" placeholder="${L("Nhập lý do xác minh / miễn trừ...", "Enter verification / waiver reason...")}"></label><label>${L("Tham chiếu bằng chứng", "Evidence Reference")}<input id="pay-ref" placeholder="${L("VD: email:77 hoặc mã cuộc gọi...", "e.g. email:e2-1 or callback log ID...")}"></label></div>`
+            : `<p class="muted">${L("Chỉ Kiểm soát viên (Controller) mới được xác nhận dữ liệu tin cậy hoặc cấp miễn trừ.", "Only a Controller can confirm trusted facts or grant non-critical waivers.")}</p>`}
           ${factsList.map((f, i) => `
             <div class="pay-fact-row">
               <span><b>${esc(f.field)}</b>: ${esc(f.value)} · <code class="pay-code">${esc(f.source_ref)}</code></span>
-              ${d.can_confirm ? button("Xác nhận", "fact-" + i, "btn btn-sm btn-primary") : ""}
+              ${d.can_confirm ? button(L("Xác nhận", "Confirm"), "fact-" + i, "btn btn-sm btn-primary") : ""}
             </div>`).join("")}
           ${confirmedFacts.length
-            ? `<h3>Dữ liệu đã xác nhận (${confirmedFacts.length})</h3>
+            ? `<h3>${L("Dữ liệu đã xác nhận", "Confirmed Supporting Facts")} (${confirmedFacts.length})</h3>
               <ul class="confirmed-facts">${confirmedFacts.map((cf) => `<li><b>${esc(cf.field)}</b>${cf.subject ? ` (${esc(cf.subject)})` : ""}: ${esc(cf.proposed_value ?? cf.value ?? "")} · ${esc(cf.source_ref || "")}${cf.confirmed_by ? ` · ${esc(cf.confirmed_by)}${cf.confirmed_role ? ` (${esc(tr(ROLE_VI, cf.confirmed_role))})` : ""}` : ""}</li>`).join("")}</ul>`
             : ""}
           <div class="pay-waiver-actions">
-            ${d.can_waive ? (a.waivable_findings || []).map((k, i) => button("Cấp miễn trừ " + k, "grant-" + i)).join("") : ""}
-            ${waiversList.map((w, i) => d.can_waive ? button("Thu hồi miễn trừ " + w.finding_key, "revoke-" + i) : `<span class="badge badge-warn">${esc(w.finding_key)}</span>`).join("")}
+            ${d.can_waive ? (a.waivable_findings || []).map((k, i) => button(L("Cấp miễn trừ ", "Grant Waiver ") + k, "grant-" + i)).join("") : ""}
+            ${waiversList.map((w, i) => d.can_waive ? button(L("Thu hồi miễn trừ ", "Revoke Waiver ") + w.finding_key, "revoke-" + i) : `<span class="badge badge-warn">${esc(w.finding_key)}</span>`).join("")}
           </div>
         </article>
 
         <details class="pay-tech-details">
-          <summary>Dữ liệu kỹ thuật (JSON)</summary>
+          <summary>${L("Dữ liệu kỹ thuật (JSON)", "Technical Ledger Payload (JSON)")}</summary>
           ${pretty(d)}
         </details>`;
 
@@ -656,10 +660,10 @@
         try {
           if (kind === "revision") {
             if (!d.payment_request_id) {
-              throw new Error("Hồ sơ này chưa gắn với Yêu cầu thanh toán V2");
+              throw new Error(L("Hồ sơ này chưa gắn với Yêu cầu thanh toán V2", "This run is not linked to a V2 Payment Request"));
             }
             const files = page.querySelector("#pay-revision").files;
-            if (!files.length) throw new Error("Chọn bộ chứng từ trước khi gửi");
+            if (!files.length) throw new Error(L("Chọn bộ chứng từ trước khi gửi", "Select document files before submitting"));
             const data = new FormData();
             for (const file of files) data.append("files", file);
             const out = await request(
@@ -707,16 +711,16 @@
       const isNotFound = e && e.status === 404;
       page.innerHTML = `
         <div class="pay-topbar">
-          <a class="btn btn-sm btn-ghost" href="#/">← Danh sách giao dịch</a>
-          <a class="btn btn-sm btn-primary" href="${runHref}">Xem chứng từ →</a>
+          <a class="btn btn-sm btn-ghost" href="#/">← ${L("Danh sách giao dịch", "Transactions")}</a>
+          <a class="btn btn-sm btn-primary" href="${runHref}">${L("Xem chứng từ →", "View Documents →")}</a>
         </div>
         <article>
           <div class="notice notice-bad" role="status">
             <div class="notice-body">
-              <span class="notice-title">${isNotFound ? "Hồ sơ này là luồng V1 cũ (không có sổ kiểm tra V2)" : "Không tải được dữ liệu thanh toán V2"}</span>
+              <span class="notice-title">${isNotFound ? L("Hồ sơ này là luồng V1 cũ (không có sổ kiểm tra V2)", "Legacy V1 run (no V2 obligation ledger)") : L("Không tải được dữ liệu thanh toán V2", "Failed to load V2 payment ledger")}</span>
               <span>${esc(e.message)}</span>
             </div>
-            <a class="btn btn-sm btn-primary" href="${runHref}">Mở màn hình chứng từ →</a>
+            <a class="btn btn-sm btn-primary" href="${runHref}">${L("Mở màn hình chứng từ →", "Open Documents View →")}</a>
           </div>
         </article>`;
     }
