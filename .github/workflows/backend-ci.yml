@@ -94,6 +94,6 @@ jobs:
               } for k in ("V1", "V1.75", "V2")},
           )
           '
-      - name: Architecture boundary check (full AST: Import, ImportFrom, nested & relative)
+      - name: "Architecture boundary check (full AST — Import, ImportFrom, nested & relative)"
         working-directory: apps/backend
         run: pytest -v tests/unit/test_architecture_boundaries.py
