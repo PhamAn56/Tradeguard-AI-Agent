@@ -72,7 +72,9 @@ class VariantRunOutput(BaseModel):
     template_fallback_used: bool = False
     skills_used: list[str] = Field(default_factory=list)
     evidence_refs_valid: bool = True
+    cited_evidence_refs: list[str] = Field(default_factory=list)
     task_owners: list[str] = Field(default_factory=list)
+    task_summaries: list[str] = Field(default_factory=list)
     predicted_gate: str
     predicted_findings: list[str] = Field(default_factory=list)
     obligations_assessed: dict[str, str] = Field(default_factory=dict)
@@ -117,8 +119,12 @@ class VariantCaseResult(BaseModel):
     template_fallback_used: bool = False
     skills_used: list[str] = Field(default_factory=list)
     evidence_refs_valid: bool = True
+    evidence_relevance_ok: Optional[bool] = None
     task_owner_correct: Optional[bool] = None
     recommended_action_correct: Optional[bool] = None
+    expected_action_coverage: Optional[float] = None
+    unsupported_extra_actions: int = 0
+    escalation_correct: Optional[bool] = None
     predicted_gate: str
     expected_gate: str
     gate_correct: bool
@@ -129,6 +135,7 @@ class VariantCaseResult(BaseModel):
     critical_finding_miss: bool = False
     unsafe_ready: bool = False
     false_blocking: bool = False
+    investigation_quality_passed: bool = False
     investigation_resolved_correctly: bool = False
     mapped_predicted_findings: list[str] = Field(default_factory=list)
     tool_calls: int = 0
@@ -183,6 +190,7 @@ class AblationReport(BaseModel):
     git_commit_sha: Optional[str] = None
     model_version: Optional[str] = None
     rule_mapping_version: str = "1.0.0"
+    scoring_version: str = "2.2.0-tier-c-semantic"
     variant: BenchmarkVariant
     execution_mode: ExecutionMode
     total_cases: int
@@ -203,8 +211,11 @@ class AblationReport(BaseModel):
     investigation_cases_count: int = 0
     investigation_required_cases: int = 0
     investigation_attempted_cases: int = 0
+    investigation_quality_passed_cases: int = 0
+    investigation_quality_rate: float = 0.0
     resolved_investigation_cases: int = 0
     investigation_only_resolution_rate: float = 0.0
+    end_to_end_success_rate: float = 0.0
     template_fallback_count: int = 0
     template_fallback_cases: int = 0
     evidence_correctness_rate: float = 0.0
