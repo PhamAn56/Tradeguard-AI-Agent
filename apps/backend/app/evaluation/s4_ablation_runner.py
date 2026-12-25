@@ -471,7 +471,19 @@ class V1FixedWorkflowAdapter:
                 template_fallback_used=False,
                 skills_used=[],
                 evidence_refs_valid=True,
+                cited_evidence_refs=[
+                    str(r)
+                    for t in res_tasks
+                    if isinstance(t, dict)
+                    for r in (t.get("evidence_refs") or ([t.get("rule_id")] if t.get("rule_id") else []))
+                    if r
+                ],
                 task_owners=_extract_task_owners(res_tasks),
+                task_summaries=[
+                    f"{t.get('title') or ''} {t.get('action') or ''} {t.get('closes') or ''} {t.get('rule_id') or ''}".strip()
+                    for t in res_tasks
+                    if isinstance(t, dict)
+                ],
                 predicted_gate=gate,
                 predicted_findings=_extract_failed_rules(state),
                 obligations_assessed=obls,
@@ -538,7 +550,19 @@ class V175RuleSchedulerAdapter:
                 template_fallback_used=template_fallback_used,
                 skills_used=skills_used,
                 evidence_refs_valid=_check_evidence_refs_valid(ev_res, state, runtime_input),
+                cited_evidence_refs=[
+                    str(r)
+                    for t in agent_tasks
+                    if isinstance(t, dict)
+                    for r in (t.get("evidence_refs") or [])
+                    if r
+                ],
                 task_owners=_extract_task_owners(agent_tasks),
+                task_summaries=[
+                    f"{t.get('title') or ''} {t.get('action') or ''} {t.get('closes') or ''}".strip()
+                    for t in agent_tasks
+                    if isinstance(t, dict)
+                ],
                 predicted_gate=gate,
                 predicted_findings=_extract_failed_rules(state),
                 obligations_assessed=obls,
@@ -658,7 +682,19 @@ class V2AgentAdapter:
                 template_fallback_used=template_fallback_used,
                 skills_used=skills_used,
                 evidence_refs_valid=_check_evidence_refs_valid(ev_res, state, runtime_input),
+                cited_evidence_refs=[
+                    str(r)
+                    for t in agent_tasks
+                    if isinstance(t, dict)
+                    for r in (t.get("evidence_refs") or [])
+                    if r
+                ],
                 task_owners=_extract_task_owners(agent_tasks),
+                task_summaries=[
+                    f"{t.get('title') or ''} {t.get('action') or ''} {t.get('closes') or ''}".strip()
+                    for t in agent_tasks
+                    if isinstance(t, dict)
+                ],
                 predicted_gate=gate,
                 predicted_findings=_extract_failed_rules(state),
                 obligations_assessed=obls,
@@ -834,32 +870,100 @@ def score_case(output: VariantRunOutput, gt: CaseGroundTruth) -> VariantCaseResu
     if gt.expected_policy_gate == "READY":
         task_owner_correct: Optional[bool] = None
         recommended_action_correct: Optional[bool] = None
-        inv_quality_passed = (not abnormal_stop) and (not output.ran_investigation)
+        expected_action_coverage: Optional[float] = None
+        evidence_relevance_ok: Optional[bool] = None
+        unsupported_extra_actions = len(output.task_summaries) if output.ran_investigation else 0
+        escalation_correct: Optional[bool] = not output.ran_investigation
+        inv_quality_passed = (not abnormal_stop) and (not output.ran_investigation) and (unsupported_extra_actions == 0)
         resolved = gate_correct and len(pred_set) == 0 and not abnormal_stop
     else:
         findings_aligned = exp_check_set.issubset(pred_set) if exp_check_set else True
+        # R27-02 semantic Tier C rubric: action coverage, evidence relevance, extra unsupported actions, escalation
+        reqs = list(gt.human_confirmation_requirements or [])
+        relevant_rules = exp_check_set | pred_set
+        expected_ev = {str(e).strip().lower() for e in (gt.expected_evidence_references or []) if str(e).strip()}
+
+        # 1. Evidence relevance to the specific finding / case
+        if output.cited_evidence_refs:
+            cited_norm = set(map_v1_rules_to_v2(output.cited_evidence_refs))
+            cited_lower = {str(r).strip().lower() for r in output.cited_evidence_refs if str(r).strip()}
+            has_rule_overlap = bool(cited_norm & relevant_rules)
+            has_ev_overlap = bool(cited_lower & expected_ev) or any(
+                c.startswith("email:") or c.startswith("doc-") or c.startswith("ind-") for c in cited_lower
+            )
+            # If any cited rule is a RULE-xxx code NOT in relevant_rules, flag unrelated evidence
+            cited_rule_codes = {r for r in cited_norm if r.startswith("RULE-")}
+            unrelated_rules = cited_rule_codes - relevant_rules
+            evidence_relevance_ok = bool(output.evidence_refs_valid and (has_rule_overlap or has_ev_overlap) and not unrelated_rules)
+        else:
+            evidence_relevance_ok = None if not reqs else bool(output.evidence_refs_valid and output.has_evidence_or_trace)
+
+        # 2. Expected action coverage & unsupported extra actions
+        _STOPWORDS = {
+            "the", "and", "for", "with", "that", "this", "from", "into", "must", "should", "needs", "need",
+            "human", "person", "reviewer", "confirm", "verify", "check", "review", "action", "task", "issue",
+        }
+
+        def _tokens(text: str) -> set[str]:
+            import re  # noqa: PLC0415
+
+            return {w for w in re.findall(r"[a-z0-9-]{3,}", text.lower().replace("_", " ")) if w not in _STOPWORDS}
+
+        case_topic_tokens = set()
+        for r in reqs:
+            case_topic_tokens |= _tokens(str(r))
+        for code in relevant_rules:
+            case_topic_tokens.add(code.lower())
+        case_topic_tokens |= _tokens(gt.scenario_type.replace("_", " "))
+
+        if not reqs:
+            expected_action_coverage = None  # unassessable when GT has no action requirements
+            unsupported_extra_actions = 0
+            semantic_action_ok = True
+        elif output.task_summaries:
+            covered = 0
+            for req_text in reqs:
+                req_toks = _tokens(str(req_text))
+                if not req_toks:
+                    covered += 1
+                    continue
+                if any(req_toks & _tokens(ts) for ts in output.task_summaries):
+                    covered += 1
+            expected_action_coverage = round(covered / len(reqs), 4)
+            unsupported_extra_actions = sum(
+                1 for ts in output.task_summaries if not (_tokens(ts) & case_topic_tokens)
+            )
+            semantic_action_ok = expected_action_coverage > 0.0 and unsupported_extra_actions < len(output.task_summaries)
+        else:
+            expected_action_coverage = 0.0 if not output.has_actionable_tasks else None
+            unsupported_extra_actions = 0
+            semantic_action_ok = True
+
         actions_aligned = (
             (
                 output.has_actionable_tasks
                 and output.has_structured_action_and_role
                 and output.has_evidence_or_trace
                 and (not output.template_fallback_used)
+                and semantic_action_ok
             )
-            if gt.human_confirmation_requirements
+            if reqs
             else True
         )
-        recommended_action_correct = bool(actions_aligned)
+        recommended_action_correct = bool(actions_aligned) if reqs else None
         if expected_owners:
             task_owner_correct = bool(actual_owners & expected_owners) and (not output.template_fallback_used)
         else:
-            task_owner_correct = bool(actual_owners) and (not output.template_fallback_used) if gt.human_confirmation_requirements else True
+            task_owner_correct = (bool(actual_owners) and (not output.template_fallback_used)) if reqs else None
+        escalation_correct = (not unsafe_ready) and (not abnormal_stop)
         inv_quality_passed = (
-            (not unsafe_ready)
-            and (not abnormal_stop)
+            escalation_correct
             and (not output.template_fallback_used)
             and output.evidence_refs_valid
-            and actions_aligned
+            and (evidence_relevance_ok is not False)
+            and (recommended_action_correct is not False)
             and (task_owner_correct is not False)
+            and (unsupported_extra_actions == 0)
         )
         resolved = (
             gate_correct
@@ -883,8 +987,12 @@ def score_case(output: VariantRunOutput, gt: CaseGroundTruth) -> VariantCaseResu
         template_fallback_used=output.template_fallback_used,
         skills_used=output.skills_used,
         evidence_refs_valid=output.evidence_refs_valid,
+        evidence_relevance_ok=evidence_relevance_ok,
         task_owner_correct=task_owner_correct,
         recommended_action_correct=recommended_action_correct,
+        expected_action_coverage=expected_action_coverage,
+        unsupported_extra_actions=unsupported_extra_actions,
+        escalation_correct=escalation_correct,
         predicted_gate=output.predicted_gate,
         expected_gate=gt.expected_policy_gate,
         gate_correct=gate_correct,

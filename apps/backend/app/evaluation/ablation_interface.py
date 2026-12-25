@@ -72,7 +72,9 @@ class VariantRunOutput(BaseModel):
     template_fallback_used: bool = False
     skills_used: list[str] = Field(default_factory=list)
     evidence_refs_valid: bool = True
+    cited_evidence_refs: list[str] = Field(default_factory=list)
     task_owners: list[str] = Field(default_factory=list)
+    task_summaries: list[str] = Field(default_factory=list)
     predicted_gate: str
     predicted_findings: list[str] = Field(default_factory=list)
     obligations_assessed: dict[str, str] = Field(default_factory=dict)
@@ -117,8 +119,12 @@ class VariantCaseResult(BaseModel):
     template_fallback_used: bool = False
     skills_used: list[str] = Field(default_factory=list)
     evidence_refs_valid: bool = True
+    evidence_relevance_ok: Optional[bool] = None
     task_owner_correct: Optional[bool] = None
     recommended_action_correct: Optional[bool] = None
+    expected_action_coverage: Optional[float] = None
+    unsupported_extra_actions: int = 0
+    escalation_correct: Optional[bool] = None
     predicted_gate: str
     expected_gate: str
     gate_correct: bool
@@ -184,7 +190,7 @@ class AblationReport(BaseModel):
     git_commit_sha: Optional[str] = None
     model_version: Optional[str] = None
     rule_mapping_version: str = "1.0.0"
-    scoring_version: str = "2.1.0-tier-c-decoupled"
+    scoring_version: str = "2.2.0-tier-c-semantic"
     variant: BenchmarkVariant
     execution_mode: ExecutionMode
     total_cases: int
