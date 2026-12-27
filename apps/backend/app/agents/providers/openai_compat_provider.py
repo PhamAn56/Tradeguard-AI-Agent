@@ -26,6 +26,8 @@ PRESETS: dict[str, dict[str, str]] = {
         "key_env": "GEMINI_API_KEY",
         "model_env": "TG_GEMINI_MODEL",
         "default_model": "gemini-3.8-flash",
+        "reasoning_env": "TG_GEMINI_REASONING",  # low keeps each call short; empty string disables
+        "default_reasoning": "low",
     },
     "openai_compat": {
         "base_url": "",  # TG_OPENAI_BASE_URL
@@ -116,7 +118,7 @@ def to_openai_tools(tools: list[dict]) -> list[dict]:
 
 class OpenAICompatProvider:
     def __init__(self, preset: str | None = None, model: str | None = None, max_tokens: int = 4000,
-                 timeout_s: float = 60, transport: Transport | None = None) -> None:
+                 timeout_s: float = 120, transport: Transport | None = None) -> None:
         self.preset = preset or selected_preset() or "gemini"
         p = PRESETS[self.preset]
         self.name = self.preset
@@ -125,6 +127,8 @@ class OpenAICompatProvider:
         self._key = (os.environ.get(p["key_env"]) or "").strip()
         self.max_tokens = max_tokens
         self.timeout_s = timeout_s
+        env_r = p.get("reasoning_env")
+        self.reasoning = (os.environ.get(env_r, p.get("default_reasoning", "")) if env_r else "").strip()
         self._transport = transport or _http_post
         if transport is None and not self._key:
             raise ProviderError(f"{p['key_env']} is not set")
@@ -140,6 +144,8 @@ class OpenAICompatProvider:
                                 "messages": to_openai_messages(system, messages)}
         if tools:
             body["tools"] = to_openai_tools(tools)
+        if self.reasoning:
+            body["reasoning_effort"] = self.reasoning
         if not self._key.isascii():
             raise ProviderError("api key contains non-ASCII characters")
         headers = {"Content-Type": "application/json", "Authorization": f"Bearer {self._key}"}
