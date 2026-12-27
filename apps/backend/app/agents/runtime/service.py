@@ -64,6 +64,27 @@ def _brief(state: dict, view: dict, ec: ExecutionContext, previous: Optional[dic
     return mask("\n".join(lines))
 
 
+def live_provider() -> Any:
+    """The configured live model provider, or a reason string when none is usable.
+
+    TG_AGENT_PROVIDER=gemini|openai_compat opts in to an OpenAI-compatible API; otherwise Anthropic."""
+    from app.agents.providers import openai_compat_provider as oc  # noqa: PLC0415
+
+    if oc.selected_preset():
+        if not oc.available():
+            return f"TG_AGENT_PROVIDER={oc.selected_preset()} but its key/model is not set"
+        try:
+            return oc.OpenAICompatProvider()
+        except ProviderError as e:
+            return str(e)
+    if anthropic_provider.available():
+        try:
+            return anthropic_provider.AnthropicProvider()
+        except ProviderError as e:
+            return str(e)
+    return "no LLM configured (set ANTHROPIC_API_KEY and install the 'agent' extra, or TG_AGENT_PROVIDER=gemini)"
+
+
 def pick_provider(variant: str, ws, provider: Optional[ModelProvider]) -> tuple[Any, str, str, Optional[str]]:
     """(provider, variant, provider_mode, note). provider_mode: live | injected | deterministic | deterministic_fallback.
 
@@ -72,13 +93,11 @@ def pick_provider(variant: str, ws, provider: Optional[ModelProvider]) -> tuple[
         return RuleSchedulerProvider(ws), "v1_75", "deterministic", None
     if provider is not None:
         return provider, "v2", "injected", None
-    if anthropic_provider.available():
-        try:
-            return anthropic_provider.AnthropicProvider(), "v2", "live", None
-        except ProviderError as e:
-            note = str(e)
+    live = live_provider()
+    if isinstance(live, str):
+        note = live
     else:
-        note = "no LLM configured (set ANTHROPIC_API_KEY and install the 'agent' extra)"
+        return live, "v2", "live", None
     return RuleSchedulerProvider(ws), "v1_75", "deterministic_fallback", f"fallback to V1.75: {note}"
 
 

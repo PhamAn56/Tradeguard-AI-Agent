@@ -599,13 +599,16 @@ class V2AgentAdapter:
             self.execution_mode = ExecutionMode.MOCKED_PROVIDER
             self.model_version = "mocked-smoke-v2"
         else:
-            if not anthropic_provider.available():
+            from app.agents.runtime.service import live_provider  # noqa: PLC0415
+
+            live = live_provider()
+            if isinstance(live, str):
                 raise RuntimeError(
-                    "Live Agent V2 requires ANTHROPIC_API_KEY and the 'agent' extra; "
+                    f"Live Agent V2 requires a configured live provider ({live}); "
                     "refusing to silently substitute V1.75 or mocked provider as live_llm."
                 )
             self.execution_mode = ExecutionMode.LIVE_LLM
-            self.model_version = getattr(anthropic_provider.AnthropicProvider(), "model", "anthropic-live")
+            self.model_version = f"{getattr(live, 'name', 'live')}:{getattr(live, 'model', 'unknown')}"
 
     def run_runtime_case(self, runtime_input: RuntimeCaseInput) -> VariantRunOutput:
         t0 = time.perf_counter()
