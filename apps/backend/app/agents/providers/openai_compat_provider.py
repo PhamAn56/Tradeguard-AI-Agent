@@ -25,7 +25,7 @@ PRESETS: dict[str, dict[str, str]] = {
         "base_url": "https://generativelanguage.googleapis.com/v1beta/openai",
         "key_env": "GEMINI_API_KEY",
         "model_env": "TG_GEMINI_MODEL",
-        "default_model": "gemini-2.5-flash",
+        "default_model": "gemini-3.8-flash",
     },
     "openai_compat": {
         "base_url": "",  # TG_OPENAI_BASE_URL
@@ -61,7 +61,8 @@ def _http_post(url: str, headers: dict, body: dict, timeout_s: float) -> dict:
     except urllib.error.HTTPError as e:
         detail = ""
         try:
-            detail = json.loads(e.read().decode()).get("error", {}).get("status", "") or ""
+            err = json.loads(e.read().decode()).get("error", {}) or {}
+            detail = f"{err.get('status', '')} {str(err.get('message', ''))[:160]}"
         except Exception:  # noqa: BLE001 - error body is optional detail only
             detail = ""
         raise ProviderError(f"HTTP {e.code} {detail}".strip()) from None
@@ -80,9 +81,15 @@ def to_openai_messages(system: str, messages: list[dict]) -> list[dict]:
         blocks = [b if isinstance(b, dict) else {"type": getattr(b, "type", "")} for b in content]
         if m["role"] == "assistant":
             text = "".join(b.get("text", "") for b in blocks if b.get("type") == "text")
-            calls = [{"id": b["id"], "type": "function",
-                      "function": {"name": b["name"], "arguments": json.dumps(b.get("input") or {})}}
-                     for b in blocks if b.get("type") == "tool_use"]
+            calls = []
+            for b in blocks:
+                if b.get("type") != "tool_use":
+                    continue
+                call = {"id": b["id"], "type": "function",
+                        "function": {"name": b["name"], "arguments": json.dumps(b.get("input") or {})}}
+                if b.get("extra_content"):  # Gemini 3 thought signature: must be replayed unchanged
+                    call["extra_content"] = b["extra_content"]
+                calls.append(call)
             msg: dict[str, Any] = {"role": "assistant", "content": text or None}
             if calls:
                 msg["tool_calls"] = calls
@@ -133,6 +140,8 @@ class OpenAICompatProvider:
                                 "messages": to_openai_messages(system, messages)}
         if tools:
             body["tools"] = to_openai_tools(tools)
+        if not self._key.isascii():
+            raise ProviderError("api key contains non-ASCII characters")
         headers = {"Content-Type": "application/json", "Authorization": f"Bearer {self._key}"}
         t = self.timeout_s if timeout_s is None else min(self.timeout_s, max(0.1, float(timeout_s)))
         r = self._transport(f"{self.base_url}/chat/completions", headers, body, t)
@@ -147,6 +156,7 @@ class OpenAICompatProvider:
                          stop={"tool_calls": "tool_use", "length": "max_tokens"}.get(choice.get("finish_reason"),
                                                                                      "end_turn"))
         turn.text = msg.get("content") or ""
+        blocks: list[dict] = [{"type": "text", "text": turn.text}] if turn.text else []
         for c in msg.get("tool_calls") or []:
             fn = c.get("function") or {}
             try:
@@ -155,6 +165,11 @@ class OpenAICompatProvider:
                 args = {"_unparsed_arguments": True}  # the tool schema check refuses it; never guessed
             if not isinstance(args, dict):
                 args = {}
-            turn.tool_calls.append(ToolCall(id=c.get("id") or f"call_{uuid.uuid4().hex[:12]}",
-                                            name=fn.get("name", ""), input=args))
+            call = ToolCall(id=c.get("id") or f"call_{uuid.uuid4().hex[:12]}", name=fn.get("name", ""), input=args)
+            turn.tool_calls.append(call)
+            block = {"type": "tool_use", "id": call.id, "name": call.name, "input": call.input}
+            if c.get("extra_content"):
+                block["extra_content"] = c["extra_content"]
+            blocks.append(block)
+        turn.raw_blocks = blocks  # replayed next turn with any provider signature kept
         return turn

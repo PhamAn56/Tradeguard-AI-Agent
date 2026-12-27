@@ -132,6 +132,8 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         print(f"    variant={r['variant']} model={r['model']} skills={r['skills']} stop={r['stop_reason']}"
               + (f"  ({r['note']})" if r.get("note") else ""))
+        if r["stop_reason"] in ("SYSTEM_FAILURE", "POLICY_DENIED", "BUDGET_EXHAUSTED") and r.get("stop_detail"):
+            print(f"    stop detail: {r['stop_detail'][:200]}")
         for ev in r["trace"]:
             if ev["kind"] == "tool":
                 print(f"      {ev['step']:>2} {ev['tool']:<20} {'ok ' if ev['ok'] else 'ERR'} {ev['detail'][:110]}")

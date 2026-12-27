@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 
 import pytest
+
 from app.agents.orchestrator.graph import Engine, default_registry
 from app.agents.providers import openai_compat_provider as oc
 from app.agents.providers.base import ProviderError
@@ -92,3 +93,18 @@ def test_gemini_runs_case3_through_the_harness(monkeypatch):
     assert "propose_fact" not in seen_tools[0] and "read_master" in seen_tools[1]
     denied = [e for e in r["trace"] if e["kind"] == "tool" and e["tool"] == "propose_fact"]
     assert denied and denied[0]["allowed"] is False and r["facts"] == []
+
+
+def test_gemini_thought_signature_is_replayed_and_non_ascii_key_refused(monkeypatch):
+    sig = {"google": {"thought_signature": "abc"}}
+    first = {"choices": [{"message": {"tool_calls": [{"id": "c1", "extra_content": sig,
+             "function": {"name": "read_ledger", "arguments": "{}"}}]}, "finish_reason": "tool_calls"}]}
+    p = oc.OpenAICompatProvider("gemini", transport=lambda *a: first)
+    turn = p.complete("s", [{"role": "user", "content": "x"}], [])
+    msgs = [{"role": "user", "content": "x"}, {"role": "assistant", "content": turn.assistant_blocks()}]
+    out = oc.to_openai_messages("s", msgs)
+    assert out[2]["tool_calls"][0]["extra_content"] == sig
+    monkeypatch.setenv("GEMINI_API_KEY", "khóa-sai")
+    bad = oc.OpenAICompatProvider("gemini")
+    with pytest.raises(ProviderError, match="non-ASCII"):
+        bad.complete("s", [{"role": "user", "content": "x"}], [])
