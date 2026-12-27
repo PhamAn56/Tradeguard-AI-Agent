@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import os
+import time
 import urllib.error
 import urllib.request
 import uuid
@@ -38,6 +39,8 @@ PRESETS: dict[str, dict[str, str]] = {
 }
 
 Transport = Callable[[str, dict, dict, float], dict]
+RETRY_STATUSES = ("HTTP 429", "HTTP 503")  # rate limit / overloaded: transient on free tiers
+RETRY_BACKOFF_S = (10.0, 30.0, 60.0)
 
 
 def selected_preset() -> str | None:
@@ -118,7 +121,8 @@ def to_openai_tools(tools: list[dict]) -> list[dict]:
 
 class OpenAICompatProvider:
     def __init__(self, preset: str | None = None, model: str | None = None, max_tokens: int = 4000,
-                 timeout_s: float = 120, transport: Transport | None = None) -> None:
+                 timeout_s: float = 120, transport: Transport | None = None,
+                 sleep: Callable[[float], None] = time.sleep, clock: Callable[[], float] = time.monotonic) -> None:
         self.preset = preset or selected_preset() or "gemini"
         p = PRESETS[self.preset]
         self.name = self.preset
@@ -130,10 +134,26 @@ class OpenAICompatProvider:
         env_r = p.get("reasoning_env")
         self.reasoning = (os.environ.get(env_r, p.get("default_reasoning", "")) if env_r else "").strip()
         self._transport = transport or _http_post
+        self._sleep, self._clock = sleep, clock
+        self.retries = 0
         if transport is None and not self._key:
             raise ProviderError(f"{p['key_env']} is not set")
         if not self.base_url or not self.model:
             raise ProviderError("base URL or model not configured")
+
+    def _post_with_retry(self, url: str, headers: dict, body: dict, t: float) -> dict:
+        """Retry 429/503 with backoff, never past this call's deadline (the Harness wall-time budget)."""
+        deadline = self._clock() + t
+        for wait in (*RETRY_BACKOFF_S, None):
+            try:
+                return self._transport(url, headers, body, max(0.1, deadline - self._clock()))
+            except ProviderError as e:
+                transient = str(e).startswith(RETRY_STATUSES)
+                if not transient or wait is None or self._clock() + wait + 1.0 >= deadline:
+                    raise
+                self.retries += 1
+                self._sleep(wait)
+        raise ProviderError("retry_exhausted")  # unreachable
 
     def complete(self, system: str, messages: list[dict], tools: list[dict], *,
                  max_tokens: int | None = None, timeout_s: float | None = None) -> ModelTurn:
@@ -150,7 +170,7 @@ class OpenAICompatProvider:
             raise ProviderError("api key contains non-ASCII characters")
         headers = {"Content-Type": "application/json", "Authorization": f"Bearer {self._key}"}
         t = self.timeout_s if timeout_s is None else min(self.timeout_s, max(0.1, float(timeout_s)))
-        r = self._transport(f"{self.base_url}/chat/completions", headers, body, t)
+        r = self._post_with_retry(f"{self.base_url}/chat/completions", headers, body, t)
         try:
             choice = r["choices"][0]
             msg = choice.get("message") or {}

@@ -715,7 +715,7 @@ class V2AgentAdapter:
                 notes=(
                     "Mocked V2 provider on canonical S4 Policy Gate (dev smoke only — NOT live LLM)"
                     if self.execution_mode == ExecutionMode.MOCKED_PROVIDER
-                    else "Live Anthropic V2 agent on canonical S4 Policy Gate"
+                    else f"Live V2 agent ({self.model_version}) on canonical S4 Policy Gate"
                 ),
             )
         finally:

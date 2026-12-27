@@ -108,3 +108,31 @@ def test_gemini_thought_signature_is_replayed_and_non_ascii_key_refused(monkeypa
     bad = oc.OpenAICompatProvider("gemini")
     with pytest.raises(ProviderError, match="non-ASCII"):
         bad.complete("s", [{"role": "user", "content": "x"}], [])
+
+
+def test_rate_limit_is_retried_within_deadline_then_fails_safe():
+    calls, slept, now = [], [], [0.0]
+
+    def flaky(url, headers, body, t):
+        calls.append(t)
+        if len(calls) < 3:
+            raise ProviderError("HTTP 429 RESOURCE_EXHAUSTED")
+        return reply(text="ok")
+
+    def sleep(s):
+        slept.append(s)
+        now[0] += s
+    p = oc.OpenAICompatProvider("gemini", transport=flaky, sleep=sleep, clock=lambda: now[0])
+    assert p.complete("s", [{"role": "user", "content": "x"}], [], timeout_s=200).text == "ok"
+    assert slept == [10.0, 30.0] and p.retries == 2
+    # deadline too short for a retry: fails as SYSTEM_FAILURE instead of waiting past the budget
+    p2 = oc.OpenAICompatProvider("gemini", transport=lambda *a: (_ for _ in ()).throw(ProviderError("HTTP 503")),
+                                 sleep=sleep, clock=lambda: now[0])
+    with pytest.raises(ProviderError):
+        p2.complete("s", [{"role": "user", "content": "x"}], [], timeout_s=5)
+    # non-transient errors are never retried
+    p3 = oc.OpenAICompatProvider("gemini", transport=lambda *a: (_ for _ in ()).throw(ProviderError("HTTP 400")),
+                                 sleep=sleep, clock=lambda: now[0])
+    with pytest.raises(ProviderError, match="400"):
+        p3.complete("s", [{"role": "user", "content": "x"}], [], timeout_s=200)
+    assert p3.retries == 0
