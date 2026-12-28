@@ -275,14 +275,13 @@ def default_extraction_provider() -> tuple[Optional[ModelProvider], str]:
 
     Never hardcodes API keys; returns (None, reason) for safe fallback when unavailable.
     """
-    import os  # noqa: PLC0415
-
     from app.agents.providers import anthropic_provider  # noqa: PLC0415
+    from app.core.provider_types import resolve_extraction_model  # noqa: PLC0415
 
     if not anthropic_provider.available():
         return None, "unavailable:ANTHROPIC_API_KEY_or_sdk_missing"
-    model = os.environ.get("TG_EXTRACTION_MODEL", anthropic_provider.DEFAULT_EXTRACTION_MODEL)
     try:
+        model = resolve_extraction_model()
         prov = anthropic_provider.AnthropicProvider(model=model, max_tokens=1500, timeout_s=30)
         return prov, f"configured:{prov.model}"
     except ProviderError as err:

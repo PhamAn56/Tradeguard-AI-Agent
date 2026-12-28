@@ -11,31 +11,55 @@ import os
 from typing import Any
 
 from app.agents.providers.base import ModelTurn, ProviderError, ToolCall
-
-DEFAULT_AGENT_MODEL = "claude-sonnet-5-5"
-DEFAULT_EXTRACTION_MODEL = "claude-haiku-5-5"
+from app.core.provider_types import (
+    DEFAULT_AGENT_MODEL,
+    DEFAULT_EXTRACTION_MODEL,
+    has_api_key,
+    resolve_agent_model,
+)
 
 
 class AnthropicProvider:
     name = "anthropic"
 
     def __init__(self, model: str | None = None, max_tokens: int = 8000, client: Any = None, timeout_s: float = 60):
-        self.model = model or os.environ.get("TG_AGENT_MODEL", DEFAULT_AGENT_MODEL)
+        self.model = resolve_agent_model(model)
         self.max_tokens = max_tokens
+        self.timeout_s = timeout_s
         if client is None:
             try:
                 import anthropic  # noqa: PLC0415 -- optional dependency
             except ImportError as e:
                 raise ProviderError("anthropic package not installed (pip install -e '.[agent]')") from e
-            if not os.environ.get("ANTHROPIC_API_KEY"):
+            if not has_api_key("ANTHROPIC_API_KEY"):
                 raise ProviderError("ANTHROPIC_API_KEY is not set")
-            client = anthropic.Anthropic(timeout=timeout_s, max_retries=1)
+            # Disable silent SDK retries so cumulative wall-time and cost budgets are controlled explicitly
+            client = anthropic.Anthropic(timeout=timeout_s, max_retries=0)
         self.client = client
 
-    def complete(self, system: str, messages: list[dict], tools: list[dict]) -> ModelTurn:
+    def complete(
+        self,
+        system: str,
+        messages: list[dict],
+        tools: list[dict],
+        *,
+        max_tokens: int | None = None,
+        timeout_s: float | None = None,
+    ) -> ModelTurn:
+        eff_max_tokens = self.max_tokens if max_tokens is None else max_tokens
+        if eff_max_tokens <= 0:
+            raise ProviderError("non_positive_max_tokens")
+        kwargs: dict[str, Any] = {
+            "model": self.model,
+            "max_tokens": eff_max_tokens,
+            "system": system,
+            "messages": messages,
+            "tools": tools,
+        }
+        if timeout_s is not None:
+            kwargs["timeout"] = min(self.timeout_s, max(0.1, float(timeout_s)))
         try:
-            r = self.client.messages.create(model=self.model, max_tokens=self.max_tokens, system=system,
-                                            messages=messages, tools=tools)
+            r = self.client.messages.create(**kwargs)
         except Exception as e:  # noqa: BLE001
             raise ProviderError(type(e).__name__) from e
         turn = ModelTurn(tokens_in=getattr(r.usage, "input_tokens", 0), tokens_out=getattr(r.usage, "output_tokens", 0),
@@ -50,7 +74,7 @@ class AnthropicProvider:
 
 
 def available() -> bool:
-    if not os.environ.get("ANTHROPIC_API_KEY"):
+    if not has_api_key("ANTHROPIC_API_KEY"):
         return False
     try:
         import anthropic  # noqa: F401,PLC0415

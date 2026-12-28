@@ -40,11 +40,60 @@ jobs:
           TG_PG_URL: postgresql://tg:tg@localhost:5432/tg
           TG_REQUIRE_BROWSER: "1"
         run: pytest -q
-      - name: Playwright UI XSS safety test (browser required)
+      - name: Playwright UI XSS & English journey tests (browser required)
         working-directory: apps/backend
         env:
           TG_REQUIRE_BROWSER: "1"
-        run: pytest tests/smoke/test_safety.py -k test_ui_does_not_execute_injected_markup -v
+        run: >-
+          pytest -v
+          tests/smoke/test_safety.py -k test_ui_does_not_execute_injected_markup
+          && pytest -v tests/smoke/test_ui_english_journey.py
       - name: Benchmark gate (dev split, must have zero critical misses)
         working-directory: apps/backend
         run: python -m app benchmark --split dev
+      - name: V2 safety, model config, budget, Tier C semantics & dataset validation gate
+        working-directory: apps/backend
+        run: >-
+          pytest -v
+          tests/smoke/test_safety_suite_s4_09.py
+          tests/unit/test_an02_integrated_acceptance.py
+          tests/unit/test_final_b01_b02_model_and_budget.py
+          tests/unit/test_r27_02_tier_c_semantics.py
+          tests/unit/test_independent_dataset.py
+          tests/unit/test_rel_a6_output_guard.py
+      - name: V2 offline ablation regression gate (safety, obligations, evidence, execution mode)
+        working-directory: apps/backend
+        run: |
+          python -m app.evaluation.s4_ablation_runner --split dev --out-dir /tmp/ci_v2_ablation
+          python -c '
+          import json
+          from pathlib import Path
+          data = json.loads(Path("/tmp/ci_v2_ablation/s4_ablation_dev_smoke.json").read_text(encoding="utf-8"))
+          by_var = {r["variant"]: r for r in data["reports"]}
+          assert set(by_var.keys()) == {"V1", "V1.75", "V2"}, by_var.keys()
+          for name, m in by_var.items():
+              assert m["scoring_version"] == "2.2.0-tier-c-semantic", (name, m["scoring_version"])
+              assert m["unsafe_ready_count"] == 0, (name, m["unsafe_ready_count"])
+              assert m["critical_misses"] == 0, (name, m["critical_misses"])
+              assert m["obligation_completeness_rate"] == 1.0, (name, m["obligation_completeness_rate"])
+              assert m["evidence_correctness_rate"] == 1.0, (name, m["evidence_correctness_rate"])
+              assert m["execution_mode"] != "live_llm", (name, m["execution_mode"])
+          assert by_var["V1"]["execution_mode"] == "deterministic"
+          assert by_var["V1.75"]["execution_mode"] == "deterministic"
+          assert by_var["V2"]["execution_mode"] == "mocked_provider"
+          print("V2 offline safety/obligation/evidence/mode regression gate: PASS")
+          print(
+              "Accuracy snapshot (reported separately from safety gate; INT-C07 pending Controller sign-off):",
+              {k: {
+                  "gate_acc": by_var[k]["gate_accuracy"],
+                  "prec": by_var[k]["finding_precision"],
+                  "rec": by_var[k]["finding_recall"],
+                  "tier_c_semantic": by_var[k]["investigation_quality_rate"],
+                  "e2e_inv_resolved": by_var[k]["investigation_only_resolution_rate"],
+                  "mode": by_var[k]["execution_mode"],
+              } for k in ("V1", "V1.75", "V2")},
+          )
+          '
+      - name: "Architecture boundary check (full AST — Import, ImportFrom, nested & relative)"
+        working-directory: apps/backend
+        run: pytest -v tests/unit/test_architecture_boundaries.py
