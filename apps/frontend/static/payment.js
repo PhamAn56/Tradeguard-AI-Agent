@@ -215,6 +215,18 @@
   // Server-computed: the requested V2 agent did not run live. Template tasks alone do not make a run a fallback.
   const isFallbackMode = (agent) => agent?.fallback_used === true;
 
+  // A PENDING rule never ran, so the ledger has no message for it: name those rules in one line, not as blanks.
+  const openFindings = (o) => {
+    const open = Array.isArray(o?.open) ? o.open : [];
+    const notRun = open.filter((f) => !f.message && f.status === "PENDING").map((f) => f.rule_id);
+    const rows = open.filter((f) => f.message || f.status !== "PENDING").map((f) => ({ ...f, message: f.message || f.rule_id }));
+    if (notRun.length) {
+      const ids = notRun.join(", ");
+      rows.push({ message: isEn() ? `${notRun.length} check${notRun.length > 1 ? "s" : ""} not run yet: ${ids}` : `${notRun.length} kiểm tra chưa chạy được: ${ids}` });
+    }
+    return rows;
+  };
+
   const collectBlockingReasons = (d, a) => {
     const items = [];
     const seen = new Set();
@@ -239,11 +251,10 @@
 
     Object.entries(d.obligations || {}).forEach(([oid, o]) => {
       if (o && (o.status === "FAILED" || o.status === "BLOCKED")) {
-        const openList = Array.isArray(o.open) ? o.open : [];
+        const openList = openFindings(o);
         if (openList.length) {
           openList.forEach((f) => {
-            const msg = f.message || f.rule_id || tr(OBLIGATION_VI, oid);
-            push(`${tr(OBLIGATION_VI, oid)}: ${msg}`, f.rule_id || oid);
+            push(`${tr(OBLIGATION_VI, oid)}: ${f.message}`, f.rule_id || oid);
           });
         } else {
           push(`${tr(OBLIGATION_VI, oid)} chưa đạt`, oid);
@@ -299,7 +310,7 @@
     if (!rows.length) {
       Object.entries(d.obligations || {}).forEach(([oid, o]) => {
         if (!o || (o.status !== "FAILED" && o.status !== "BLOCKED")) return;
-        const openList = Array.isArray(o.open) ? o.open : [];
+        const openList = openFindings(o);
         if (openList.length) {
           openList.forEach((f) => {
             rows.push({
@@ -570,8 +581,8 @@
                   </div>
                   <span class="badge ${verdictBadgeClass(o.status)}">${esc(tr(OBL_STATUS_VI, o.status))}</span>
                 </div>
-                ${(o.open || []).length
-                  ? `<ul class="pay-obl-open">${o.open.map((f) => `<li>${esc(f.message)}${f.subject ? ` · <span class="muted">${esc(f.subject)}</span>` : ""}</li>`).join("")}</ul>`
+                ${openFindings(o).length
+                  ? `<ul class="pay-obl-open">${openFindings(o).map((f) => `<li>${esc(f.message)}${f.subject ? ` · <span class="muted">${esc(f.subject)}</span>` : ""}</li>`).join("")}</ul>`
                   : `<p class="muted pay-obl-clean">${L("Không có điểm mở.", "No open findings.")}</p>`}
                 <details>
                   <summary>${(o.rule_results || []).length} ${L("quy tắc và bằng chứng", "rules & evidence")}</summary>
