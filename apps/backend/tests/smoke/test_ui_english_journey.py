@@ -141,3 +141,36 @@ def test_r27_03_english_and_vietnamese_demo_journey_in_chromium(tmp_path):
     finally:
         srv.should_exit = True
         th.join(timeout=5)
+
+
+def test_missing_bill_of_lading_names_unrun_checks_instead_of_blank_findings(tmp_path):
+    """Demo case 4 on a clean DB: rules that could not run have no message, so the UI must name them itself.
+
+    Own DB on purpose: a dossier for an invoice that is already stored reuses its earlier bill of lading."""
+    playwright = _load_playwright_sync_api()
+    app = create_app(str(tmp_path / "ui_missing_bl.sqlite"))
+    pdfs = [p for p in sorted((PDF_FIX / "case1_clean").glob("*.pdf")) if "bill_of_lading" not in p.name]
+    assert len(pdfs) == 4
+    rid = _seed_v2_case(TestClient(app), "SUP-VN-ANPHU", "INV-APG-2611", "13195.00", pdfs)
+    rules = "RULE-012, RULE-013, RULE-015, RULE-019"
+
+    url, srv, th = _start_server(app)
+    try:
+        with playwright.sync_playwright() as p:
+            browser = _launch_chromium(p)
+            page = browser.new_page()
+            page.set_default_timeout(10_000)
+            page.goto(url, wait_until="networkidle")
+            for lang, expected in (("en", f"4 checks not run yet: {rules}"), ("vi", f"4 kiểm tra chưa chạy được: {rules}")):
+                page.evaluate("(l) => window.NC_I18N.setLang(l)", lang)
+                page.goto(f"{url}/?{lang}#/payment/{rid}", wait_until="networkidle")
+                page.wait_for_selector("article.pay-summary-card")
+                bullets = [t.strip() for t in page.locator(".pay-obl-open li").all_inner_texts()]
+                assert "" not in bullets
+                assert expected in bullets
+                assert any("BILL_OF_LADING" in t for t in bullets)  # the actual cause stays visible
+                assert expected in page.locator(".pay-block-box").inner_text()
+            browser.close()
+    finally:
+        srv.should_exit = True
+        th.join(timeout=5)
