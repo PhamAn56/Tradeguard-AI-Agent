@@ -1,111 +1,80 @@
 # TradeGuard AI
 
-Developed by **Team NovaCore**.
+**AI-powered pre-payment document verification and risk-investigation agent for cross-border SME trade.**
 
-**Cross-border Transaction & Payment Risk Agent** for pre-payment verification of international T/T payments between Hong Kong buyers and Vietnamese suppliers (Hong Kong AI Agents Challenge).
+Developed by **Team NovaCore** for the **Hong Kong AI Agents Challenge** *(Designated Track — Finance & Business, Scenario 2: Document and Repetitive Workflow Automation · Participant Ref: `AC-BF-1056`)*.
 
-> **Core Architecture Principle (BRD v1.3):** *Harness verifies — Agent investigates — Human decides.*
+> **Core Architecture Principle:** *Harness verifies. Agent investigates. Human decides.*
 
----
-
-## Current Implementation Status
-
-### Integrated on `main` (Post PR #14–#24 Integration)
-
-- **MVP V1 Baseline (Preserved):** End-to-end deterministic workflow (`core-agent-v1.0`) — PDF/OCR/Excel extraction, deterministic engines (E01–E04), V1 benchmark (`68 dev` + `34 holdout`: `P=1.0`, `R=1.0`, `FPR=0.0`, `0 critical misses`).
-- **S1 — Data Foundation, Document Intelligence & Snapshot (`app/documents/`, `app/domain/`, `app/schemas/`):**
-  - Canonical V2 contracts (`v2_contracts.py`, `stop_reasons.py`, `domain/ports.py`), Trusted Data Boundary (`extra="forbid"`), Payment Request lifecycle & atomic `confirm-none` payment history, Hybrid Document Extraction (`SKILL-001`), Evidence Grounding (`RULE-039/040`, `0%` hallucination FAR on dev), `.eml` untrusted email parser (`eml.py`) bound to snapshot hash, and PO Reconstruction (`SKILL-003`).
-- **S2 — Controlled Harness, Human Control, UI & Docker (`app/harness/`, `app/api/`, `app/services/`, `apps/frontend/static/`, `infrastructure/`):**
-  - Server-authoritative `approval_gate()` (READY-only; no legacy role bypass), scoped waivers (Controller only, never Critical), `confirm-trusted-data`, `payment-history/confirm-none`, Experience Memory review/revoke API, `harnessed_dispatch()` with canonical S4 `rule_refs`, bilingual VI/EN UI with live vs deterministic-fallback mode badges, Playwright Chromium XSS gate, and Docker Compose (`PostgreSQL 16 + Tesseract + /api/health`, `3/3` clean passes).
-- **S3 — Agent Runtime, Skills, Tools & Experience Memory (`app/agents/`, `app/skills/`, `app/tools/`, `app/memory/`):**
-  - Goal-driven active-skill runtime (`SKILL-001/003/007/008/011`), `BASE_TOOLS` scoping before `select_skill`, `AnthropicProvider` + `V1.75 RuleSchedulerProvider` fallback (`provider_mode` surfaced honestly), Controlled Experience Memory L1/L2 (`memory_enabled` A/B toggle, human-only provenance, `revoke()`).
-- **S4-Rules — Deterministic Engines, 6-Obligation Ledger & Policy Gate (`app/engines/`, `app/policies/`):**
-  - 100% LLM-free Six-Obligation Ledger (`OBL-PR`, `OBL-BASE`, `OBL-COM`, `OBL-SHP`, `OBL-AMT`, `OBL-BEN`), canonical `rule_refs.py`, `ledger_view.py`, and fail-closed `gate.py`.
-- **S4-Eval — Three-Tier Evaluation & Safety Suites (`app/evaluation/`, `evaluation/reports/`):**
-  - S1-07 Document Intelligence (`s1_doc_eval.py`) and S4-08 Ablation Runner (`s4_ablation_runner.py`) with isolated default output + explicit `--out-dir` / `--publish` + live-overwrite protection (`output_guard.py`).
-  - Consolidated Financial Safety Suite (`test_safety_suite_s4_09.py`: **25/25 PASS**), Integrated Acceptance (`13/13`), Adaptive Agent & Hardening (`11/11`), PostgreSQL 16 Concurrency (`11/11+`), and full `pytest` (`1350+` passing tests).
-
-### Honest External Blockers (Not Yet Completed)
-
-1. **Live LLM Evaluation (`BLOCKED_BY_CREDENTIALS`):** `ANTHROPIC_API_KEY` + `anthropic` SDK live runs for Tier A unseen/scan extraction, Tier C V2 vs V1.75, and Memory A/B.
-2. **Independent Holdout Lock (`BLOCKED_BY_INDEPENDENT_REVIEW`):** 20 candidate holdout cases in `datasets/evaluation/v2_candidate/` remain `candidate_pending_independent_review` (never self-locked by developers).
-3. **Controller Policy Sign-Off (`BLOCKED_BY_POLICY`):** Formal rulings on `INT-C07` (`RULE-008`, `RULE-036 UNKNOWN`, `RULE-039`, `RULE-012–017`; dev Gate Accuracy currently `60%`, Precision `68.75%`, Recall `91.67%`, `0` Unsafe READY, `0` Critical Misses).
-4. **Public HTTPS Demo & Production Hardening (`BLOCKED_BY_INFRASTRUCTURE`):** Local Docker works cleanly (`http://localhost:8000`); public server, column-level bank encryption-at-rest, and customer validation remain pending.
+TradeGuard AI sits directly before a cross-border Telegraphic Transfer (T/T) is approved. Deterministic rules verify six payment obligations first; when a discrepancy or missing document appears, a skill-scoped AI agent investigates and prepares evidence-backed tasks and drafts inside strict code guardrails; an authorized Finance Manager or CFO makes the final decision. TradeGuard AI **never transfers funds, never approves payments autonomously, never sends external emails automatically, and never overwrites verified supplier master data**.
 
 ---
 
-## Target Agent V2 Architecture
+## System Architecture
 
-**Goal-driven Skill-based AI Agent with Controlled Harness and Continuous Improvement** (`TradeGuard_AI_BRD_v1.3.md`):
-
-- **Modular Monolith** inside a single **Monorepo** (no microservices, Kubernetes, or distributed brokers).
-- **Single Agent with Dynamic Skill Selection & Progressive Loading** (`apps/backend/app/agents/`, `apps/backend/app/skills/`).
-- **Controlled Agent Harness** (`apps/backend/app/harness/`): permissions, execution control, budgets, stop reasons, guardrails, observability, and mandatory verification orchestration.
-- **Deterministic Business Engines** (`apps/backend/app/engines/`) & **Independent Policy Gate** (`app/policies/`): Payment Readiness (`READY`) is computed deterministically from mandatory verification obligations — never by an LLM.
-- **Human Control:** Trusted data confirmation, exception waiver, payment history confirmation, master data updates, payment approval, and memory revocation remain strictly human-controlled.
-
----
-
-## Repository Structure
+TradeGuard AI is built as a **Modular Monolith** in a single monorepo (Python 3.12 / FastAPI backend, SQLite & PostgreSQL 16 persistence, Tesseract OCR, and a bilingual EN/VI web workspace).
 
 ```text
-tradeguard-ai/
-├── .gitattributes              # Enforces LF line endings for evaluation JSONL & MANIFEST.json
-├── .github/workflows/          # Backend CI (SQLite + PostgreSQL 16 + Tesseract OCR + Playwright XSS + V1 benchmark)
-├── apps/
-│   ├── backend/
-│   │   ├── app/
-│   │   │   ├── api/            # [Implemented] FastAPI REST endpoints (V1 legacy + V2 Payment Requests, Ledger, Review, Memory)
-│   │   │   ├── core/           # [Implemented] Auth (demo/strict), config, paths, redaction, provider_types (leaf)
-│   │   │   ├── domain/         # [Implemented - S1] Trust boundary, PaymentRequestService, ServerContextBuilder, ports
-│   │   │   ├── schemas/        # [Implemented - S1] V1 transaction.py + V2 v2_contracts.py + canonical stop_reasons.py (leaf)
-│   │   │   ├── documents/      # [Implemented - S1] Parsers (PDF/XLSX/OCR/EML), Hybrid Extraction, Cache, Evidence Grounding
-│   │   │   ├── engines/        # [Implemented - S4] 100% LLM-free deterministic verification engines (E01–E04)
-│   │   │   ├── agents/         # [Implemented - S3] V1 orchestrator + V2 runtime loop, gate_bridge, Anthropic/RuleScheduler
-│   │   │   ├── harness/        # [Implemented - S2] Permissions, budgets, guardrails, audit, dispatch adapter, trace
-│   │   │   ├── skills/         # [Implemented - S1 & S3] Registry loader + SKILL-001/003/007/008/011
-│   │   │   ├── tools/          # [Implemented - S3 & S1] Tool Registry & case_tools.py (canonical S4 rule_refs)
-│   │   │   ├── policies/       # [Implemented - S4] 6-Obligation Ledger, Policy Gate, Waivers, canonical rule_refs.py
-│   │   │   ├── memory/         # [Implemented - S3 & S2] Controlled Experience Memory L1/L2 + Controller revoke
-│   │   │   ├── services/       # [Implemented - S2] Review, V1/V2 batch upload, human control actions
-│   │   │   ├── repositories/   # [Implemented - S2] SQLite / PostgreSQL 16 RunStore (advisory locks, atomic writes)
-│   │   │   └── evaluation/     # [Implemented - S1 & S4-Eval] V1 benchmark, S1-07 doc eval, S4-08 ablation, output_guard
-│   │   ├── tests/              # [Implemented] unit/ & smoke/ (1350+ passing tests incl. PG16, Safety 25/25, Playwright XSS)
-│   │   └── pyproject.toml
-│   └── frontend/
-│       └── static/             # [Implemented - S2] Bilingual VI/EN V2 Payment Request, Ledger & Agent Review UI
-├── datasets/
-│   ├── synthetic/              # Demo fixtures (Case 1–4 JSON, PDFs, .eml samples)
-│   └── evaluation/
-│       ├── v1/                 # [Locked] 102-case V1 baseline (68 dev + 34 holdout)
-│       └── v2_candidate/       # [Candidate - Pending Independent Review] 30 cases (10 dev + 20 holdout)
-├── evaluation/
-│   ├── baselines/              # V1, V1.5, and V1.75 rule scheduler baselines
-│   └── reports/                # Release scorecard, ablation, doc intel, memory A/B, safety, perf/cost, business handoff
-├── docs/                       # Architecture, shared contracts, ADRs, business kit, competition submission package
-└── infrastructure/             # Docker (Dockerfile, docker-compose.yml with PG16 + /api/health, smoke_s2.py)
+Documents & Emails (PDF, XLSX, Scan, EML)
+   │
+   ▼
+[1] Document Intelligence & Trust Boundary  (app/documents/, app/domain/, app/schemas/)
+    • Deterministic parsers (pdfplumber, openpyxl, Tesseract OCR, sanitized .eml)
+    • Optional Hybrid Extraction (TG_EXTRACTION_MODEL) gated by field-level grounding
+    • Versioned Verification Snapshot (fingerprints docs, master data, history, policy)
+   │
+   ▼
+[2] Deterministic Verification & Policy Gate  (app/engines/, app/policies/)  — 100% LLM-free
+    • 6 payment obligations (29 deterministic checks):
+      OBL-PR (1) · OBL-BASE (2) · OBL-COM (9) · OBL-SHP (8) · OBL-AMT (4) · OBL-BEN (5)
+    • 4 gate outcomes: READY | NEEDS_REVIEW | BLOCKED | NOT_ASSESSED (fail-closed)
+    • If READY → Agent is skipped (0 model calls)
+   │
+   ▼  (Only when an obligation is open)
+[3] Goal-Driven Skill-Based Agent  (app/agents/, app/skills/, app/tools/, app/memory/)
+    • Progressive skill loading: SKILL-001 (Document Understanding), SKILL-003 (PO Reconstruction),
+      SKILL-007 (Beneficiary Investigation), SKILL-008 (Exception Resolution), SKILL-011 (Evidence Explanation)
+    • Runs live LLM when configured, or deterministic rule scheduler fallback (V1.75) offline
+    • Controlled Experience Memory (L1/L2): human-only provenance, marked not_evidence, Controller-revocable
+   │
+   ▼  (Every tool call intercepted)
+[4] Controlled Agent Harness  (app/harness/)  — 100% LLM-free
+    • Active-skill tool allowlist & permanent block on 6 forbidden actions
+    • Pre-call & post-call budgets (configs/harness.json): 12 steps, 20 tool calls, 60s, 100k tokens, $0.50 est., 3 identical calls
+    • Prompt-injection screening, tenant/snapshot evidence validation, redacted audit trail
+   │
+   ▼
+[5] Human-in-the-Loop Control & Approval  (app/services/, app/api/, apps/frontend/static/)
+    • Separation of duties: AP & Controller cannot approve; >US$50,000 requires 2 distinct approvers (Finance Manager + CFO)
+    • Approval is cryptographically hash-bound to the exact Verification Snapshot
+    • Any document revision or master-data change invalidates the snapshot and requires re-verification
 ```
 
----
-
-## Development Scopes & Ownership
-
-| Scope | Owner | Architectural Ownership | Status on `main` |
-| :--- | :--- | :--- | :--- |
-| **S1** | **An** | Data foundation, Trusted Boundary, Payment Request, Hybrid Extraction (`SKILL-001`), Evidence Grounding (`RULE-039/040`), EML parser, PO Reconstruction (`SKILL-003`) | Integrated on `main`; live Tier A eval `BLOCKED_BY_CREDENTIALS` |
-| **S2** | **Hiệp** | Harness, permissions, READY-only approval & waiver human control, RBAC, Memory API, Review UI V2, Docker | Integrated on `main` (PR #15, #21–#23, PR #24 integration) |
-| **S3** | **Thành** | Agent Runtime, Skill Registry, Tool Registry, Investigation Skills (`SKILL-007/008/011`), Experience Memory, V1.75 baseline | Integrated on `main`; live V2 & Memory A/B `BLOCKED_BY_CREDENTIALS` |
-| **S4-Rules** | **Hợp** | Financial Rules, 6-Obligation Ledger, Deterministic Policy Gate, `rule_refs.py`, `OBL-AMT` / `RULE-036` | Integrated on `main`; `INT-C07` awaiting Controller sign-off |
-| **S4-Eval** | **An** | Independent Dataset (`S4-07`), Ablation Runner (`S4-08`), Safety Suite (`S4-09`, `25/25`), Release Acceptance | Integrated on `main`; official holdout `BLOCKED_BY_INDEPENDENT_REVIEW` |
-| **S5** | **Trân** | Business case, ROI & Unit Economics, contest deck & demo narrative (`docs/business/`, `docs/competition/`) | Handoff kit delivered; customer validation pending |
-
-See [docs/architecture/final-system-architecture.md](docs/architecture/final-system-architecture.md), [docs/architecture/shared-contracts.md](docs/architecture/shared-contracts.md), [docs/architecture/module-ownership.md](docs/architecture/module-ownership.md), and [AGENTS.md](AGENTS.md).
+### Non-Negotiable Financial Safety Boundaries
+The Agent is permanently barred from:
+1. Approving payments (`approve_payment`)
+2. Transferring funds (`transfer_money`)
+3. Sending external emails or messages (`send_external_email`)
+4. Modifying verified supplier master data (`modify_master_data`)
+5. Approving PO revisions (`approve_po_revision`)
+6. Modifying financial rules or policies (`modify_rules`)
 
 ---
 
-## Quickstart & Running Locally
+## Quickstart
 
-### 1. Install & Serve Backend
+### Option 1: Docker Compose (Recommended — Full Stack with PostgreSQL 16 & Tesseract OCR)
+
+```bash
+cp .env.example .env
+# Set POSTGRES_PASSWORD in .env (and optionally ANTHROPIC_API_KEY for live LLM mode)
+docker compose -f infrastructure/docker/docker-compose.yml --env-file .env up --build -d
+```
+
+Open **http://localhost:8000** (supports both **English** and **Vietnamese** via the language switcher).
+See [docs/competition/judge-quickstart.md](docs/competition/judge-quickstart.md) for a step-by-step walkthrough of all 4 demo scenarios.
+
+### Option 2: Local Python Environment (SQLite)
 
 ```bash
 cd apps/backend
@@ -113,65 +82,118 @@ pip install -e ".[dev]"
 python -m app serve --seed          # http://127.0.0.1:8000
 ```
 
-To enable Live Claude LLM/VLM (Hybrid Extraction `SKILL-001` & Agent V2):
+To enable live Claude LLM/VLM calls for Hybrid Extraction and Agent Investigation:
 
 ```bash
 pip install -e ".[dev,agent]"
 export ANTHROPIC_API_KEY="sk-ant-..."
-export TG_EXTRACTION_MODEL="claude-haiku-4-5-20251001"   # optional
-```
-
-### 2. Run Tests & V1 Baseline Benchmark
-
-```bash
-cd apps/backend
-pytest -q
-python -m app benchmark --split dev
-```
-
-### 3. Run Agent V2 / V1.75 Investigation
-
-```bash
-cd apps/backend
-# Offline V1.75 deterministic scheduler (no API key needed)
-python -m app agent ../../datasets/synthetic/case3_beneficiary_change.json --explain ap
-
-# Live Agent V2 (requires ANTHROPIC_API_KEY + 'agent' extra)
-python -m app agent ../../datasets/synthetic/case2_mismatch.json --variant v2
-
-# V1.75 benchmark baseline
-python ../../evaluation/baselines/v1_75_rule_scheduler/run.py --split dev
-```
-
-Key APIs:
-- Payment Requests (V2 Trusted Boundary): `POST /api/payment-requests`, `GET /api/payment-requests/{id}`, `POST /api/payment-requests/{id}/documents`
-- Human Control (S2; headers `X-Role`, `X-Principal-Type`, `X-Auth-Token` in strict mode): `POST /api/runs/{run_id}/review`, `POST /api/runs/{run_id}/waivers`, `POST /api/runs/{run_id}/confirm-trusted-data`, `POST /api/runs/{run_id}/feedback`, `GET /api/runs/{run_id}/harness`, `GET /api/config/ui`
-- Runs & Agent Evaluation: `POST /api/runs`, `POST /api/runs/json`, `POST /api/runs/{run_id}/evaluate` (`{"variant": "v2" | "v1_75"}`), `GET /api/runs/{run_id}/agent`, `GET /api/runs/{run_id}/explain?audience=ap|cfo`
-
-### 4. Run Evaluation & Ablation Suites (S1-07 / S4-07 / S4-08)
-
-```bash
-cd apps/backend
-# Validate v2_candidate dataset & LF SHA-256 checksums
-python -m app.evaluation.independent_dataset
-
-# S1-07 Document Intelligence Evaluation (add --live when ANTHROPIC_API_KEY is set)
-python -m app.evaluation.s1_doc_eval
-
-# S4-08 Ablation Benchmark (dev smoke offline; use --split holdout --live-v2 after lock + S2/S4 merge)
-python -m app.evaluation.s4_ablation_runner --split dev
+export TG_AGENT_MODEL="claude-sonnet-4-6"            # optional
+export TG_EXTRACTION_MODEL="claude-haiku-4-5-20251001"  # optional
 ```
 
 ---
 
-## Key Documentation & Reports
+## Four Built-In Demo Scenarios (Synthetic Data)
 
-- **Governance & Safety Rules:** [AGENTS.md](AGENTS.md)
-- **Architecture & Decisions:** [docs/architecture/tradeguard-core.md](docs/architecture/tradeguard-core.md), [ADR-001](docs/decisions/ADR-001-agent-v2-repository-structure.md), [ADR-002](docs/decisions/ADR-002-agent-runtime-and-llm.md)
-- **Integration & Acceptance Reports:**
-  - [Integration Readiness (S1+S2+S3+S4)](evaluation/reports/integration_readiness.md)
-  - [S4-09 Safety Acceptance Report](evaluation/reports/safety_acceptance_report.md)
-  - [S4-07 Holdout Review Checklist](evaluation/reports/holdout_review_checklist.md)
-  - [Live Evaluation Readiness (S1-07 & S4-08)](evaluation/reports/live_evaluation_readiness.md)
-  - [S1-07 Document Intelligence Report](evaluation/reports/s1_document_intelligence_report.md)
-  - [S4-08 Ablation Dev Smoke Report](evaluation/reports/s4_ablation_dev_smoke.md)
+All demo bundles live in `datasets/synthetic/` (100% synthetic — no real enterprise documents):
+
+| Case | Scenario | Policy Gate Outcome | System Behavior |
+| :--- | :--- | :---: | :--- |
+| **Case 1** | Clean payment (all documents match, history confirmed) | `READY` | All 6 obligations pass; Agent is skipped (0 model calls); Finance Manager can approve. |
+| **Case 2** | PO / Invoice price mismatch with amendment email | `BLOCKED` | Flags `OBL-COM` / `OBL-SHP`; Agent compares PO revisions, locates the email, and assigns tasks to Purchasing (Merchandiser) and Forwarder. |
+| **Case 3** | Suspicious beneficiary bank-account change (BEC) | `BLOCKED` | Flags critical `OBL-BEN` findings (non-waivable); Agent strips attacker links/phones, creates an AP callback task using the verified master phone only, and keeps approval locked. |
+| **Case 4** | Missing Bill of Lading → upload revision → re-verify | `NOT_ASSESSED` → `READY` | Missing evidence never defaults to `READY`; uploading the B/L creates a new snapshot, supersedes the old run, and re-verifies all 6 obligations. |
+
+---
+
+## Verification, Tests & Benchmarks
+
+Run the full verification suite from `apps/backend/`:
+
+```bash
+# Unit, integration, financial safety, and Playwright UI tests
+pytest -q
+
+# V1 deterministic baseline benchmark (N = 68 dev cases)
+python -m app benchmark --split dev
+
+# Offline three-tier ablation (V1 vs V1.75 vs V2 mocked; isolated output by default)
+python -m app.evaluation.s4_ablation_runner --split dev
+
+# Document Intelligence benchmark (deterministic + Tesseract OCR; add --live with API key)
+python -m app.evaluation.s1_doc_eval
+```
+
+### Verified Results (Code Release `a683fec` · CI Run [`52453651090`](https://github.com/PhamAn56/Tradeguard-AI-Agent/actions/runs/52453651090))
+
+| Suite / Tier | Scope & Mode | Measured Result |
+| :--- | :--- | :--- |
+| **CI Test Suite** | GitHub Actions (SQLite + PG16 + Tesseract + Chromium) | **1,380 passed, 1 skipped** *(live-key test)*, **0 failed** |
+| **Financial Safety Suite** | 11 safety invariants (`test_safety_suite_s4_09.py`) | **25 / 25 passed** |
+| **PostgreSQL 16 Concurrency** | Multi-connection approval CAS, snapshot & history atomicity | **35 / 35 passed** |
+| **Docker Clean Environment** | Fresh PostgreSQL 16 volume per pass (`smoke_s2.py`) | **3 / 3 consecutive passes** (`0.49–0.64s`/case, offline) |
+| **V1 Baseline Benchmark** | `N = 68` dev cases (1,786 rule opportunities, deterministic) | Precision **1.0** · Recall **1.0** · FPR **0.0** · **0** critical misses |
+| **Tier B Policy Gate** | `N = 10` dev cases (deterministic) | **0** Unsafe READY · **0** Critical Misses · **100%** Obligation Completeness · Gate Acc `60%` (`6/10` — 4 fail-closed rulings awaiting Finance Controller policy sign-off) |
+| **Tier C Investigation** | `N = 8` non-READY cases (`2.2.0-tier-c-semantic`) | V1 `12.5%` (`1/8`) · V1.75 `37.5%` (`3/8`) · V2 Mocked `0.0%` (`0/8`, harness stub only) · `100%` valid evidence |
+
+### Current Scope & Known Limitations
+- **Live LLM evaluation:** Production Claude benchmarks (Tier A unseen-layout/scan extraction, Tier C live V2 vs. V1.75, Experience Memory A/B) require a live `ANTHROPIC_API_KEY` and are not yet measured on `main`. *(A preliminary live run on `Gemini 3.5 flash-lite` was tested separately on experimental branch `feature/s3-gemini-provider`: `20.8%` semantic quality, `0` unsafe READY, `0` critical misses.)*
+- **Independent holdout (`N = 20`):** Candidate holdout fixtures remain unlocked pending external domain reviewer sign-off.
+- **Deployment scope:** Reproducible local Docker prototype with synthetic data; public HTTPS/SSO, column-level bank-account encryption at rest, and read-only ERP connectors are planned for shadow-mode pilot deployment.
+
+---
+
+## Repository Structure
+
+```text
+Tradeguard-AI-Agent/
+├── .github/workflows/          # CI pipeline (SQLite, PostgreSQL 16, Tesseract, Playwright Chromium, AST boundary audit)
+├── apps/
+│   ├── backend/
+│   │   ├── app/
+│   │   │   ├── api/            # FastAPI REST endpoints (Payment Requests, Ledger, Review, Waivers, Memory)
+│   │   │   ├── core/           # Auth (demo/strict), config, redaction, shared provider types
+│   │   │   ├── domain/         # Trust boundary, PaymentRequestService, VerificationSnapshot, repository ports
+│   │   │   ├── schemas/        # Pydantic V1/V2 contracts and canonical StopReason definitions
+│   │   │   ├── documents/      # PDF/XLSX/OCR/EML parsers, Hybrid Extraction, cache, field-level grounding
+│   │   │   ├── engines/        # 100% LLM-free deterministic verification engines
+│   │   │   ├── policies/       # 6-Obligation Ledger, fail-closed Policy Gate, canonical rule catalog
+│   │   │   ├── harness/        # Permission checks, budgets, circuit breaker, guardrails, redacted audit log
+│   │   │   ├── agents/         # Agent runtime loop, providers, prompts, V1 workflow baseline
+│   │   │   ├── skills/         # Progressive skill loader and SKILL-001/003/007/008/011 definitions
+│   │   │   ├── tools/          # V2 Tool Registry and ledger-scoped case tools
+│   │   │   ├── memory/         # Controlled Experience Memory (L1/L2, human-only write, Controller revoke)
+│   │   │   ├── services/       # Approval gate, batch ingestion, human-control actions
+│   │   │   ├── repositories/   # SQLite & PostgreSQL 16 RunStore (atomic writes & advisory locks)
+│   │   │   └── evaluation/     # V1 benchmark, Tier A doc eval, Tier B/C ablation runner, output guard
+│   │   ├── tests/              # Unit, integration, concurrency, safety, and Playwright browser tests
+│   │   └── pyproject.toml
+│   └── frontend/
+│       └── static/             # Bilingual EN/VI Payment Verification, Ledger & AI Control Log workspace
+├── configs/                    # Harness budget, forbidden actions & guardrail limits (harness.json)
+├── datasets/                   # Synthetic demo bundles (PDF, XLSX, EML, master data) & evaluation splits
+├── docs/                       # System architecture, ADRs, judge quickstart, originality disclosure
+├── evaluation/                 # Baselines (V1, V1.75) and reproducible evaluation reports
+└── infrastructure/             # Dockerfile, docker-compose.yml (PostgreSQL 16 + Tesseract), clean-start smoke test
+```
+
+---
+
+## Key Documentation
+
+- **Judge Quickstart (Local Docker):** [docs/competition/judge-quickstart.md](docs/competition/judge-quickstart.md)
+- **System Architecture:** [docs/architecture/final-system-architecture.md](docs/architecture/final-system-architecture.md)
+- **Shared Contracts:** [docs/architecture/shared-contracts.md](docs/architecture/shared-contracts.md)
+- **Originality & Resource Disclosure:** [docs/competition/originality-disclosure.md](docs/competition/originality-disclosure.md)
+- **Evaluation Scorecard & Verdict:** [evaluation/reports/competition-final-acceptance/FINAL_RELEASE_VERDICT.md](evaluation/reports/competition-final-acceptance/FINAL_RELEASE_VERDICT.md)
+- **Architecture & Safety Guardrails:** [AGENTS.md](AGENTS.md)
+
+---
+
+## Team NovaCore
+
+- **Phạm An** — Team Lead · Document & Data Intelligence, Shared Contracts, Evaluation & Integration
+- **Nguyễn Mạnh Hiệp** — Harness & UI, Video Lead · Agent Harness, Human Approval Controls, Web UI, Docker & CI
+- **Nguyễn Ngọc Thành** — Agent Engineer · Agent Runtime, Skills & Tools, Experience Memory
+- **Vũ Hợp** — Policy & Safety Engineer · Deterministic Policy Gate, Six-Obligation Ledger, Rule Catalog
+- **Nguyễn Hoàng Bảo Trân** — Proposal Lead · Business Model & ROI, Market Evidence, Go-to-Market & Proposal Design
